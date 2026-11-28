@@ -528,3 +528,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   live only in the policy. Not taken: returning `null` (callers in the backtest would need to know the convention);
   re-checking the conditions in the adapter to keep two log levels (a second copy of the rule). Undo:
   `ExecutionService.trailingFor`.
+- **SB-510** — Details of the lab's CSV format. Choices: (1) empty lines and lines starting with `#` are ignored
+  anywhere, so a fixture can say in its first line how it was made; (2) rows of different symbols may interleave
+  (one file grouped by date or by symbol both load), and only the dates *within one symbol* must strictly increase —
+  a duplicate date counts as unsorted; (3) a file with only the header is an empty dataset (the source answered,
+  nothing there), a file without the header throws; (4) volume is a whole number (`1.5` throws); (5) symbols come
+  back sorted alphabetically. Not taken: requiring rows grouped by symbol (a by-date export would be refused for no
+  safety gain); skipping a bad row (D-001: the whole read fails). Undo: `CsvBarDataset.read(Reader, String)`.
