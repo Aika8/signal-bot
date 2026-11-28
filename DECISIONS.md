@@ -528,3 +528,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   live only in the policy. Not taken: returning `null` (callers in the backtest would need to know the convention);
   re-checking the conditions in the adapter to keep two log levels (a second copy of the rule). Undo:
   `ExecutionService.trailingFor`.
+- **SB-508** — What does `BarView.on(date)` do for a day not after `asOf` that has no bar (weekend, holiday, before
+  the first bar)? Choice: it throws `IllegalArgumentException` naming the date and `asOf` (D-001: an error is not
+  data); a look into the future stays `IllegalStateException`, checked first. `BarView` is a nested class of
+  `PointInTimeBars` (the task allows one source file). Not taken: returning `Optional` or `null` (the task says it
+  returns the bar); falling back to the previous bar (a silent substitution a rule cannot see). Undo:
+  `PointInTimeBars.BarView.on`.
