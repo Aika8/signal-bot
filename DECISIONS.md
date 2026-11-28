@@ -533,3 +533,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   live only in the policy. Not taken: returning `null` (callers in the backtest would need to know the convention);
   re-checking the conditions in the adapter to keep two log levels (a second copy of the rule). Undo:
   `ExecutionService.trailingFor`.
+- **SB-505 (lab bootstrap)** — `Bootstrap.meanInterval(xs, confidence, resamples, seed)` returns an `Interval(lo,
+  hi)`; draws from `java.util.Random(seed)` (its algorithm is fixed by the JDK spec, so a seed reproduces across JDKs);
+  each resample's mean via `SampleStats` (a constant sample then gives exactly that value); percentiles by nearest rank
+  (`floor(B·α/2)`, `ceil(B·(1−α/2))−1`). An empty sample, NaN/infinite values, `confidence` outside (0, 1) or
+  `resamples` < 1 throw. Not taken: `SplittableRandom` (algorithm not pinned by the spec); interpolated quantiles
+  (no gain at B ≥ 1000); an empty interval for an empty sample (an error is not data). Undo: `Bootstrap.meanInterval`.
