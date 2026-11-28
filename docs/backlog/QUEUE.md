@@ -2527,3 +2527,16 @@ delete after the portfolio read (SB-034). If this needs a migration or a new tra
 Why: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java:115,151` — after SB-035, `run()` reads the portfolio twice (total value in `buildSummary`, positions in `heldWithoutStop`). With a market-data feed, `PaperPortfolioReader` makes one snapshot call per position per read, so each night doubles the feed calls and the chance that a transient feed failure aborts the review, and the two lines can rest on different snapshots. Found by SB-035, reviewer, 2026-11-28
 
 In `run()`, read the portfolio once and pass that `Portfolio` to both `buildSummary` and `heldWithoutStop`. Keep every output line byte-for-byte the same.
+
+### AUTO-20261128-3 — Refuse non-finite results from finite extreme inputs in SampleStats
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/lab/SampleStats.java`, `application/src/test/java/io/github/signalbot/application/lab/SampleStatsExtremeTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.lab.SampleStatsExtremeTest'`
+- expect: green; `[1e308, 1e308, -1e308]` and `[1e200, -1e200]` never give an infinite mean or std or a NaN t (they are refused, or computed without overflow); `[1e-320, 2e-320]` never gives an infinite t from an underflowed std of 0; the new test fails against the current `SampleStats`
+- source: issue#85#1
+- added: 2026-11-28
+
+Why: `application/src/main/java/io/github/signalbot/application/lab/SampleStats.java:45-60` — the class refuses NaN/∞ inputs so they cannot "silently poison every figure", but finite inputs at extreme magnitudes still do it: the sum overflows (mean ∞, t NaN), the squares overflow (std ∞, t 0), or a subnormal spread underflows (std 0, t ∞). Lab R-multiples never reach these values, so this is hardening and not a live bug; found by SB-504, reviewer, 2026-11-28
+
+Choose the cheapest fix: either throw `IllegalArgumentException` when the computed mean, std or t is not finite (or std is 0 while the values differ), or scale the values by their largest absolute value before summing. Record the choice in `DECISIONS.md` under `## Backlog run (December 2026)`. Leave the existing `SampleStatsTest` untouched.
