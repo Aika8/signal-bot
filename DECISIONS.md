@@ -563,3 +563,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `IllegalArgumentException`. Not taken: a Halley refinement with `erfc` (a second approximation to maintain, not
   needed for 1e-6); returning infinity at p = 0 or 1 (a bar of infinity would silently mark every rule NOISE). Undo:
   `MultipleTesting`.
+- **BT-001** — Membership boundaries of `ListedUniverse`. Choice: a symbol is a member from its listing date to its
+  delisting date, **both inclusive** (the delisting date read as the last trading day), like `TimeSplits.Period`;
+  a delisting on the listing day is one trading day, only a delisting strictly before the listing is refused; a
+  symbol may have several listings (relisting) and `delistedCount` counts distinct symbols. `Listing` is a nested
+  record of `ListedUniverse` (the task's paths allow no separate file). Not taken: a half-open `[listed,
+  delisted)` range (fits a "first day not traded" source; switch if the loader's source means that). Undo:
+  `ListedUniverse.Listing.covers`.
