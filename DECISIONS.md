@@ -551,3 +551,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   positive number, scale 4 HALF_UP like `Expectancy`; (3) a 0R trade is not a loss (as in `Expectancy`) and ends a
   losing streak. Not taken: starting the peak at the first trade's result (would hide an opening loss run); letting
   0R continue a streak (would disagree with `Expectancy`'s win/loss split). Undo: `Drawdown.of`.
+- **SB-506** — Shape of the Bonferroni bar. Choice: `MultipleTesting.requiredAbsT(variants, alpha)` =
+  `inverseNormal(1 - alpha / (2 · variants))`, with Acklam's approximation alone (relative error < 1.15e-9, no
+  refinement step); `variants < 1`, `alpha` outside (0, 1) and `p` outside the open (0, 1) (or NaN) throw
+  `IllegalArgumentException`. Not taken: a Halley refinement with `erfc` (a second approximation to maintain, not
+  needed for 1e-6); returning infinity at p = 0 or 1 (a bar of infinity would silently mark every rule NOISE). Undo:
+  `MultipleTesting`.
