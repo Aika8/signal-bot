@@ -546,3 +546,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   nothing there), a file without the header throws; (4) volume is a whole number (`1.5` throws); (5) symbols come
   back sorted alphabetically. Not taken: requiring rows grouped by symbol (a by-date export would be refused for no
   safety gain); skipping a bad row (D-001: the whole read fails). Undo: `CsvBarDataset.read(Reader, String)`.
+- **SB-506** — Shape of the Bonferroni bar. Choice: `MultipleTesting.requiredAbsT(variants, alpha)` =
+  `inverseNormal(1 - alpha / (2 · variants))`, with Acklam's approximation alone (relative error < 1.15e-9, no
+  refinement step); `variants < 1`, `alpha` outside (0, 1) and `p` outside the open (0, 1) (or NaN) throw
+  `IllegalArgumentException`. Not taken: a Halley refinement with `erfc` (a second approximation to maintain, not
+  needed for 1e-6); returning infinity at p = 0 or 1 (a bar of infinity would silently mark every rule NOISE). Undo:
+  `MultipleTesting`.
