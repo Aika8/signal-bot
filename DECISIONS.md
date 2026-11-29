@@ -545,3 +545,16 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   (`floor(B·α/2)`, `ceil(B·(1−α/2))−1`). An empty sample, NaN/infinite values, `confidence` outside (0, 1) or
   `resamples` < 1 throw. Not taken: `SplittableRandom` (algorithm not pinned by the spec); interpolated quantiles
   (no gain at B ≥ 1000); an empty interval for an empty sample (an error is not data). Undo: `Bootstrap.meanInterval`.
+- **SB-510** — Details of the lab's CSV format. Choices: (1) empty lines and lines starting with `#` are ignored
+  anywhere, so a fixture can say in its first line how it was made; (2) rows of different symbols may interleave
+  (one file grouped by date or by symbol both load), and only the dates *within one symbol* must strictly increase —
+  a duplicate date counts as unsorted; (3) a file with only the header is an empty dataset (the source answered,
+  nothing there), a file without the header throws; (4) volume is a whole number (`1.5` throws); (5) symbols come
+  back sorted alphabetically. Not taken: requiring rows grouped by symbol (a by-date export would be refused for no
+  safety gain); skipping a bad row (D-001: the whole read fails). Undo: `CsvBarDataset.read(Reader, String)`.
+- **SB-506** — Shape of the Bonferroni bar. Choice: `MultipleTesting.requiredAbsT(variants, alpha)` =
+  `inverseNormal(1 - alpha / (2 · variants))`, with Acklam's approximation alone (relative error < 1.15e-9, no
+  refinement step); `variants < 1`, `alpha` outside (0, 1) and `p` outside the open (0, 1) (or NaN) throw
+  `IllegalArgumentException`. Not taken: a Halley refinement with `erfc` (a second approximation to maintain, not
+  needed for 1e-6); returning infinity at p = 0 or 1 (a bar of infinity would silently mark every rule NOISE). Undo:
+  `MultipleTesting`.
