@@ -539,6 +539,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `PointInTimeBars` (the task allows one source file). Not taken: returning `Optional` or `null` (the task says it
   returns the bar); falling back to the previous bar (a silent substitution a rule cannot see). Undo:
   `PointInTimeBars.BarView.on`.
+- **SB-505 (lab bootstrap)** — `Bootstrap.meanInterval(xs, confidence, resamples, seed)` returns an `Interval(lo,
+  hi)`; draws from `java.util.Random(seed)` (its algorithm is fixed by the JDK spec, so a seed reproduces across JDKs);
+  each resample's mean via `SampleStats` (a constant sample then gives exactly that value); percentiles by nearest rank
+  (`floor(B·α/2)`, `ceil(B·(1−α/2))−1`). An empty sample, NaN/infinite values, `confidence` outside (0, 1) or
+  `resamples` < 1 throw. Not taken: `SplittableRandom` (algorithm not pinned by the spec); interpolated quantiles
+  (no gain at B ≥ 1000); an empty interval for an empty sample (an error is not data). Undo: `Bootstrap.meanInterval`.
 - **SB-510** — Details of the lab's CSV format. Choices: (1) empty lines and lines starting with `#` are ignored
   anywhere, so a fixture can say in its first line how it was made; (2) rows of different symbols may interleave
   (one file grouped by date or by symbol both load), and only the dates *within one symbol* must strictly increase —
