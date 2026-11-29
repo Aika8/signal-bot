@@ -1,58 +1,53 @@
 package io.github.signalbot.screen;
 
-import io.github.signalbot.application.risk.Atr;
+import io.github.signalbot.application.screen.ScreenRule;
 import io.github.signalbot.domain.model.DailyBar;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
-/** Pure screen metrics: ATR% (Wilder's ATR(14), D-002), ADV in millions, PASS rule. */
+/** Screen metrics of the screener; every method delegates to {@link ScreenRule} (D-010 §2, §7). */
 public final class ScreenMetrics {
-
-    private static final int ATR_PERIOD = 14;
-    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
-    private static final BigDecimal MILLION = BigDecimal.valueOf(1_000_000);
-    private static final BigDecimal ADV_MIN = BigDecimal.valueOf(5);
-    private static final BigDecimal ATR_MIN = new BigDecimal("2.0");
-    private static final BigDecimal ATR_MAX = new BigDecimal("4.0");
 
     private ScreenMetrics() {
     }
 
     /**
-     * ATR as a percent of {@code last}: Wilder's ATR(14) from {@link Atr#wilder} (D-002) / last × 100, scale 2.
+     * ATR as a percent of {@code last}: see {@link ScreenRule#atrPercent(List, BigDecimal)}.
      *
      * @param bars completed daily bars, oldest first
      * @throws IllegalStateException    with "no ATR (n bars)" when there are fewer than 15 bars
      * @throws IllegalArgumentException when {@code last} is missing or zero
      */
     public static BigDecimal atrPercent(List<DailyBar> bars, BigDecimal last) {
-        if (last == null || last.signum() == 0) {
-            throw new IllegalArgumentException("no last price for ATR%: " + last);
-        }
-        BigDecimal atr = Atr.wilder(bars, ATR_PERIOD)
-                .orElseThrow(() -> new IllegalStateException("no ATR (" + bars.size() + " bars)"));
-        return atr.divide(last, 6, RoundingMode.HALF_UP).multiply(HUNDRED).setScale(2, RoundingMode.HALF_UP);
+        return ScreenRule.atrPercent(bars, last);
     }
 
+    /** ADV in millions of shares: see {@link ScreenRule#advMillions}. */
     public static BigDecimal advMillions(List<Bar> bars) {
-        if (bars == null || bars.isEmpty()) {
-            return BigDecimal.ZERO;
+        if (bars == null) {
+            return ScreenRule.advMillions(null);
         }
-        long sum = 0;
-        for (Bar b : bars) {
-            sum += b.volume();
+        List<DailyBar> daily = new ArrayList<>(bars.size());
+        for (int i = 0; i < bars.size(); i++) {
+            daily.add(volumeOnly(i, bars.get(i)));
         }
-        return BigDecimal.valueOf(sum)
-                .divide(BigDecimal.valueOf(bars.size()), 0, RoundingMode.HALF_UP)
-                .divide(MILLION, 2, RoundingMode.HALF_UP);
+        return ScreenRule.advMillions(daily);
     }
 
+    /** PASS rule: see {@link ScreenRule#pass}. */
     public static boolean pass(BigDecimal price, BigDecimal advMillions, BigDecimal atrPercent, BigDecimal maxPrice) {
-        return price.compareTo(maxPrice) <= 0
-                && advMillions.compareTo(ADV_MIN) >= 0
-                && atrPercent.compareTo(ATR_MIN) >= 0
-                && atrPercent.compareTo(ATR_MAX) <= 0;
+        return ScreenRule.pass(price, advMillions, atrPercent, maxPrice);
+    }
+
+    /**
+     * A {@link Bar} as a {@link DailyBar} for the volume average only: {@code Bar} has no date or open, so the date
+     * is a placeholder and the open is the close; ADV reads the volume alone.
+     */
+    private static DailyBar volumeOnly(int index, Bar bar) {
+        return new DailyBar(LocalDate.EPOCH.plusDays(index), bar.close(), bar.high(), bar.low(), bar.close(),
+                bar.volume());
     }
 }
