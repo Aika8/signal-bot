@@ -53,6 +53,23 @@ class BuySizingTest {
         assertAmount("2500000", feeCalls.get(0)[1]);
     }
 
+    /*
+     * Round trip, not one leg: same inputs, a flat one-leg fee of 1 500 KZT
+     *   pass 1: 50 shares, as above
+     *   one leg 1 500 → (100 000 − 1 500) / 2 000 = 49.25 → 49 (what a missing × 2 would give)
+     *   round trip 3 000 → (100 000 − 3 000) / 2 000 = 48.5 → 48, risk 96 000
+     */
+    @Test
+    void feeIsChargedForBothLegs() {
+        FeeFunction flat = (qty, notionalKzt) -> bd("1500");
+        SizeDecision d = sizing.size(bd("10000000"), bd("100"), bd("96"), bd("500"),
+                bd("100.7"), bd("0"), bd("0.30"), bd("5000000"), flat);
+
+        assertEquals(48L, d.quantity());
+        assertEquals(SizeDecision.RISK, d.limitedBy());
+        assertAmount("96000", d.riskKzt());
+    }
+
     /* held 1 000 000: (3 000 000 − 1 000 000) / 50 000 = 40; fee asked for 40 shares, notional 2 000 000. */
     @Test
     void concentrationCapSubtractsWhatIsHeld() {
