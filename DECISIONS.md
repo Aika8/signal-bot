@@ -546,3 +546,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   nothing there), a file without the header throws; (4) volume is a whole number (`1.5` throws); (5) symbols come
   back sorted alphabetically. Not taken: requiring rows grouped by symbol (a by-date export would be refused for no
   safety gain); skipping a bad row (D-001: the whole read fails). Undo: `CsvBarDataset.read(Reader, String)`.
+- **SB-520** — how drawdown and the losing streak are counted. Chosen: (1) the cumulative R curve and its running
+  peak both start at 0, so losses before the first win count as drawdown (`[-1, -0.5, 3]` → 1.5R); (2) drawdown is a
+  positive number, scale 4 HALF_UP like `Expectancy`; (3) a 0R trade is not a loss (as in `Expectancy`) and ends a
+  losing streak. Not taken: starting the peak at the first trade's result (would hide an opening loss run); letting
+  0R continue a streak (would disagree with `Expectancy`'s win/loss split). Undo: `Drawdown.of`.
