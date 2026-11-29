@@ -18,3 +18,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-11-29
 - accepted: AUTO-20261129-1 ← docs/backlog/proposals/2026-11-29-summary.md#1 «Finish SB-042 with the fx source name and a contains check on the no-rate alert»
+- left for Aika: issue#90#1 «Bootstrap lower percentile index is one rank low for 0.8/0.9 at round B»: description empty or longer than ~1500 tokens
