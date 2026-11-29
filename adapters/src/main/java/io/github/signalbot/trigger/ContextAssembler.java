@@ -1,6 +1,6 @@
 package io.github.signalbot.trigger;
 
-import io.github.signalbot.application.risk.Atr;
+import io.github.signalbot.application.risk.AtrWindow;
 import io.github.signalbot.domain.model.CashBalance;
 import io.github.signalbot.domain.model.DecisionContext;
 import io.github.signalbot.domain.model.NewsItem;
@@ -84,8 +84,7 @@ public class ContextAssembler {
             return null;
         }
         try {
-            BigDecimal atr = Atr.wilder(history.dailyBars(symbol, LiveDecisionHandler.ATR_BARS),
-                    LiveDecisionHandler.ATR_PERIOD).orElse(null);
+            BigDecimal atr = AtrWindow.atr(history.dailyBars(symbol, AtrWindow.BARS)).orElse(null);
             if (atr == null) {
                 LOG.info("ATR not available for {}: not enough daily bars", symbol);
                 return null;
