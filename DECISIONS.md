@@ -569,3 +569,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `atrPercent(bars)` is the scale-free one the backtest uses. `advMillions` converts each `Bar` to a `DailyBar` with a
   placeholder date and open = close (ADV reads the volume alone). Not taken: changing the screener to the last close
   (changes its output; the later R3 screener task decides); an ADV over raw volumes (a second signature of the rule).
+- **BT-010** — Details of `BarFills` that D-010 §3 leaves open. Choices: (1) `exit(guard, symbol, bar, entryBar)`
+  is static and `entryBar` is a `boolean`; `Fill(ExitType type, BigDecimal price)` is a record nested in `BarFills`
+  (the task's paths allow one file); (2) a fixed take-profit is filled like the other levels (at the open when the
+  open fires it, else at its level); (3) slippage is the public constant `SLIPPAGE_BPS = 10`, applied as
+  `price × 0.999` (a long exit sells), unrounded; (4) on the entry bar the low goes through `ExitGuard.onPrice` and a
+  non-stop signal is dropped — the guard then counts that level as fired, which needs an activation or take-profit
+  at or below the day's low, i.e. below the entry at its open, so it does not happen with levels set from the entry.
+  Not taken: a slippage parameter (the signature has four arguments; `SimulationConfig` of BT-011 may pass one
+  later); a stop-only check outside `ExitGuard` (a second copy of the stop rule). Undo: `BarFills.exit`.
