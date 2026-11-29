@@ -2588,3 +2588,16 @@ Why: `application/src/main/java/io/github/signalbot/application/trigger/TriggerE
 Fail where the bad value enters (`setReferencePrice`, and the branch of `onPriceTick` that stores a new reference),
 not on the next tick, so the error points at the source (D-001: errors are not data). `TriggerEdgeTest` pins the
 current behaviour; that task would need it in `rewrites` for the two zero-reference tests.
+
+### AUTO-20261129-3 — The screener's bar count lives twice
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/ScreenRunner.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.*'`
+- expect: green; `ScreenRunner` asks for `ScreenRule.BARS` bars and has no `BARS` constant of its own (or it is `= ScreenRule.BARS`); `ScreenRunnerBarsQueryTest` unchanged
+- source: docs/backlog/tech-debt/2026-11-29-BT-007-1.md#1
+- added: 2026-11-29
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/ScreenRunner.java:28` holds `BARS = 60`, and BT-007 added `ScreenRule.BARS = 60` in `application` (D-010 §7: the rule and its 60 bars live in one place). `ScreenRunner` was outside BT-007's paths. Found by BT-007, executor, 2026-11-29
+
+If a later task that already touches `ScreenRunner` (the R3 screener rewrite) does this, drop this item.
