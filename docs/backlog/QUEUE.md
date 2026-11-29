@@ -2573,3 +2573,18 @@ What to do:
    checks 'contains `no FX rate read yet`' (решено без Aika, summary 2026-11-28); undo: edit the two lines". Do not
    touch any `D-NNN` entry.
 6. In the PR description say that it replaces PR #77; PR #77 can then be closed.
+
+### AUTO-20261129-2 — Reject a non-positive reference price in the price-move trigger with a clear error
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/trigger/TriggerEvaluator.java`, `application/src/test/java/io/github/signalbot/application/trigger/TriggerZeroReferenceTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.trigger.TriggerZeroReferenceTest'`
+- expect: green; a zero or negative price passed to `setReferencePrice` or as a first tick is refused at once with an `IllegalArgumentException` naming the symbol, instead of a bare `ArithmeticException` ("/ by zero") on the next tick
+- source: docs/backlog/tech-debt/2026-11-29-SB-103-1.md#1
+- added: 2026-11-29
+
+Why: `application/src/main/java/io/github/signalbot/application/trigger/TriggerEvaluator.java:52` — `onPriceTick` divides by the stored reference price without a guard; a zero price (bad feed tick) is stored silently as the reference and every later tick for that symbol throws `ArithmeticException` until the window expires. Pinned as-is by `TriggerEdgeTest`; found by SB-103, executor, 2026-11-29
+
+Fail where the bad value enters (`setReferencePrice`, and the branch of `onPriceTick` that stores a new reference),
+not on the next tick, so the error points at the source (D-001: errors are not data). `TriggerEdgeTest` pins the
+current behaviour; that task would need it in `rewrites` for the two zero-reference tests.
