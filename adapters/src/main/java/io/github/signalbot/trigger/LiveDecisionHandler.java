@@ -1,6 +1,6 @@
 package io.github.signalbot.trigger;
 
-import io.github.signalbot.application.risk.Atr;
+import io.github.signalbot.application.risk.AtrWindow;
 import io.github.signalbot.application.risk.EarningsBlackout;
 import io.github.signalbot.application.risk.PositionSizer;
 import io.github.signalbot.application.risk.RiskContext;
@@ -68,9 +68,9 @@ public class LiveDecisionHandler {
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
     /** Calendar days of earnings asked for; {@code TradingDays} never looks further ahead. */
     static final int EARNINGS_LOOKAHEAD_DAYS = 14;
-    /** Daily bars asked for: ATR(14) needs 15, the rest lets Wilder's smoothing settle. */
-    static final int ATR_BARS = 30;
-    static final int ATR_PERIOD = 14;
+    /** @deprecated use {@link AtrWindow#BARS}; kept because existing tests read it. */
+    @Deprecated
+    static final int ATR_BARS = AtrWindow.BARS;
     /** The live path trades US stocks only (Alpaca feeds, paper wallet default): USD prices, US fees. */
     private static final Ccy LIVE_CCY = Ccy.USD;
     private static final Venue LIVE_VENUE = Venue.US;
@@ -208,8 +208,8 @@ public class LiveDecisionHandler {
                 return;
             }
             try {
-                List<DailyBar> bars = history.dailyBars(symbol, ATR_BARS);
-                atr = Atr.wilder(bars, ATR_PERIOD);
+                List<DailyBar> bars = history.dailyBars(symbol, AtrWindow.BARS);
+                atr = AtrWindow.atr(bars);
             } catch (SourceFailureException e) {
                 LOG.warn("Price history failed for {}: {}", symbol, e.getMessage());
                 reject(verdict, "no ATR: price history failed (" + e.getMessage() + ")");
@@ -221,7 +221,7 @@ public class LiveDecisionHandler {
             if (atr.isPresent() && atr.get().signum() > 0) {
                 reject(verdict, "no usable stop: the stop would be at or below zero");
             } else {
-                reject(verdict, "no ATR: not enough daily bars for ATR(" + ATR_PERIOD + ")");
+                reject(verdict, "no ATR: not enough daily bars for ATR(" + AtrWindow.PERIOD + ")");
             }
             return;
         }
