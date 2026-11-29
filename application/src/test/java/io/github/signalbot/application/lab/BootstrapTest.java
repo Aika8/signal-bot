@@ -73,6 +73,21 @@ class BootstrapTest {
         assertTrue(ninetyNine.lo() <= ninety.lo() && ninety.hi() <= ninetyNine.hi());
     }
 
+    /**
+     * Pins which percentiles a confidence maps to. For the sample {0, 1} a resample mean is 0, 0.5 or 1 with
+     * probability 1/4, 1/2, 1/4, so its distribution function steps at 0.25 and 0.75. With 100 000 resamples the
+     * share of each value is within about 0.005 of its probability, so the tails α/2 (and not α or α/4) decide the
+     * result: 0.52 → tails 0.24 / 0.76 just outside the steps → [0, 1]; 0.40 → tails 0.30 / 0.70 → [0.5, 0.5].
+     * Using α instead of α/2, α/4, or an index shifted by B/50 lands on the other side of a step.
+     */
+    @Test
+    void theConfidenceMapsToTheTailsHalfAlphaOnEachSide() {
+        double[] xs = {0.0, 1.0};
+
+        assertEquals(new Bootstrap.Interval(0.0, 1.0), Bootstrap.meanInterval(xs, 0.52, 100_000, 11L));
+        assertEquals(new Bootstrap.Interval(0.5, 0.5), Bootstrap.meanInterval(xs, 0.40, 100_000, 11L));
+    }
+
     @Test
     void oneValueGivesThatValue() {
         Bootstrap.Interval interval = Bootstrap.meanInterval(new double[] {-1.25}, 0.95, 10, 0L);
