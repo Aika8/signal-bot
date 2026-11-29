@@ -569,3 +569,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `atrPercent(bars)` is the scale-free one the backtest uses. `advMillions` converts each `Bar` to a `DailyBar` with a
   placeholder date and open = close (ADV reads the volume alone). Not taken: changing the screener to the last close
   (changes its output; the later R3 screener task decides); an ADV over raw volumes (a second signature of the rule).
+- **BT-019** — Details of `HistoryStore` the task leaves open. Choices: (1) `append` merges by date and a given bar
+  replaces a stored bar of the same date (the newest fetch wins); two given bars of one date throw
+  `IllegalArgumentException`; (2) a missing file is "no bars yet" (empty list), a damaged file or one holding another
+  symbol's rows is a `SourceFailureException` (D-001); (3) symbols must match `[A-Za-z0-9][A-Za-z0-9.-]*` and not end
+  in `.raw`, so no symbol can escape the root, clash with `_benchmark` or with a `.raw.csv` file; (4) `symbols()` is
+  the union of symbols with an adjusted or a raw file, `lastDate(symbol)` reads the adjusted series
+  (`lastDate(symbol, Series.RAW)` for the other); (5) a leading `~` in `SIGNALBOT_DATA_DIR` means the home directory,
+  a blank value means unset; (6) writes go to a temp file in the same directory, then an atomic move. Not taken:
+  keeping the stored bar on a duplicate date (a corrected bar from the source would never land); separate classes
+  per series (one store is what BT-021/BT-022 name).
