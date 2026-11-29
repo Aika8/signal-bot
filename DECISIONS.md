@@ -569,3 +569,7 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `atrPercent(bars)` is the scale-free one the backtest uses. `advMillions` converts each `Bar` to a `DailyBar` with a
   placeholder date and open = close (ADV reads the volume alone). Not taken: changing the screener to the last close
   (changes its output; the later R3 screener task decides); an ADV over raw volumes (a second signature of the rule).
+- **BT-013** — `FeeFunction` names its arguments KZT, but the backtest account is USD (fx 1), so which scale does
+  the fee converted back to USD get? Choice: `FeeModelFees` divides `FeeModel`'s KZT total by
+  `FxConverter.rateOf(USD)` at scale 4, HALF_UP (the scale `FeeModel` itself uses). Not taken: an unrounded
+  division (fails on non-terminating rates); rounding to cents (loses the per-share part on small orders).
