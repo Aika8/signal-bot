@@ -563,6 +563,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `IllegalArgumentException`. Not taken: a Halley refinement with `erfc` (a second approximation to maintain, not
   needed for 1e-6); returning infinity at p = 0 or 1 (a bar of infinity would silently mark every rule NOISE). Undo:
   `MultipleTesting`.
+- **BT-007** — `ScreenMetrics.atrPercent(bars, last)` measures ATR against a price that is not one of the bars, and
+  `ScreenMetrics.advMillions(List<Bar>)` takes bars `ScreenRule` does not know. Choice: `ScreenRule` also has a
+  public `atrPercent(bars, reference)` that the old method delegates to (behaviour unchanged, same exceptions);
+  `atrPercent(bars)` is the scale-free one the backtest uses. `advMillions` converts each `Bar` to a `DailyBar` with a
+  placeholder date and open = close (ADV reads the volume alone). Not taken: changing the screener to the last close
+  (changes its output; the later R3 screener task decides); an ADV over raw volumes (a second signature of the rule).
 - **BT-001** — Membership boundaries of `ListedUniverse`. Choice: a symbol is a member from its listing date to its
   delisting date, **both inclusive** (the delisting date read as the last trading day), like `TimeSplits.Period`;
   a delisting on the listing day is one trading day, only a delisting strictly before the listing is refused; a
