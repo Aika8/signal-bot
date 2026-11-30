@@ -577,3 +577,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   or negative shares throw `IllegalArgumentException`. Not taken: floor (the broker's cash in lieu, but it turns a
   rounded adjusted close into one share less after every clean split); returning a `BigDecimal` of shares (live
   share counts are `long`). Undo: `PriceScale.shares`.
+- **BT-003** — How does `LookAheadCheck` catch a rule that kept a reference to the full bar lists, and what does it
+  name? Choices: (1) the bars after the day are replaced **in place** in the caller's lists (seeded random valid
+  bars, same dates) and put back in a `finally`, so a rule holding the lists sees the change; an unmodifiable list is
+  refused with `IllegalArgumentException` naming the symbol; (2) the rule runs twice on the original bars first and
+  a different answer fails as "not deterministic"; (3) after a change with all futures replaced, each symbol's future
+  is replaced alone (sorted order) and the first symbol that changes the result is named with the day, else the
+  first differing candidate's symbol; (4) `RuleInput` refuses views of different days; `Candidate` refuses a blank
+  symbol and null fields; the "best first, ties by symbol" order is a contract of `EntryRule`, not checked here.
+  Not taken: fresh copies of the lists (a rule holding the originals would pass unnoticed). Undo:
+  `LookAheadCheck.rankWithFutureReplaced`.
