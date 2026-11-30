@@ -527,3 +527,58 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `findAllGuards` throws, the line reads `Held without a stop: not checked (guards unreadable)` (logged as a
   warning) and the review is still stored and pushed. Not taken: letting the failure stop the whole nightly review
   (a new line would then silence the old ones); printing `none` on failure (D-001: an error is not "nothing").
+- **SB-043** — What do "line breaks removed" and "at most 200 characters, `…` when cut" mean exactly in
+  `UntrustedText.clean`? Choice: a line break (LF, CR, VT, FF, NEL, U+2028, U+2029) becomes a space so words do not
+  run together; every other ISO control character is dropped; the ends are trimmed; the 200 code points include the
+  `…` (199 kept + `…`). Not taken: deleting line breaks outright (glues "line one" and "line two" into one word);
+  200 code points plus the `…` (the bound would be 201). Unicode format characters (e.g. bidi overrides) are kept:
+  removing them also breaks emoji joiners, and they cannot open or close a tag.
+- **SB-504 (lab sample statistics)** → no values: n 0, mean 0, std 0, empty t; one value: mean = that value, std 0,
+  empty t; zero spread is "all values equal" (not a computed std of 0, which rounding can miss) and then reports the
+  value as the mean and std 0. A null array throws `NullPointerException`. Not taken: NaN mean/std for n < 2 (would
+  contradict "NaN is refused"); throwing for an empty sample (callers would need a guard for every empty bucket).
+  Undo: `SampleStats.of`.
+- **SB-957** — Shape of the moved D-004 rule. Choices: (1) `TrailingPolicy.forFill(fill, stop, atr)` in
+  `application/trigger` returns `Optional<TrailingLevels>`, empty (stop only) for exactly the SB-013 cases — no ATR
+  above zero, no stop, fill not above the stop — with the factors 2R / 1 × ATR / 0.1 × ATR as package-private
+  constants, unrounded, values unchanged; (2) `ExecutionService.trailingFor` delegates and writes one info log line
+  with fill, stop and ATR when there is no trailing, instead of the former info/warn pair, so the arming conditions
+  live only in the policy. Not taken: returning `null` (callers in the backtest would need to know the convention);
+  re-checking the conditions in the adapter to keep two log levels (a second copy of the rule). Undo:
+  `ExecutionService.trailingFor`.
+- **SB-508** — What does `BarView.on(date)` do for a day not after `asOf` that has no bar (weekend, holiday, before
+  the first bar)? Choice: it throws `IllegalArgumentException` naming the date and `asOf` (D-001: an error is not
+  data); a look into the future stays `IllegalStateException`, checked first. `BarView` is a nested class of
+  `PointInTimeBars` (the task allows one source file). Not taken: returning `Optional` or `null` (the task says it
+  returns the bar); falling back to the previous bar (a silent substitution a rule cannot see). Undo:
+  `PointInTimeBars.BarView.on`.
+- **SB-505 (lab bootstrap)** — `Bootstrap.meanInterval(xs, confidence, resamples, seed)` returns an `Interval(lo,
+  hi)`; draws from `java.util.Random(seed)` (its algorithm is fixed by the JDK spec, so a seed reproduces across JDKs);
+  each resample's mean via `SampleStats` (a constant sample then gives exactly that value); percentiles by nearest rank
+  (`floor(B·α/2)`, `ceil(B·(1−α/2))−1`). An empty sample, NaN/infinite values, `confidence` outside (0, 1) or
+  `resamples` < 1 throw. Not taken: `SplittableRandom` (algorithm not pinned by the spec); interpolated quantiles
+  (no gain at B ≥ 1000); an empty interval for an empty sample (an error is not data). Undo: `Bootstrap.meanInterval`.
+- **SB-510** — Details of the lab's CSV format. Choices: (1) empty lines and lines starting with `#` are ignored
+  anywhere, so a fixture can say in its first line how it was made; (2) rows of different symbols may interleave
+  (one file grouped by date or by symbol both load), and only the dates *within one symbol* must strictly increase —
+  a duplicate date counts as unsorted; (3) a file with only the header is an empty dataset (the source answered,
+  nothing there), a file without the header throws; (4) volume is a whole number (`1.5` throws); (5) symbols come
+  back sorted alphabetically. Not taken: requiring rows grouped by symbol (a by-date export would be refused for no
+  safety gain); skipping a bad row (D-001: the whole read fails). Undo: `CsvBarDataset.read(Reader, String)`.
+- **SB-520** — how drawdown and the losing streak are counted. Chosen: (1) the cumulative R curve and its running
+  peak both start at 0, so losses before the first win count as drawdown (`[-1, -0.5, 3]` → 1.5R); (2) drawdown is a
+  positive number, scale 4 HALF_UP like `Expectancy`; (3) a 0R trade is not a loss (as in `Expectancy`) and ends a
+  losing streak. Not taken: starting the peak at the first trade's result (would hide an opening loss run); letting
+  0R continue a streak (would disagree with `Expectancy`'s win/loss split). Undo: `Drawdown.of`.
+- **SB-506** — Shape of the Bonferroni bar. Choice: `MultipleTesting.requiredAbsT(variants, alpha)` =
+  `inverseNormal(1 - alpha / (2 · variants))`, with Acklam's approximation alone (relative error < 1.15e-9, no
+  refinement step); `variants < 1`, `alpha` outside (0, 1) and `p` outside the open (0, 1) (or NaN) throw
+  `IllegalArgumentException`. Not taken: a Halley refinement with `erfc` (a second approximation to maintain, not
+  needed for 1e-6); returning infinity at p = 0 or 1 (a bar of infinity would silently mark every rule NOISE). Undo:
+  `MultipleTesting`.
+- **BT-007** — `ScreenMetrics.atrPercent(bars, last)` measures ATR against a price that is not one of the bars, and
+  `ScreenMetrics.advMillions(List<Bar>)` takes bars `ScreenRule` does not know. Choice: `ScreenRule` also has a
+  public `atrPercent(bars, reference)` that the old method delegates to (behaviour unchanged, same exceptions);
+  `atrPercent(bars)` is the scale-free one the backtest uses. `advMillions` converts each `Bar` to a `DailyBar` with a
+  placeholder date and open = close (ADV reads the volume alone). Not taken: changing the screener to the last close
+  (changes its output; the later R3 screener task decides); an ADV over raw volumes (a second signature of the rule).
