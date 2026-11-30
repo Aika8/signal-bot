@@ -140,7 +140,8 @@ Issue #26: the prompt's ATR (`DecisionContext.atr`, SB-011) and the gate's ATR c
 Prefer `ctx.atr()`; keep the fetch as the fallback so a context without ATR behaves exactly as today.
 
 ### SB-038 — A BUY prompt without sizing facts says so (#22)
-- status: todo
+- status: dropped
+- dropped 2026-11-30 (Aika): the `expect` was self-contradictory — it required the new «execution row not readable» warning AND that `ExecutionPromptFormatterTest.gatewayStillPromptsWhenTheRowCannotBeRead` pass unchanged, but that test pins the old message. Re-queue with a spec that either updates that test or drops the unchanged-test clause.
 - size: S
 - paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptMissingSizingTest.java`
 - verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
