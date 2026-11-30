@@ -569,6 +569,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `atrPercent(bars)` is the scale-free one the backtest uses. `advMillions` converts each `Bar` to a `DailyBar` with a
   placeholder date and open = close (ADV reads the volume alone). Not taken: changing the screener to the last close
   (changes its output; the later R3 screener task decides); an ADV over raw volumes (a second signature of the rule).
+- **BT-001** — Membership boundaries of `ListedUniverse`. Choice: a symbol is a member from its listing date to its
+  delisting date, **both inclusive** (the delisting date read as the last trading day), like `TimeSplits.Period`;
+  a delisting on the listing day is one trading day, only a delisting strictly before the listing is refused; a
+  symbol may have several listings (relisting) and `delistedCount` counts distinct symbols. `Listing` is a nested
+  record of `ListedUniverse` (the task's paths allow no separate file). Not taken: a half-open `[listed,
+  delisted)` range (fits a "first day not traded" source; switch if the loader's source means that). Undo:
+  `ListedUniverse.Listing.covers`.
 - **BT-034** — How does `PriceScale.shares` round a share count that a split leaves fractional (a 3-for-2 split of
   101 shares, or a provider that rounds the adjusted close: 101.01 raw → 50.51 adjusted gives 199.98 for 100 shares
   across a 2-for-1)? Choice: compute `shares × raw(entry) × adjusted(day) ÷ (adjusted(entry) × raw(day))` exactly
