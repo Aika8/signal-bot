@@ -72,7 +72,7 @@ class AutonomousModeTest {
     }
 
     private static AutonomousProperties enabled(boolean on) {
-        return new AutonomousProperties(on, "0 0 */6 * * *");
+        return new AutonomousProperties(on);
     }
 
     private static ClaudeProperties claude(boolean enabled) {

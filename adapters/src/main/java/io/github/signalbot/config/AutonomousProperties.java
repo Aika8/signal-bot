@@ -12,10 +12,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * {@code execution.mode=AUTO}). It never turns real orders on: there is no order-placing port, and every fill books
  * only the paper wallet (README, {@code NoOrderPortTest}).
  *
- * @param enabled         the single switch for autonomous paper trading; default off
- * @param trackRecordCron Spring cron for the liveness/track-record heartbeat (Almaty); used via the
- *                        {@code @Scheduled} placeholder, bound here so it is documented and validated
+ * <p>The liveness heartbeat's cron is {@code signalbot.autonomous.track-record-cron}, read straight from the
+ * {@code @Scheduled} placeholder in {@link io.github.signalbot.autonomous.AutonomousMode} (as the nightly review's
+ * cron is), so it is not duplicated as a field here.
+ *
+ * @param enabled the single switch for autonomous paper trading; default off
  */
 @ConfigurationProperties(prefix = "signalbot.autonomous")
-public record AutonomousProperties(boolean enabled, String trackRecordCron) {
+public record AutonomousProperties(boolean enabled) {
 }
