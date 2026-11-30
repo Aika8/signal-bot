@@ -667,3 +667,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `DECIMAL64`, and a zero base close makes the symbol no candidate; (4) no bar on D → no candidate; (5) the high of
   D itself is not in the 20-session window. Not taken: filtering liquidity in the rule (would duplicate
   `LiquidityFilter`'s place). Undo: `MomentumRule.evaluate`.
+- **BT-033** — What shape do "adjusted and raw bars" take in `Ranking.top`, and what about gaps? Choice:
+  `top(rule, Collection<String> members, Map<String, PointInTimeBars> adjusted, Map<String, PointInTimeBars> raw,
+  day, n)` — callers looping over days build each `PointInTimeBars` once; a member without a raw series is skipped
+  (no bar on D, like `LiquidityFilter`); a member that passes liquidity without an adjusted series throws (the store
+  keeps both, D-001); when no member passes the rule is not called and the result is empty; a candidate the rule was
+  not given throws (it would bypass liquidity). Not taken: `Map<String, List<DailyBar>>` (re-copies every series
+  every day); skipping a missing adjusted series silently (hides a broken store). Undo: `Ranking.top`.
