@@ -8,6 +8,54 @@ findings.
 
 ---
 
+## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
+
+Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,
+decides and trades on its own, and she only enters an OTP for a real order. The agreed **first step** is an
+autonomous engine that runs the full loop on the **paper** wallet non-stop, with an honest R journal, keeping real
+broker orders OFF, so weeks of paper results show whether there is any edge before real money is at risk. Her own
+research says intraday direction is close to a coin flip, so the journal's job is to reveal honestly whether the
+strategy beats commissions.
+
+**The loop already exists in pieces.** Triggers (T1 price move, T2 news, T3 earnings) → `SignalDispatcher` →
+`LiveDecisionHandler` (Claude verdict, then code-side earnings blackout → ATR → stop → size → risk limits) →
+`ExecutionService`; in `ExecutionMode.AUTO` the `ExecutionSweeper` auto-fills the pending execution on the paper
+wallet after `auto-fill-delay`, and the SELL's result in R is journaled (`paper_trade.result_r`, `RMultiple`,
+`Expectancy`, the nightly review's "Trades in R"). So autonomy was already reachable — but only as an *emergent*
+combination of three unrelated flags (`trigger.dry-run=false`, `claude.enabled=true`, `execution.mode=AUTO`), with
+nothing to keep them coherent. A half-on state (triggers firing while executions sit in MANUAL, or Claude disabled)
+would silently stop trading for an unattended run and no one would notice.
+
+**Decision.** Add `signalbot.autonomous.enabled` as the one authoritative switch (default off) and
+`io.github.signalbot.autonomous.AutonomousMode`:
+- when on, **startup fails** unless the three sub-flags agree (`claude.enabled=true`, `trigger.dry-run=false`,
+  `execution.mode=AUTO`), with a message naming exactly what to set — fail fast, never half-on;
+- it logs the posture loudly at startup (a banner stating the loop and that **real broker orders are OFF**) and runs
+  a liveness heartbeat (`track-record-cron`, default every 6 h, Almaty) that logs the running R track record, reusing
+  `ExpectancySection` so the R format lives in one place;
+- it changes **no** strategy parameter (D-005 holds) and adds **no** execution path — it only validates and announces
+  the existing one.
+
+**The broker seam stays closed on purpose.** The one place a future real-broker adapter could attach is the
+`ExecutionService` fill chokepoint together with `ExecutionMode`. This step deliberately does **not** add an
+order-placing port, method, adapter or even a stub, and does not add a `LIVE` mode: README/CLAUDE.md forbid it and
+`NoOrderPortTest` enforces it at build time. "Seam present but unimplemented/disabled" here means the chokepoint is
+identified and documented, not that any broker code exists. Turning on real orders is a separate, explicit future
+decision with Aika, not a config flag.
+
+**Why.** One switch that refuses to run half-configured is safer for a weeks-long unattended run than three flags a
+person must line up by hand; a loud posture log makes "no broker, paper only" visible every start; the heartbeat
+proves the process is still alive and keeps the honest R record in view.
+
+**Consequences.** Default behaviour is unchanged (switch off → MANUAL confirmation as before). With the switch on and
+the sub-flags set, the service trades the paper wallet unattended and the journal in R accumulates. **Not taken:**
+forcing the sub-flags from the switch (silently mutating other beans' config hides what is on); a `LIVE`
+`ExecutionMode` that throws (an order path the owner's hard rule forbids, even disabled); a second R formatter for
+the heartbeat (would duplicate `ExpectancySection`). **Undo:** delete the `autonomous` package and
+`AutonomousProperties`, and the `signalbot.autonomous` block; nothing else depends on them.
+
+---
+
 ## D-010 — Backtest on history, and a market universe instead of hand-written lists (2026-11-27)
 
 Aika (relayed by the strategy session): «давай сделаем проверку на истории для бота. давай уберем захаркоженный
