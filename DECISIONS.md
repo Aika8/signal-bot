@@ -668,3 +668,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `parameters()` is empty and the seed is read from `seed()` (D-010 §8: the seed is no variant). Not taken: one
   stream per rule instance (depends on call history); the seed in `parameters()` (would count each seed as a
   variant in BT-016); a per-symbol stream (no caller needs it). Undo: `RandomRule.rank`.
+- **BT-033** — What shape do "adjusted and raw bars" take in `Ranking.top`, and what about gaps? Choice:
+  `top(rule, Collection<String> members, Map<String, PointInTimeBars> adjusted, Map<String, PointInTimeBars> raw,
+  day, n)` — callers looping over days build each `PointInTimeBars` once; a member without a raw series is skipped
+  (no bar on D, like `LiquidityFilter`); a member that passes liquidity without an adjusted series throws (the store
+  keeps both, D-001); when no member passes the rule is not called and the result is empty; a candidate the rule was
+  not given throws (it would bypass liquidity). Not taken: `Map<String, List<DailyBar>>` (re-copies every series
+  every day); skipping a missing adjusted series silently (hides a broken store). Undo: `Ranking.top`.
