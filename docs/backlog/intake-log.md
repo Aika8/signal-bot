@@ -36,3 +36,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261130-10 ← docs/backlog/proposals/2026-11-30-summary.md#10 «Finish BT-034 from its parked PR once Gradle resolves again»
 - left for Aika: issue#121#1 «FeeFunction's names say KZT, but the backtest binds it in USD»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261130-11 ← issue#123#1 «Make LookAheadCheck also catch a peek at whether future bars exist»
+- accepted: AUTO-20261130-12 ← issue#129#1 «Find the cut of PointInTimeBars.view by binary search»

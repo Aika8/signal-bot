@@ -2834,3 +2834,18 @@ What to do:
 Why: `application/src/test/java/io/github/signalbot/application/backtest/LookAheadCheck.java` (`replaceAfter`) — bars after `day` are replaced by random bars with the same dates, so the count and dates of future bars never change; a rule that peeks at whether a symbol keeps trading (survivorship look-ahead) passes the check. Found by BT-003, reviewer (dim=deep), 2026-11-30
 
 In a second pass of the check (after the existing one), also truncate the future: temporarily remove every bar after `day` from the caller's lists (restore them in `finally`, as today) and compare the candidates again; name the symbol whose truncation alone changes the result. Keep the existing signature and behaviour.
+
+### AUTO-20261130-12 — Find the cut of PointInTimeBars.view by binary search
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/lab/PointInTimeBars.java`, `application/src/test/java/io/github/signalbot/application/lab/PointInTimeBarsViewSearchTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.lab.*'`
+- expect: green; `view(asOf)` returns exactly the same bars as before for asOf before the first bar, on a bar date, between two bar dates and after the last bar; the cut is found by binary search over the sorted dates
+- source: issue#129#1
+- added: 2026-11-30
+
+Why: `application/src/main/java/io/github/signalbot/application/lab/PointInTimeBars.java:56-60` — `view` scans from the first bar on every call; `Ranking.top` (BT-033) calls it twice per universe member per day, so a backtest costs days × members × bars (≈10^10 steps for 10 years × 2 000 symbols); found by BT-033, reviewer, 2026-11-30
+
+The bars are already sorted with unique dates (checked in the constructor). Replace the linear loop in `view` with a
+binary search for the first bar after `asOf` (e.g. `Collections.binarySearch` on the dates, or a hand-written lower
+bound). Behaviour must not change: add a new test that compares the view's bars for the four asOf positions above.
