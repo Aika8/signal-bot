@@ -642,3 +642,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   symbol and null fields; the "best first, ties by symbol" order is a contract of `EntryRule`, not checked here.
   Not taken: fresh copies of the lists (a rule holding the originals would pass unnoticed). Undo:
   `LookAheadCheck.rankWithFutureReplaced`.
+- **BT-002** — What does `LiquidityFilter` take, and what does it say for a symbol with no raw bar on D? Choice: a
+  static `passes(PointInTimeBars.BarView raw)` on the raw series only, as of D (the view makes a bar after D
+  unreachable; the adjusted series is not needed for either test); no bar on D → `false` (D-010 §5: the universe is
+  the symbols with a bar on D), like fewer than 20 sessions before D; the average is compared exactly as
+  sum ≥ 20 M × 20. Not taken: throwing on a missing bar (a data condition, not a caller bug); returning a reason
+  (no caller yet needs it). Undo: `LiquidityFilter.passes`.
