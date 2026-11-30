@@ -641,9 +641,23 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   at or below the day's low, i.e. below the entry at its open, so it does not happen with levels set from the entry.
   Not taken: a slippage parameter (the signature has four arguments; `SimulationConfig` of BT-011 may pass one
   later); a stop-only check outside `ExitGuard` (a second copy of the stop rule). Undo: `BarFills.exit`.
+- **BT-003** — How does `LookAheadCheck` catch a rule that kept a reference to the full bar lists, and what does it
+  name? Choices: (1) the bars after the day are replaced **in place** in the caller's lists (seeded random valid
+  bars, same dates) and put back in a `finally`, so a rule holding the lists sees the change; an unmodifiable list is
+  refused with `IllegalArgumentException` naming the symbol; (2) the rule runs twice on the original bars first and
+  a different answer fails as "not deterministic"; (3) after a change with all futures replaced, each symbol's future
+  is replaced alone (sorted order) and the first symbol that changes the result is named with the day, else the
+  first differing candidate's symbol; (4) `RuleInput` refuses views of different days; `Candidate` refuses a blank
+  symbol and null fields; the "best first, ties by symbol" order is a contract of `EntryRule`, not checked here.
+  Not taken: fresh copies of the lists (a rule holding the originals would pass unnoticed). Undo:
+  `LookAheadCheck.rankWithFutureReplaced`.
 - **BT-002** — What does `LiquidityFilter` take, and what does it say for a symbol with no raw bar on D? Choice: a
   static `passes(PointInTimeBars.BarView raw)` on the raw series only, as of D (the view makes a bar after D
   unreachable; the adjusted series is not needed for either test); no bar on D → `false` (D-010 §5: the universe is
   the symbols with a bar on D), like fewer than 20 sessions before D; the average is compared exactly as
   sum ≥ 20 M × 20. Not taken: throwing on a missing bar (a data condition, not a caller bug); returning a reason
   (no caller yet needs it). Undo: `LiquidityFilter.passes`.
+- **BT-013** — `FeeFunction` names its arguments KZT, but the backtest account is USD (fx 1), so which scale does
+  the fee converted back to USD get? Choice: `FeeModelFees` divides `FeeModel`'s KZT total by
+  `FxConverter.rateOf(USD)` at scale 4, HALF_UP (the scale `FeeModel` itself uses). Not taken: an unrounded
+  division (fails on non-terminating rates); rounding to cents (loses the per-share part on small orders).

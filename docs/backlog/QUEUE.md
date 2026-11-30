@@ -2821,3 +2821,16 @@ What to do:
 4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
 5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-034: parked on the Maven outage, finished from `claude/bt-034` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
 6. In the PR description say that it replaces PR #96 (BT-034); PR #96 can then be closed.
+
+### AUTO-20261130-11 — Make LookAheadCheck also catch a peek at whether future bars exist
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/backtest/LookAheadCheck.java`, `application/src/test/java/io/github/signalbot/application/backtest/LookAheadFutureExistenceTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.LookAheadFutureExistenceTest' --tests 'io.github.signalbot.application.backtest.LookAheadCheckTest'`
+- expect: green; a new test rule that kept the full lists and drops a symbol when it has fewer than N bars after `day` fails `assertNoLookAhead` naming that symbol and day; the existing `LookAheadCheckTest` stays green unchanged
+- source: issue#123#1
+- added: 2026-11-30
+
+Why: `application/src/test/java/io/github/signalbot/application/backtest/LookAheadCheck.java` (`replaceAfter`) — bars after `day` are replaced by random bars with the same dates, so the count and dates of future bars never change; a rule that peeks at whether a symbol keeps trading (survivorship look-ahead) passes the check. Found by BT-003, reviewer (dim=deep), 2026-11-30
+
+In a second pass of the check (after the existing one), also truncate the future: temporarily remove every bar after `day` from the caller's lists (restore them in `finally`, as today) and compare the candidates again; name the symbol whose truncation alone changes the result. Keep the existing signature and behaviour.
