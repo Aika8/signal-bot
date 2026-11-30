@@ -55,6 +55,31 @@ if [ -n "$JDK" ]; then
 org.gradle.java.installations.paths=$JDK
 org.gradle.java.installations.auto-download=false
 EOF
+  # Maven Central through the cloud agent proxy (repo.maven.apache.org / repo1.maven.org) answers 404/200 at random
+  # for the same POM, so Gradle cannot resolve its classpath and the run parks (SB-106..108, 201, 2026-11-29).
+  # Google's Maven Central mirror answers 200 every time. Put it first for every Gradle build in the cloud, via an
+  # init script (outside the repo build files, so local and CI builds are untouched). It shares the guard of the
+  # gradle.properties write above: a local Claude Code session returns at the CLAUDE_CODE_REMOTE check near the top.
+  mkdir -p "$HOME/.gradle/init.d"
+  cat > "$HOME/.gradle/init.d/cloud-maven-mirror.gradle" <<'GRADLE'
+// Cloud-only mirror: the agent proxy to Maven Central 404s intermittently; Google's mirror is reliable.
+// Added first so Gradle uses it; the project's own mavenCentral() stays as a fallback.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+gradle.settingsEvaluated { settings ->
+    settings.pluginManagement.repositories {
+        maven { url mirror }
+        gradlePluginPortal()
+    }
+}
+allprojects {
+    buildscript.repositories {
+        maven { url mirror }
+    }
+    repositories {
+        maven { url mirror }
+    }
+}
+GRADLE
   # Fetch the wrapper's Gradle distribution once; later runs find it in ~/.gradle/wrapper.
   if [ ! -d "$HOME/.gradle/wrapper/dists" ] || [ -z "$(ls "$HOME/.gradle/wrapper/dists" 2>/dev/null)" ]; then
     (cd "$ROOT" && JAVA_HOME="$JDK" ./gradlew --version --console=plain) || echo "setup-env: gradle wrapper failed"
