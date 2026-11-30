@@ -648,6 +648,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   the symbols with a bar on D), like fewer than 20 sessions before D; the average is compared exactly as
   sum ≥ 20 M × 20. Not taken: throwing on a missing bar (a data condition, not a caller bug); returning a reason
   (no caller yet needs it). Undo: `LiquidityFilter.passes`.
+- **BT-013** — `FeeFunction` names its arguments KZT, but the backtest account is USD (fx 1), so which scale does
+  the fee converted back to USD get? Choice: `FeeModelFees` divides `FeeModel`'s KZT total by
+  `FxConverter.rateOf(USD)` at scale 4, HALF_UP (the scale `FeeModel` itself uses). Not taken: an unrounded
+  division (fails on non-terminating rates); rounding to cents (loses the per-share part on small orders).
 - **BT-033** — What shape do "adjusted and raw bars" take in `Ranking.top`, and what about gaps? Choice:
   `top(rule, Collection<String> members, Map<String, PointInTimeBars> adjusted, Map<String, PointInTimeBars> raw,
   day, n)` — callers looping over days build each `PointInTimeBars` once; a member without a raw series is skipped
