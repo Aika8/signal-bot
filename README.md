@@ -195,6 +195,24 @@ Everything is gated by flags in `.env` (copy from `.env.example`). Defaults are
 | `ALPACA_ENABLED=true` + `ALPACA_API_KEY` / `ALPACA_API_SECRET` | Live US price stream + snapshots + market clock |
 | `FINNHUB_ENABLED=true` + `FINNHUB_TOKEN` | Company-news and earnings-calendar polling |
 | `TELEGRAM_ENABLED=true` + `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram bot (`/portfolio`, `/pnl`) and verdict/review push |
+| `EXECUTION_MODE=AUTO` | Fills apply to the **paper** wallet automatically after `auto-fill-delay`, instead of waiting for a Telegram Executed/Skipped confirmation |
+| `AUTONOMOUS=true` | Autonomous paper mode (D-011): the one switch for the unattended loop — see below |
+
+### Autonomous paper mode (D-011)
+
+`AUTONOMOUS=true` is a single switch for running the whole loop unattended on the **paper** wallet: triggers
+(T1 price / T2 news / T3 earnings) → Claude verdict → code-side risk sizing → **AUTO** fill on the paper wallet →
+journal in R (`paper_trade.result_r`, expectancy in the nightly review). It is **not** a new trade path — it ties the
+existing flags together and keeps them coherent: when it is on, the service **refuses to start** unless
+`CLAUDE_ENABLED=true`, `DRY_RUN=false` and `EXECUTION_MODE=AUTO`, with a startup message naming exactly what to set.
+This stops a half-on state (triggers firing while executions sit in MANUAL, or Claude disabled) that would silently
+stop trading. At startup it logs the posture and the current R track record, and a heartbeat
+(`signalbot.autonomous.track-record-cron`, default every 6 h) logs liveness and the running R record.
+
+**No real orders, ever.** The switch never enables a broker: there is no order-placing port, method or adapter
+(enforced by `NoOrderPortTest`), and every fill books only the paper wallet. The one place a future real adapter
+could attach is the `ExecutionService` fill chokepoint with `ExecutionMode`; it stays paper-only and is deliberately
+not implemented. Real orders are a separate, explicit future decision, not a config flag.
 
 The API key is read from the environment by the Anthropic SDK (`ANTHROPIC_API_KEY`);
 it is never stored in code or config.

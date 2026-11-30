@@ -9,7 +9,7 @@ import java.math.RoundingMode;
  * The "Trades in R" section of the nightly review (SB-016): the {@link Expectancy} of all closed trades so far, as
  * text computed by code. Claude may read it as input but never computes these numbers.
  */
-final class ExpectancySection {
+public final class ExpectancySection {
 
     /** Below this many trades in R the section says the numbers are too few to judge. */
     static final int MIN_TRADES_TO_JUDGE = 20;
@@ -18,10 +18,13 @@ final class ExpectancySection {
     }
 
     /**
+     * The "Trades in R" block, computed by code. Reused by the autonomous heartbeat (D-011) so the running R track
+     * record is formatted in exactly one place.
+     *
      * @param e       expectancy of the closed trades that have a result in R
      * @param leftOut closed trades without a result in R (no usable 1R), not part of {@code e}
      */
-    static String format(Expectancy e, long leftOut) {
+    public static String format(Expectancy e, long leftOut) {
         StringBuilder sb = new StringBuilder("Trades in R (all closed trades so far):\n");
         sb.append("  n=").append(e.n())
                 .append(", win rate ").append(e.winRate().movePointRight(2).setScale(0, RoundingMode.HALF_UP).toPlainString())
