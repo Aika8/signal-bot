@@ -661,3 +661,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   the fee converted back to USD get? Choice: `FeeModelFees` divides `FeeModel`'s KZT total by
   `FxConverter.rateOf(USD)` at scale 4, HALF_UP (the scale `FeeModel` itself uses). Not taken: an unrounded
   division (fails on non-terminating rates); rounding to cents (loses the per-share part on small orders).
+- **BT-005** — Details of R1 that D-010 §7 leaves open. Choices: (1) only the adjusted bars are read (highs and
+  returns are not level-dependent, D-010 §4); (2) the universe filter is not applied inside the rule (D-010 §5 makes
+  it a separate port; the engine combines them); (3) the 60-session return is `close(D) ÷ close(D − 60) − 1` at
+  `DECIMAL64`, and a zero base close makes the symbol no candidate; (4) no bar on D → no candidate; (5) the high of
+  D itself is not in the 20-session window. Not taken: filtering liquidity in the rule (would duplicate
+  `LiquidityFilter`'s place). Undo: `MomentumRule.evaluate`.
