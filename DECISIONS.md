@@ -576,3 +576,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   record of `ListedUniverse` (the task's paths allow no separate file). Not taken: a half-open `[listed,
   delisted)` range (fits a "first day not traded" source; switch if the loader's source means that). Undo:
   `ListedUniverse.Listing.covers`.
+- **BT-034** — How does `PriceScale.shares` round a share count that a split leaves fractional (a 3-for-2 split of
+  101 shares, or a provider that rounds the adjusted close: 101.01 raw → 50.51 adjusted gives 199.98 for 100 shares
+  across a 2-for-1)? Choice: compute `shares × raw(entry) × adjusted(day) ÷ (adjusted(entry) × raw(day))` exactly
+  and round once to the nearest whole share, half up, so rounding noise in adjusted closes never loses a share.
+  `scale` and `raw` use `MathContext.DECIMAL64`; a zero close throws `IllegalStateException`; a day before the entry
+  or negative shares throw `IllegalArgumentException`. Not taken: floor (the broker's cash in lieu, but it turns a
+  rounded adjusted close into one share less after every clean split); returning a `BigDecimal` of shares (live
+  share counts are `long`). Undo: `PriceScale.shares`.
