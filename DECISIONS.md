@@ -641,3 +641,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   at or below the day's low, i.e. below the entry at its open, so it does not happen with levels set from the entry.
   Not taken: a slippage parameter (the signature has four arguments; `SimulationConfig` of BT-011 may pass one
   later); a stop-only check outside `ExitGuard` (a second copy of the stop rule). Undo: `BarFills.exit`.
+- **BT-002** — What does `LiquidityFilter` take, and what does it say for a symbol with no raw bar on D? Choice: a
+  static `passes(PointInTimeBars.BarView raw)` on the raw series only, as of D (the view makes a bar after D
+  unreachable; the adjusted series is not needed for either test); no bar on D → `false` (D-010 §5: the universe is
+  the symbols with a bar on D), like fewer than 20 sessions before D; the average is compared exactly as
+  sum ≥ 20 M × 20. Not taken: throwing on a missing bar (a data condition, not a caller bug); returning a reason
+  (no caller yet needs it). Undo: `LiquidityFilter.passes`.
