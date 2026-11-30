@@ -661,3 +661,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   the fee converted back to USD get? Choice: `FeeModelFees` divides `FeeModel`'s KZT total by
   `FxConverter.rateOf(USD)` at scale 4, HALF_UP (the scale `FeeModel` itself uses). Not taken: an unrounded
   division (fails on non-terminating rates); rounding to cents (loses the per-share part on small orders).
+- **BT-004** — Which symbols does R0 draw from, how is it scored, and is the seed a parameter? Choice: every symbol
+  whose adjusted view has a bar on the day (D-010 §5: the universe is the symbols with a bar on D), each with a
+  random score in [0, 1) at scale 9, best first, ties by symbol; the stream is a `SplittableRandom` seeded by a
+  SplitMix64 mix of seed and day, drawn in symbol order (so neither earlier calls nor the map's order matter);
+  `parameters()` is empty and the seed is read from `seed()` (D-010 §8: the seed is no variant). Not taken: one
+  stream per rule instance (depends on call history); the seed in `parameters()` (would count each seed as a
+  variant in BT-016); a per-symbol stream (no caller needs it). Undo: `RandomRule.rank`.
