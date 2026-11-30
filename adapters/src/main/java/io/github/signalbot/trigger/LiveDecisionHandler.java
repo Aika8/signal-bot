@@ -1,7 +1,9 @@
 package io.github.signalbot.trigger;
 
 import io.github.signalbot.application.risk.AtrWindow;
+import io.github.signalbot.application.risk.BuySizing;
 import io.github.signalbot.application.risk.EarningsBlackout;
+import io.github.signalbot.application.risk.FeeFunction;
 import io.github.signalbot.application.risk.PositionSizer;
 import io.github.signalbot.application.risk.RiskContext;
 import io.github.signalbot.application.risk.RiskDecision;
@@ -50,7 +52,6 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -85,7 +86,7 @@ public class LiveDecisionHandler {
     private final ExecutionService executionService;
     private final ObjectProvider<PriceHistory> priceHistory;
     private final RiskLimits limits;
-    private final PositionSizer sizer;
+    private final BuySizing buySizing;
     private final FeeModel feeModel;
     private final int blackoutTradingDays;
     private final ObjectProvider<EarningsCalendar> earningsCalendar;
@@ -137,7 +138,7 @@ public class LiveDecisionHandler {
         this.executionService = executionService;
         this.priceHistory = priceHistory;
         this.limits = limits;
-        this.sizer = new PositionSizer(limits);
+        this.buySizing = new BuySizing(new PositionSizer(limits));
         this.feeModel = feeModel;
         this.blackoutTradingDays = risk == null ? 0 : risk.earningsBlackoutTradingDays();
         this.earningsCalendar = earningsCalendar;
@@ -280,30 +281,15 @@ public class LiveDecisionHandler {
     }
 
     /**
-     * D-003 through {@link PositionSizer}. Round-trip fees come from {@link FeeModel} for the size the other bounds
-     * allow without fees (fees only lower the size, so this never under-counts them).
+     * D-003 through {@link BuySizing} (D-010 §2), with one-leg fees from {@link FeeModel} for the US venue.
      */
     private SizeDecision size(String symbol, Verdict verdict, DecisionContext ctx, BigDecimal entry, BigDecimal stop,
                               BigDecimal total) {
-        BigDecimal fxRate = fx.rateOf(LIVE_CCY);
-        BigDecimal priceKzt = fx.toKzt(entry, LIVE_CCY);
-        OptionalLong claudeQty = verdict.quantity() == null ? OptionalLong.empty()
-                : OptionalLong.of(wholeShares(verdict.quantity().max(BigDecimal.ZERO)));
         Position held = findPosition(ctx.portfolio(), symbol);
         BigDecimal heldKzt = held == null || held.marketValueKzt() == null ? BigDecimal.ZERO : held.marketValueKzt();
-        long concentrationQty = sharesFor(total.multiply(limits.maxSingleSymbolPct()).subtract(heldKzt), priceKzt);
-        long cashQty = sharesFor(spendableKzt(ctx.cash()), priceKzt);
-
-        SizeDecision beforeFees = sizer.size(total, entry, stop, fxRate, BigDecimal.ZERO, claudeQty,
-                concentrationQty, cashQty);
-        if (beforeFees.rejected()) {
-            return beforeFees;
-        }
-        BigDecimal qty = BigDecimal.valueOf(beforeFees.quantity());
-        BigDecimal notionalKzt = priceKzt.multiply(qty);
-        BigDecimal oneLegKzt = feeModel.compute(LIVE_VENUE, qty, notionalKzt).totalKzt();
-        BigDecimal roundTripKzt = oneLegKzt.multiply(BigDecimal.TWO);
-        return sizer.size(total, entry, stop, fxRate, roundTripKzt, claudeQty, concentrationQty, cashQty);
+        FeeFunction fees = (qty, notionalKzt) -> feeModel.compute(LIVE_VENUE, qty, notionalKzt).totalKzt();
+        return buySizing.size(total, entry, stop, fx.rateOf(LIVE_CCY), verdict.quantity(), heldKzt,
+                limits.maxSingleSymbolPct(), spendableKzt(ctx.cash()), fees);
     }
 
     /** Free cash in KZT across currencies, net of amounts reserved by open BUY orders. */
@@ -314,18 +300,6 @@ public class LiveDecisionHandler {
             sum = sum.add(balanceKzt).subtract(fx.toKzt(c.reservedByOpenBuyOrders(), c.currency()));
         }
         return sum;
-    }
-
-    private static long sharesFor(BigDecimal amountKzt, BigDecimal priceKzt) {
-        if (amountKzt.signum() <= 0 || priceKzt.signum() <= 0) {
-            return 0;
-        }
-        return wholeShares(amountKzt.divide(priceKzt, 0, RoundingMode.FLOOR));
-    }
-
-    private static long wholeShares(BigDecimal value) {
-        BigDecimal floor = value.setScale(0, RoundingMode.FLOOR);
-        return floor.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0 ? Long.MAX_VALUE : floor.longValueExact();
     }
 
     private boolean allowedByLimits(Verdict verdict, DecisionContext ctx, Instant now) {
