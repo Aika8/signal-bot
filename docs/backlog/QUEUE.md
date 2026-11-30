@@ -2601,3 +2601,223 @@ current behaviour; that task would need it in `rewrites` for the two zero-refere
 Why: `adapters/src/main/java/io/github/signalbot/screen/ScreenRunner.java:28` holds `BARS = 60`, and BT-007 added `ScreenRule.BARS = 60` in `application` (D-010 §7: the rule and its 60 bars live in one place). `ScreenRunner` was outside BT-007's paths. Found by BT-007, executor, 2026-11-29
 
 If a later task that already touches `ScreenRunner` (the R3 screener rewrite) does this, drop this item.
+
+### AUTO-20261130-1 — Finish BT-001 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `domain/src/main/java/io/github/signalbot/domain/port/MarketUniverse.java`, `application/src/main/java/io/github/signalbot/application/backtest/ListedUniverse.java`, `application/src/test/java/io/github/signalbot/application/backtest/ListedUniverseTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.ListedUniverseTest'`
+- expect: green; a symbol listed 2019-03-01 and delisted 2022-06-30 is a member on 2020-01-01, not on 2018-12-31 or 2023-01-01; `delistedCount(start, end)` counts symbols delisted inside the period; a delisting before the listing is refused; the result is sorted; the PR says it replaces BT-001
+- source: docs/backlog/proposals/2026-11-30-summary.md#1
+- added: 2026-11-30
+- replaces: BT-001
+
+Why: BT-001 was parked (issue #95) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #95, BT-001). Choice: the recommendation in issue #95 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-001` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-001 then stays parked until issue #95 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #95 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-001` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-001 -- <the task's paths that exist there>`. Copy the BT-001 bullet from `DECISIONS.md` on `origin/claude/bt-001` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-001: parked on the Maven outage, finished from `claude/bt-001` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-001 and that issue #95 can then be closed.
+
+### AUTO-20261130-2 — Finish BT-010 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/BarFills.java`, `application/src/test/java/io/github/signalbot/application/backtest/BarFillsTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.BarFillsTest'`
+- expect: green; `BarFills.exit(guard, symbol, bar, entryBar)` feeds the **adjusted** open, low, high, close to `ExitGuard.onPrice` (on the entry bar: only the low, and only a stop may fire — trailing signals are ignored that day) and returns the first exit as a `Fill(type, price)`: an exit at the open fills at the open; a stop inside the bar at the stop level; a trailing exit inside the bar at its level; then 10 bps adverse slippage (starting value); a hand-made bar whose low hits the stop and whose high then sets a new best gives the stop; no exit → empty; the PR says it replaces BT-010
+- source: docs/backlog/proposals/2026-11-30-summary.md#2
+- added: 2026-11-30
+- replaces: BT-010
+
+Why: BT-010 was parked (issue #97) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #97, BT-010). Choice: the recommendation in issue #97 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-010` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-010 then stays parked until issue #97 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #97 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-010` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-010 -- <the task's paths that exist there>`. Copy the BT-010 bullet from `DECISIONS.md` on `origin/claude/bt-010` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-010: parked on the Maven outage, finished from `claude/bt-010` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-010 and that issue #97 can then be closed.
+
+### AUTO-20261130-3 — Finish BT-013 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/backtest/FeeModelFees.java`, `adapters/src/test/java/io/github/signalbot/backtest/FeeModelFeesTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.backtest.FeeModelFeesTest'`
+- expect: green; `FeeModelFees implements FeeFunction` for the backtest's USD account: it converts the USD notional to KZT with `FxConverter.rateOf(USD)`, calls `FeeModel.compute(Venue.US, qty, notionalKzt)` and converts the fee back to USD; built with `new FeeModel(new FxConverter(fxProps), paperProps)` it gives, for 100 shares at 50 USD, the hand-computed per-share + per-order fee; no Spring annotation on the class; the PR says it replaces BT-013
+- source: docs/backlog/proposals/2026-11-30-summary.md#3
+- added: 2026-11-30
+- replaces: BT-013
+
+Why: BT-013 was parked (issue #98) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #98, BT-013). Choice: the recommendation in issue #98 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-013` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-013 then stays parked until issue #98 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #98 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-013` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-013 -- <the task's paths that exist there>`. Copy the BT-013 bullet from `DECISIONS.md` on `origin/claude/bt-013` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-013: parked on the Maven outage, finished from `claude/bt-013` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-013 and that issue #98 can then be closed.
+
+### AUTO-20261130-4 — Finish BT-016 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/RunLog.java`, `application/src/test/java/io/github/signalbot/application/backtest/RunLogTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.RunLogTest'`
+- expect: green; a run line (date, rule id, rule parameters, period, split, max price, equity, seed, n, E, status) formats to one markdown table row and parses back; `variants(lines, "R1", current)` counts distinct (rule parameters, period, split, max price, equity) including the current run, ignoring the seed, so the first run counts 1 and re-running the same variant does not raise it; a malformed line is refused with its number; the PR says it replaces BT-016
+- source: docs/backlog/proposals/2026-11-30-summary.md#4
+- added: 2026-11-30
+- replaces: BT-016
+
+Why: BT-016 was parked (issue #99) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #99, BT-016). Choice: the recommendation in issue #99 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-016` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-016 then stays parked until issue #99 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #99 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-016` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-016 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-016: parked on the Maven outage, finished from `claude/bt-016` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-016 and that issue #99 can then be closed.
+
+### AUTO-20261130-5 — Finish BT-019 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/backtest/HistoryStore.java`, `adapters/src/test/java/io/github/signalbot/backtest/HistoryStoreTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.backtest.HistoryStoreTest'`
+- expect: green; with a `@TempDir`: adjusted (`<SYM>.csv`) and raw (`<SYM>.raw.csv`) bars written for a symbol read back equal; the benchmark series lives in `_benchmark/SPY.csv`; `replace(symbol, …)` rewrites a symbol whole, `append` keeps one row per date and the file sorted; `symbols()` and `lastDate(symbol)` work; the root defaults to `$SIGNALBOT_DATA_DIR` or `~/.signal-bot/history`, and a root inside a git working tree (any parent holds `.git`) is refused; no Spring annotation on the class; the PR says it replaces BT-019
+- source: docs/backlog/proposals/2026-11-30-summary.md#5
+- added: 2026-11-30
+- replaces: BT-019
+
+Why: BT-019 was parked (issue #100) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #100, BT-019). Choice: the recommendation in issue #100 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-019` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-019 then stays parked until issue #100 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #100 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-019` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-019 -- <the task's paths that exist there>`. Copy the BT-019 bullet from `DECISIONS.md` on `origin/claude/bt-019` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-019: parked on the Maven outage, finished from `claude/bt-019` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-019 and that issue #100 can then be closed.
+
+### AUTO-20261130-6 — Finish SB-104 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/persistence/FeeModelEdgeTest.java`, `docs/backlog/reports/SB-104.md`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.FeeModelEdgeTest'`
+- expect: green; one share, a fractional per-share result, the per-order minimum (if the model has one), a non-US venue at 0.1 %, and KZT conversion rounding are each pinned; the PR says it replaces SB-104
+- source: docs/backlog/proposals/2026-11-30-summary.md#6
+- added: 2026-11-30
+- replaces: SB-104
+
+Why: SB-104 was parked (issue #101) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #101, SB-104). Choice: the recommendation in issue #101 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/sb-104` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; SB-104 then stays parked until issue #101 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #101 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show SB-104` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/sb-104 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-104: parked on the Maven outage, finished from `claude/sb-104` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces SB-104 and that issue #101 can then be closed.
+
+### AUTO-20261130-7 — Finish SB-105 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/decision/ClaudeVerdictParserRobustnessTest.java`, `docs/backlog/reports/SB-105.md`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.decision.ClaudeVerdictParserRobustnessTest'`
+- expect: green; empty text, prose without JSON, truncated JSON, a wrong action, a BUY or SELL with a negative quantity, and 200 random strings (fixed seed) each throw `DecisionFailedException` — none yields a HOLD. A confidence outside [0, 1] is clamped (the existing `confidenceIsClamped` pins that); do not test it again; the PR says it replaces SB-105
+- source: docs/backlog/proposals/2026-11-30-summary.md#7
+- added: 2026-11-30
+- replaces: SB-105
+
+Why: SB-105 was parked (issue #102) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #102, SB-105). Choice: the recommendation in issue #102 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/sb-105` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; SB-105 then stays parked until issue #102 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #102 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show SB-105` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/sb-105 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-105: parked on the Maven outage, finished from `claude/sb-105` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces SB-105 and that issue #102 can then be closed.
+
+### AUTO-20261130-8 — Finish SB-106 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/news/FinnhubMalformedTest.java`, `docs/backlog/reports/SB-106.md`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.FinnhubMalformedTest'`
+- expect: green; a JSON object where a list is expected, a news item with no datetime, an earnings entry with a bad date each throw `SourceFailureException`; an empty list returns an empty list; the PR says it replaces SB-106
+- source: docs/backlog/proposals/2026-11-30-summary.md#8
+- added: 2026-11-30
+- replaces: SB-106
+
+Why: SB-106 was parked (issue #103) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #103, SB-106). Choice: the recommendation in issue #103 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/sb-106` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; SB-106 then stays parked until issue #103 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #103 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show SB-106` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/sb-106 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-106: parked on the Maven outage, finished from `claude/sb-106` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces SB-106 and that issue #103 can then be closed.
+
+### AUTO-20261130-9 — Finish SB-107 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/execution/ExecutionSweeperTest.java`, `docs/backlog/reports/SB-107.md`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.ExecutionSweeperTest'`
+- expect: green; a PENDING execution one millisecond before the timeout stays PENDING, at and after it becomes EXPIRED (or AUTO-filled in AUTO mode, as the code does); a FILLED one is never touched; the PR says it replaces SB-107
+- source: docs/backlog/proposals/2026-11-30-summary.md#9
+- added: 2026-11-30
+- replaces: SB-107
+
+Why: SB-107 was parked (issue #104) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #104, SB-107). Choice: the recommendation in issue #104 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/sb-107` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; SB-107 then stays parked until issue #104 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #104 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show SB-107` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/sb-107 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-107: parked on the Maven outage, finished from `claude/sb-107` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces SB-107 and that issue #104 can then be closed.
+
+### AUTO-20261130-10 — Finish BT-034 from its parked PR once Gradle resolves again
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/PriceScale.java`, `application/src/test/java/io/github/signalbot/application/backtest/PriceScaleTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.PriceScaleTest'`
+- expect: green; from a symbol's adjusted and raw bars, `scale(day)` = raw close ÷ adjusted close of that day; `raw(price, day)` and `shares(sharesAtEntry, entryDay, day)` convert across a 2-for-1 split (100 shares bought before → 200 after; raw price halves); a day missing from either series throws; scale never reads a day after the one asked; the PR says it replaces BT-034
+- source: docs/backlog/proposals/2026-11-30-summary.md#10
+- added: 2026-11-30
+- replaces: BT-034
+
+Why: BT-034 was parked (PR #96) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (PR #96, BT-034). Choice: the recommendation in PR #96's parking comment (option 1): leave the work as it is and finish it in a later run, keeping both `DECISIONS.md` bullets (BT-007 from `main`, BT-034 from the branch). Not taken: option 2 (push the merge without local verification — the run rules forbid an unverified PR); option 3 (change the cloud environment's network allowlist — an environment setting, left for Aika). Undo: drop this AUTO task; BT-034 then stays parked until PR #96 loses its `parked` label.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read PR #96 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-034` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-034 -- <the task's paths that exist there>`. Copy the BT-034 bullet from `DECISIONS.md` on `origin/claude/bt-034` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-034: parked on the Maven outage, finished from `claude/bt-034` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces PR #96 (BT-034); PR #96 can then be closed.
