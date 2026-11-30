@@ -58,8 +58,8 @@ EOF
   # Maven Central through the cloud agent proxy (repo.maven.apache.org / repo1.maven.org) answers 404/200 at random
   # for the same POM, so Gradle cannot resolve its classpath and the run parks (SB-106..108, 201, 2026-11-29).
   # Google's Maven Central mirror answers 200 every time. Put it first for every Gradle build in the cloud, via an
-  # init script (outside the repo build files, so local and CI builds are untouched). Cloud-only: this whole block
-  # runs only under CLAUDE_CODE_REMOTE.
+  # init script (outside the repo build files, so local and CI builds are untouched). It shares the guard of the
+  # gradle.properties write above: a local Claude Code session returns at the CLAUDE_CODE_REMOTE check near the top.
   mkdir -p "$HOME/.gradle/init.d"
   cat > "$HOME/.gradle/init.d/cloud-maven-mirror.gradle" <<'GRADLE'
 // Cloud-only mirror: the agent proxy to Maven Central 404s intermittently; Google's mirror is reliable.
