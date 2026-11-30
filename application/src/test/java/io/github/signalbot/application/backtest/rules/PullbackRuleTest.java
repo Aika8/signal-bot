@@ -142,6 +142,19 @@ class PullbackRuleTest {
     }
 
     @Test
+    void aHighOnTheOldestOfThe5SessionsCounts() {
+        // index 95 (D−4) is the oldest session of the window D−4…D: its high 130 is the 5-session high,
+        // distance (130 − 108) / 130 × 100 = 16.923076…; a 4-session window (D−3…D) would give 115 → 6.0869565…
+        List<DailyBar> withHighOnDMinus4 = pullback("115", "112", "110", "108");
+        withHighOnDMinus4.set(95, bar(95, "100", "130"));
+
+        List<Candidate> candidates = rankOne(withHighOnDMinus4);
+
+        assertEquals(1, candidates.size());
+        assertScore("16.923077", candidates.get(0));
+    }
+
+    @Test
     void rankedByTheDeeperPullbackFirstThenBySymbol() {
         // AAA, CCC: 6.0869565… (as above); BBB: 120 > 115 > 112 > 108, average 100.55, (120 − 108) / 120 × 100 = 10
         List<Candidate> candidates = rank(DAY, Map.of(
