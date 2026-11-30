@@ -569,3 +569,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `atrPercent(bars)` is the scale-free one the backtest uses. `advMillions` converts each `Bar` to a `DailyBar` with a
   placeholder date and open = close (ADV reads the volume alone). Not taken: changing the screener to the last close
   (changes its output; the later R3 screener task decides); an ADV over raw volumes (a second signature of the rule).
+- **BT-034** — How does `PriceScale.shares` round a share count that a split leaves fractional (a 3-for-2 split of
+  101 shares, or a provider that rounds the adjusted close: 101.01 raw → 50.51 adjusted gives 199.98 for 100 shares
+  across a 2-for-1)? Choice: compute `shares × raw(entry) × adjusted(day) ÷ (adjusted(entry) × raw(day))` exactly
+  and round once to the nearest whole share, half up, so rounding noise in adjusted closes never loses a share.
+  `scale` and `raw` use `MathContext.DECIMAL64`; a zero close throws `IllegalStateException`; a day before the entry
+  or negative shares throw `IllegalArgumentException`. Not taken: floor (the broker's cash in lieu, but it turns a
+  rounded adjusted close into one share less after every clean split); returning a `BigDecimal` of shares (live
+  share counts are `long`). Undo: `PriceScale.shares`.
