@@ -668,3 +668,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   keeps both, D-001); when no member passes the rule is not called and the result is empty; a candidate the rule was
   not given throws (it would bypass liquidity). Not taken: `Map<String, List<DailyBar>>` (re-copies every series
   every day); skipping a missing adjusted series silently (hides a broken store). Undo: `Ranking.top`.
+- **BT-006** — Details of R2 that D-010 §7 leaves open. Choices: (1) only the adjusted bars are read (averages and
+  distances are not level-dependent, D-010 §4); the universe filter is not applied inside the rule (D-010 §5);
+  (2) the 100-session simple average is of the closes up to **and including** D, compared strictly (equal is not
+  above); (3) "three lower closes" means each of D−2, D−1, D strictly below the close before it; (4) the 5-session
+  high is the highest adjusted **high** (not close) of D−4…D, D included; (5) the score is
+  `(high − close) ÷ high × 100` at `DECIMAL64`, and the deeper pullback ranks first (`EntryRule`: higher score is
+  better); (6) fewer than 100 sessions up to D, no bar on D or a zero high → no candidate. Not taken: an average or
+  high window ending at D−1 (D's own bar is known on its close, D-010 §3); ranking the shallowest pullback first.
+  Undo: `PullbackRule.evaluate`.
