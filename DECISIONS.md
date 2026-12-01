@@ -718,3 +718,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   fewer than 60 bars but at least 15 are used as they are, like the screener, which takes what Alpaca returns.
   Not taken: requiring a full 60-bar window (the screener does not); a positive score such as 1 − distance
   (arbitrary offset). Undo: `ScreenPassRule.rank`.
+- **BT-014** — Details of `BacktestMetrics` that D-010 §8 leaves open. Choices: (1) the record holds the
+  `Expectancy` and `Drawdown` values themselves (no copied fields), and the interval as `Optional<Bootstrap.Interval>`,
+  empty with no trades; (2) bootstrap constants `CONFIDENCE = 0.95`, `RESAMPLES = 10_000`, `SEED = 42`, the R values
+  passed as `double`; (3) gross result = Σ (net result + fees), fee share = Σ fees ÷ gross result, scale 4 HALF_UP,
+  empty when the gross result is 0 or below; (4) trades are taken in the order given (`Simulation.Result` gives
+  closing order) for the drawdown. Not taken: a fee share of |gross| or a negative share for a losing run (reads as
+  a meaningful percentage when it is not); 1 000 resamples (cheap either way, 10 000 makes the bounds steadier).
+  Undo: `BacktestMetrics.of`.
