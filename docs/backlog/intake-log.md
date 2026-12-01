@@ -41,3 +41,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-01
 - accepted: AUTO-20261201-1 ← issue#135#1 «Give rule parameters one canonical text for the run log»
 - accepted: AUTO-20261201-2 ← docs/backlog/tech-debt/2026-12-01-BT-011-1.md#1 «Leave room for the buy fee in BuySizing's cash bound»
+- left for Aika: issue#139#1 «RunLog: a huge exponent in a number cell escapes parseAll without its line number»: description empty or longer than ~1500 tokens
