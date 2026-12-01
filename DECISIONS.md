@@ -668,6 +668,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `parameters()` is empty and the seed is read from `seed()` (D-010 §8: the seed is no variant). Not taken: one
   stream per rule instance (depends on call history); the seed in `parameters()` (would count each seed as a
   variant in BT-016); a per-symbol stream (no caller needs it). Undo: `RandomRule.rank`.
+- **BT-005** — Details of R1 that D-010 §7 leaves open. Choices: (1) only the adjusted bars are read (highs and
+  returns are not level-dependent, D-010 §4); (2) the universe filter is not applied inside the rule (D-010 §5 makes
+  it a separate port; the engine combines them); (3) the 60-session return is `close(D) ÷ close(D − 60) − 1` at
+  `DECIMAL64`, and a zero base close makes the symbol no candidate; (4) no bar on D → no candidate; (5) the high of
+  D itself is not in the 20-session window. Not taken: filtering liquidity in the rule (would duplicate
+  `LiquidityFilter`'s place). Undo: `MomentumRule.evaluate`.
 - **BT-033** — What shape do "adjusted and raw bars" take in `Ranking.top`, and what about gaps? Choice:
   `top(rule, Collection<String> members, Map<String, PointInTimeBars> adjusted, Map<String, PointInTimeBars> raw,
   day, n)` — callers looping over days build each `PointInTimeBars` once; a member without a raw series is skipped
