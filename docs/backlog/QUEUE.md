@@ -3149,3 +3149,16 @@ Add a `java.time.Clock` constructor parameter to `ExecutionService` (the `Clock`
 already exists, reuse it), replace every `Instant.now()` in the class with `Instant.now(clock)`, and keep a
 constructor overload with the old signature that uses `Clock.systemUTC()` so existing tests compile unchanged. New
 test: fixed clock, the 1 ms-before / at / after edges of `timeout`.
+
+### AUTO-20261201-21 — Keep the minus sign of a loss that rounds to 0.00 % in the portfolio message
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterLossSignTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.PaperStateFormatterLossSignTest'`
+- expect: green; a position with `unrealizedPnlPct` of `-0.00001` renders `(-0.00%)` (the new test failed before the fix)
+- source: docs/backlog/tech-debt/2026-12-01-SB-108-1.md#1
+- added: 2026-12-01
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java:63` — `pct` rounds HALF_UP to 2 places and `BigDecimal` has no negative zero, so a tiny loss prints as `(0.00%)` and the operator cannot see it is a loss; found by SB-108, executor, 2026-12-01
+
+In `pct`, when the fraction is negative and the rounded value is zero, prefix `-`. Add the new test file.
