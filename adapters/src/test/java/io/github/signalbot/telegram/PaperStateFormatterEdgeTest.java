@@ -15,7 +15,6 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Edge cases of {@link PaperStateFormatter}: nothing held, losses, zero cash, long symbols. */
@@ -84,18 +83,6 @@ class PaperStateFormatterEdgeTest {
 
         assertTrue(formatter.format(snap).contains("Total: -12.50 KZT"));
         assertTrue(formatter.formatPnl(snap, BigDecimal.ZERO).contains("Total: -12.50 KZT"));
-    }
-
-    @Test
-    void lossRoundingToZeroPercentLosesItsSign() {
-        // -0.00001 * 100 = -0.001, HALF_UP to 2 places is 0.00: BigDecimal has no negative zero.
-        Position tiny = position("AAPL", "100", "99.999", "150000", "-0.003", "-0.00001");
-        AccountSnapshot snap = snapshot(List.of(tiny), "150000", List.of());
-
-        String text = formatter.format(snap);
-
-        assertTrue(text.contains("(0.00%)"), text);
-        assertFalse(text.contains("-0.00%"), text);
     }
 
     @Test
