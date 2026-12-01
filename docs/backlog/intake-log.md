@@ -62,3 +62,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261201-20 ← docs/backlog/tech-debt/2026-12-01-SB-107-1.md#1 «Inject a Clock into ExecutionService so the sweep edges can be tested to the millisecond»
 - accepted: AUTO-20261201-21 ← docs/backlog/tech-debt/2026-12-01-SB-108-1.md#1 «Keep the minus sign of a loss that rounds to 0.00 % in the portfolio message»
 - accepted: AUTO-20261201-22 ← issue#154#1 «Show the kept stop in the Telegram prompt of an add-on BUY»
+- accepted: AUTO-20261201-23 ← docs/backlog/tech-debt/2026-12-01-AUTO-20261201-3-1.md#1 «Keep an add-on BUY from resetting the held position's trailing state»

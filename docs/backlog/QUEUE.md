@@ -3178,3 +3178,17 @@ Why: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatt
 When the symbol already has a stored guard with a higher stop, add a line to the BUY prompt naming the stop that the
 fill will keep (read it the way `ExecutionService.stopNeverLowered` does; do not write a second rule). Do not change
 sizing or the 1R. Pin it with a new test.
+
+### AUTO-20261201-23 — Keep an add-on BUY from resetting the held position's trailing state
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AddOnBuyTrailingTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.AddOnBuyTrailingTest'`
+- expect: green; the new test pins what an add-on BUY fill does to an already activated trailing take-profit and to `position_guards.risk_kzt`
+- source: docs/backlog/tech-debt/2026-12-01-AUTO-20261201-3-1.md#1
+- added: 2026-12-01
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:172` — on an add-on BUY fill `PositionGuardStore.saveTrailing` resets `best_price`/`activated` and stores only the add-on's `risk_kzt`, and `ExecutionService` re-arms trailing levels computed from the add-on's fill price, so a trailing take-profit that had already activated starts over; D-004 does not say what an add-on does to trailing. Found by AUTO-20261201-3, executor, 2026-12-01
+
+Decide (DECISIONS.md backlog bullet) whether an add-on BUY keeps the held trailing levels and state, or re-arms
+them from the new fill as now; then pin the choice with a new test built like `AddOnBuyStopTest`.
