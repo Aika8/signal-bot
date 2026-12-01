@@ -772,3 +772,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `IllegalArgumentException` (an empty benchmark is no benchmark); the symbol defaults to `"SPY"`, a label only (the
   store's `BENCHMARK_SYMBOL` lives in `adapters`). Not taken: drawdown on daily lows (harsher than any holder's
   marked curve); fees on buy-and-hold (would need a share count and an account). Undo: `Benchmarks`.
+- **AUTO-20261201-4** — Which daily P&L the backtest's daily loss stop reads. Choice: (a) mirror the live path
+  (`LiveDecisionHandler.riskContext`: the ledger's realised P&L, gross of fees, ÷ the portfolio's total value now) —
+  `Simulation` sums the gross realised result (proceeds − raw entry × shares bought) of the trades closed on D and
+  divides it by the marked equity after D's close. This replaces BT-012 (2)'s "net results ÷ equity at the previous
+  close". Not taken: (b) change the live path to net ÷ previous close (touches the ledger, /pnl and the nightly
+  review); (c) keep two definitions (the backtest would measure a stop that does not trade). Whether the live stop
+  should count fees is a question for Aika. Undo: revert the commit (`Simulation.Run.riskContext`).
