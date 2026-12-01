@@ -2849,3 +2849,16 @@ Why: `application/src/main/java/io/github/signalbot/application/lab/PointInTimeB
 The bars are already sorted with unique dates (checked in the constructor). Replace the linear loop in `view` with a
 binary search for the first bar after `asOf` (e.g. `Collections.binarySearch` on the dates, or a hand-written lower
 bound). Behaviour must not change: add a new test that compares the view's bars for the four asOf positions above.
+
+### AUTO-20261201-1 — Give rule parameters one canonical text for the run log
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/RunLog.java`, `application/src/test/java/io/github/signalbot/application/backtest/RunLogParametersTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.RunLogParametersTest'`
+- expect: green; a static `RunLog.parameters(Map<String,String>)` returns the same text for two maps with equal entries in different insertion orders (keys sorted, `k=v` joined by `;`), the empty map gives the empty text, and a key or value containing `|`, `;`, `=` or a line break is refused
+- source: issue#135#1
+- added: 2026-12-01
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/EntryRule.java:18` — `EntryRule.parameters()` is a `Map<String,String>`, but `RunLog.Line.ruleParameters` is free text compared as written (RunLog.java:51), so a caller that serialises the map in iteration order can log one variant as two and inflate the Bonferroni count; found by BT-016, reviewer, 2026-12-01
+
+Add one canonical Map→text helper next to `RunLog` so every caller writes the parameters of a rule the same way; do not change how `variants` compares lines.
