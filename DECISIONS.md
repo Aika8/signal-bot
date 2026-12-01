@@ -718,6 +718,32 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   fewer than 60 bars but at least 15 are used as they are, like the screener, which takes what Alpaca returns.
   Not taken: requiring a full 60-bar window (the screener does not); a positive score such as 1 − distance
   (arbitrary offset). Undo: `ScreenPassRule.rank`.
+- **BT-012** — Details of the simulation's risk limits and earnings blackout that D-010 §2 leaves open. Choices:
+  (1) both are checked at the **decision** on day D (the live verdict's moment), for the first candidate not held:
+  the blackout first, then `RiskLimitEvaluator.evaluate` with a BUY verdict; a blocked candidate is skipped and
+  counted (`Result.skippedEarnings`, `Result.skippedRisk` by `RejectionReason`) and no other candidate is tried that
+  day, as BT-011 (3) does for a skip; (2) the `RiskContext` is the account after D's close: trades today = entries
+  and exits on D, open positions after D's exits, symbol not held, notional 0 (the size is only known at the entry;
+  concentration sizes, it does not reject), daily P&L = net results of the trades closed on D ÷ equity at the
+  previous close, scale 6 HALF_UP — realised only, as the live path's `DailyPnlStore`; `now` = D at 00:00 UTC (only
+  the SELL holding rule reads it); (3) the blackout's "today" is D, its N is the constant
+  `SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS = 2` (D-006 starting value, not a run parameter);
+  `earnings == null` means no data (`Result.earningsBlackout` = "earnings blackout: not applied (no data)"), a
+  symbol missing from the map has no earnings; (4) `SimulationConfig` keeps BT-011's five-argument constructor (no
+  earnings data) and gains `builder(startEquity, fees)` with trailing on, `RiskLimits.defaults()`, 10 bps, no
+  earnings data. Not taken: checking at the entry's open (trades and P&L of the entry day are still zero then, so
+  the trade cap and the loss stop would never fire); mark-to-market daily P&L (the live rule is realised only);
+  trying the next candidate after a rejection. Undo: `Simulation.Run.allowed` and `riskContext`.
+- **BT-019** — Details of `HistoryStore` the task leaves open. Choices: (1) `append` merges by date and a given bar
+  replaces a stored bar of the same date (the newest fetch wins); two given bars of one date throw
+  `IllegalArgumentException`; (2) a missing file is "no bars yet" (empty list), a damaged file or one holding another
+  symbol's rows is a `SourceFailureException` (D-001); (3) symbols must match `[A-Za-z0-9][A-Za-z0-9.-]*` and not end
+  in `.raw`, so no symbol can escape the root, clash with `_benchmark` or with a `.raw.csv` file; (4) `symbols()` is
+  the union of symbols with an adjusted or a raw file, `lastDate(symbol)` reads the adjusted series
+  (`lastDate(symbol, Series.RAW)` for the other); (5) a leading `~` in `SIGNALBOT_DATA_DIR` means the home directory,
+  a blank value means unset; (6) writes go to a temp file in the same directory, then an atomic move. Not taken:
+  keeping the stored bar on a duplicate date (a corrected bar from the source would never land); separate classes
+  per series (one store is what BT-021/BT-022 name).
 - **BT-014** — Details of `BacktestMetrics` that D-010 §8 leaves open. Choices: (1) the record holds the
   `Expectancy` and `Drawdown` values themselves (no copied fields), and the interval as `Optional<Bootstrap.Interval>`,
   empty with no trades; (2) bootstrap constants `CONFIDENCE = 0.95`, `RESAMPLES = 10_000`, `SEED = 42`, the R values
