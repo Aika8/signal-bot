@@ -13,7 +13,7 @@ python3 scripts/backlog/backlog.py plan
 ```
 
 Read, in this order: `CLAUDE.md` (above all "Never"), `docs/backlog/README.md` (above all "Rule for every run: do
-not wait for Aika"), `DECISIONS.md`, and later only what your task needs. The setup line must report `java 21`; if
+not wait for Aika"), `DECISIONS.md`, then `docs/backlog/index.md`, and through it only what your task needs (`docs/backlog/shared-rules.md` for the rules common to every pet project, `CLAUDE.md` for this repo's own). The setup line must report `java 21`; if
 it says `MISSING`, write that in your final message and stop — the environment is broken, not the task.
 Never open, print or `cat` `.env` (it does not exist in a clone; do not create it).
 
@@ -126,6 +126,8 @@ loses the thread and is unreliable, hard to fix or extend later. (Compaction cau
 you work. When the task truly cannot be done and checked within one clean context, do not push it as done: park it
 (section 4), say it needs splitting, and record the smaller pieces the way you record an out-of-scope finding (a
 tech-debt file the intake turns into tasks). Two clean PRs beat one that spans a compaction.
+
+And watch for the other compaction: if the context looks **bloated or wrong right after a compaction** — a sudden jump in tokens, or text that is not your task — do not trust the run. Code reasoned across a polluted context is unreliable; stop and park (section 4) so a fresh run takes the task clean, rather than pushing what you wrote after it.
 
 ## 2. FIX or CI-RED: one fix round on an open PR
 
