@@ -157,36 +157,37 @@ public class ExecutionService {
         long latencyMs = Duration.between(row.pushedAt(), now).toMillis();
         Verdict verdict = new Verdict(row.symbol(), row.action(), row.quantity(), fillPrice,
                 row.stop(), row.takeProfit(), 1.0, "manual fill", now.plus(Duration.ofMinutes(15)));
-        TrailingLevels trailing = row.action() == Action.BUY ? trailingFor(row, fillPrice) : null;
-        PaperFill fill;
+        Applied applied;
         try {
-            fill = tx.execute(status -> {
+            applied = tx.execute(status -> {
                 if (!store.markFilled(row.id(), fillPrice, row.quantity(), now, latencyMs)) {
                     return null;
                 }
                 PaperFill f = paperWallet.applyAt(verdict, fillPrice, row.id());
                 store.recordFee(row.id(), f.feeBreakdown());
                 if (row.action() == Action.BUY) {
-                    guardStore.upsert(row.symbol(), row.stop(), row.takeProfit());
-                    guardStore.saveTrailing(row.symbol(), trailing,
+                    BigDecimal stop = stopNeverLowered(row);
+                    TrailingLevels levels = trailingFor(row, fillPrice, stop);
+                    guardStore.upsert(row.symbol(), stop, row.takeProfit());
+                    guardStore.saveTrailing(row.symbol(), levels,
                             row.sizing() == null ? null : row.sizing().riskKzt());
-                } else {
-                    guardStore.delete(row.symbol());
+                    return new Applied(stop, levels);
                 }
-                return f;
+                guardStore.delete(row.symbol());
+                return new Applied(null, null);
             });
         } catch (RuntimeException e) {
             return failed(row, e);
         }
-        if (fill == null) {
+        if (applied == null) {
             return unchanged(row.id(), store.find(row.id()));
         }
         triggerEvaluator.setReferencePrice(row.symbol(), fillPrice, now);
-        if (row.action() == Action.BUY && trailing != null) {
-            exitGuard.armTrailing(row.symbol(), row.stop(), trailing);
+        if (row.action() == Action.BUY && applied.trailing() != null) {
+            exitGuard.armTrailing(row.symbol(), applied.stop(), applied.trailing());
         } else if (row.action() == Action.BUY) {
             // No fixed take-profit is armed any more (D-004); Claude's takeProfit stays on the execution for review.
-            exitGuard.arm(row.symbol(), row.stop(), null);
+            exitGuard.arm(row.symbol(), applied.stop(), null);
         } else {
             exitGuard.disarm(row.symbol());
         }
@@ -197,15 +198,39 @@ public class ExecutionService {
      * The trailing take-profit of a BUY filled at {@code fillPrice}: the D-004 rule of {@link TrailingPolicy}, with
      * the ATR of the execution's sizing facts. {@code null} (stop only) when the policy gives none.
      */
-    private static TrailingLevels trailingFor(ExecutionRow row, BigDecimal fillPrice) {
+    private static TrailingLevels trailingFor(ExecutionRow row, BigDecimal fillPrice, BigDecimal stop) {
         BigDecimal atr = row.sizing() == null ? null : row.sizing().atr();
-        Optional<TrailingLevels> levels = TrailingPolicy.forFill(fillPrice, row.stop(), atr);
+        Optional<TrailingLevels> levels = TrailingPolicy.forFill(fillPrice, stop, atr);
         if (levels.isEmpty()) {
             LOG.info("BUY {} (execution {}) filled at {} with stop {} and ATR {}: no trailing take-profit "
                     + "(needs an ATR above zero and a fill above the stop); arming the stop only", row.symbol(),
-                    row.id(), fillPrice, row.stop(), atr);
+                    row.id(), fillPrice, stop, atr);
         }
         return levels.orElse(null);
+    }
+
+    /**
+     * The stop of a BUY fill: the execution's stop, unless the symbol already has a stored guard with a higher stop
+     * (an add-on BUY of a held position). The stop is never moved down after entry (D-002, README); a missing new
+     * stop counts as lower than a stored one.
+     */
+    private BigDecimal stopNeverLowered(ExecutionRow row) {
+        BigDecimal kept = guardStore.findAllGuards().stream()
+                .filter(g -> row.symbol().equals(g.secCode()))
+                .map(PositionGuardStore.StoredGuard::stop)
+                .filter(stored -> stored != null && (row.stop() == null || stored.compareTo(row.stop()) > 0))
+                .findFirst()
+                .orElse(null);
+        if (kept == null) {
+            return row.stop();
+        }
+        LOG.info("BUY {} (execution {}): keeping the held position's stop {} instead of the lower new stop {} "
+                + "(the stop is never moved down)", row.symbol(), row.id(), kept, row.stop());
+        return kept;
+    }
+
+    /** What a committed BUY fill armed: its stop and trailing levels (both {@code null} for a SELL). */
+    private record Applied(BigDecimal stop, TrailingLevels trailing) {
     }
 
     private ExecutionResult failed(ExecutionRow row, RuntimeException e) {
