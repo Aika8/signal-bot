@@ -690,3 +690,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   better); (6) fewer than 100 sessions up to D, no bar on D or a zero high → no candidate. Not taken: an average or
   high window ending at D−1 (D's own bar is known on its close, D-010 §3); ranking the shallowest pullback first.
   Undo: `PullbackRule.evaluate`.
+- **BT-008** — Details of R3 (`ScreenPassRule`) the task leaves open. Choices: (1) score = −|ATR% − 3| (scale 2),
+  higher is better, ties by symbol — the task's "closest to 3 %" in the `Candidate` convention; (2) `parameters()` =
+  `{maxPrice}` only — the screener's constants live in `ScreenRule` and are not variants; (3) a symbol is skipped,
+  not an error, when the adjusted or raw view has no bar on D (D-010 §5) or the adjusted history is too short for an
+  ATR (`ScreenRule.atrPercent` throws "no ATR (n bars)"; a new listing is "nothing yet", not a broken source);
+  fewer than 60 bars but at least 15 are used as they are, like the screener, which takes what Alpaca returns.
+  Not taken: requiring a full 60-bar window (the screener does not); a positive score such as 1 − distance
+  (arbitrary offset). Undo: `ScreenPassRule.rank`.
