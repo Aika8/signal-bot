@@ -129,7 +129,10 @@ class ExecutionSweeperTest {
 
     @Test
     void autoPendingJustBeforeAutoFillDelayStaysPending() {
-        onlyPending(row(ExecutionState.PENDING, Instant.now().minus(AUTO_FILL_DELAY).plus(MARGIN)));
+        ExecutionRow pending = row(ExecutionState.PENDING, Instant.now().minus(AUTO_FILL_DELAY).plus(MARGIN));
+        onlyPending(pending);
+        // A fill would succeed if attempted, so only the age check keeps the row PENDING.
+        lastPriceAndFillSucceed(pending);
 
         sweeper(ExecutionMode.AUTO).sweep();
 
@@ -194,8 +197,11 @@ class ExecutionSweeperTest {
 
     @Test
     void autoRowFilledBetweenReadAndFillIsNotFilledAgain() {
-        // Read as PENDING by findPending, but already FILLED when fillAtLastPrice re-reads it.
-        when(store.findPending()).thenReturn(List.of(row(ExecutionState.PENDING, Instant.now().minus(TIMEOUT))));
+        // Read as PENDING by findPending, but already FILLED when fillAtLastPrice re-reads it. Price, markFilled
+        // and the wallet would all succeed, so only the PENDING re-read guard keeps the row from a second fill.
+        ExecutionRow pending = row(ExecutionState.PENDING, Instant.now().minus(TIMEOUT));
+        when(store.findPending()).thenReturn(List.of(pending));
+        lastPriceAndFillSucceed(pending);
         when(store.find(1L)).thenReturn(Optional.of(row(ExecutionState.FILLED, Instant.now().minus(TIMEOUT))));
 
         sweeper(ExecutionMode.AUTO).sweep();
