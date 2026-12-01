@@ -752,6 +752,15 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   closing order) for the drawdown. Not taken: a fee share of |gross| or a negative share for a losing run (reads as
   a meaningful percentage when it is not); 1 000 resamples (cheap either way, 10 000 makes the bounds steadier).
   Undo: `BacktestMetrics.of`.
+- **BT-017** — Details of the status that D-010 §8 leaves open. Choices: (1) `RuleStatus.of(SampleStats train,
+  BacktestMetrics test, int variants, BigDecimal r0MedianExpectancy)` returns the status with a one-line reason; the
+  bar is `MultipleTesting.requiredAbsT(variants, 0.05)` (α of SB-506) and is met at equality (`|t| ≥ bar`, as
+  D-010 says "at least"); (2) a train sample without a t (fewer than two trades or no spread) does not meet the bar;
+  (3) a run that meets everything except "E > R0's median" is NOISE, and CANDIDATE is given for a wide interval or
+  fewer than 30 trades regardless of R0 — D-010 lists CANDIDATE's shortfalls as exactly those two; (4) "the interval
+  includes 0" is read as lower bound ≤ 0. Not taken: CANDIDATE for any shortfall after the train bar and E > 0 (the
+  task's "not the rest" reads that way, D-010's text does not); an empty R0 median (BT-015 is not merged; the caller
+  passes a number). Undo: `RuleStatus.of`.
 - **BT-015** — Details of `Benchmarks` that D-010 §8 leaves open. Choices: (1) R0 runs `RandomRule` with seeds 1…20
   (constants `FIRST_SEED`, `LAST_SEED`) through one `Simulation` on the caller's config and data; each seed's E is
   `BacktestMetrics.of(trades).expectancy().expectancy()`, and the median of 20 is the mean of the 10th and 11th,
