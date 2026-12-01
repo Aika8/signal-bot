@@ -42,3 +42,11 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261201-1 ← issue#135#1 «Give rule parameters one canonical text for the run log»
 - accepted: AUTO-20261201-2 ← docs/backlog/tech-debt/2026-12-01-BT-011-1.md#1 «Leave room for the buy fee in BuySizing's cash bound»
 - left for Aika: issue#139#1 «RunLog: a huge exponent in a number cell escapes parseAll without its line number»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261201-3 ← docs/backlog/proposals/2026-12-01-analyst.md#1 «An add-on BUY never moves the held position's stop down»
+- accepted: AUTO-20261201-4 ← docs/backlog/proposals/2026-12-01-analyst.md#2 «The backtest's daily loss stop uses the live path's daily P&L»
+- accepted: AUTO-20261201-5 ← docs/backlog/proposals/2026-12-01-analyst.md#3 «Fix the off-by-one lower rank of Bootstrap's interval»
+- accepted: AUTO-20261201-6 ← docs/backlog/proposals/2026-12-01-analyst.md#4 «Refuse a run-log number with a huge exponent, naming its line»
+- accepted: AUTO-20261201-7 ← docs/backlog/proposals/2026-12-01-analyst.md#5 «The live risk limits read the injected clock»
+- accepted: AUTO-20261201-8 ← docs/backlog/proposals/2026-12-01-analyst.md#6 «Pin that the backtest's earnings blackout equals the live default»
+- accepted: AUTO-20261201-9 ← docs/backlog/proposals/2026-12-01-analyst.md#7 «Pin the trailing exit's real floor in R over the whole stop band»
+- accepted: AUTO-20261201-10 ← docs/backlog/proposals/2026-12-01-analyst.md#8 «Say in FeeFunction that its amounts are in the account currency»
