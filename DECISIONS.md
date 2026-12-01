@@ -8,6 +8,54 @@ findings.
 
 ---
 
+## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
+
+Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,
+decides and trades on its own, and she only enters an OTP for a real order. The agreed **first step** is an
+autonomous engine that runs the full loop on the **paper** wallet non-stop, with an honest R journal, keeping real
+broker orders OFF, so weeks of paper results show whether there is any edge before real money is at risk. Her own
+research says intraday direction is close to a coin flip, so the journal's job is to reveal honestly whether the
+strategy beats commissions.
+
+**The loop already exists in pieces.** Triggers (T1 price move, T2 news, T3 earnings) → `SignalDispatcher` →
+`LiveDecisionHandler` (Claude verdict, then code-side earnings blackout → ATR → stop → size → risk limits) →
+`ExecutionService`; in `ExecutionMode.AUTO` the `ExecutionSweeper` auto-fills the pending execution on the paper
+wallet after `auto-fill-delay`, and the SELL's result in R is journaled (`paper_trade.result_r`, `RMultiple`,
+`Expectancy`, the nightly review's "Trades in R"). So autonomy was already reachable — but only as an *emergent*
+combination of three unrelated flags (`trigger.dry-run=false`, `claude.enabled=true`, `execution.mode=AUTO`), with
+nothing to keep them coherent. A half-on state (triggers firing while executions sit in MANUAL, or Claude disabled)
+would silently stop trading for an unattended run and no one would notice.
+
+**Decision.** Add `signalbot.autonomous.enabled` as the one authoritative switch (default off) and
+`io.github.signalbot.autonomous.AutonomousMode`:
+- when on, **startup fails** unless the three sub-flags agree (`claude.enabled=true`, `trigger.dry-run=false`,
+  `execution.mode=AUTO`), with a message naming exactly what to set — fail fast, never half-on;
+- it logs the posture loudly at startup (a banner stating the loop and that **real broker orders are OFF**) and runs
+  a liveness heartbeat (`track-record-cron`, default every 6 h, Almaty) that logs the running R track record, reusing
+  `ExpectancySection` so the R format lives in one place;
+- it changes **no** strategy parameter (D-005 holds) and adds **no** execution path — it only validates and announces
+  the existing one.
+
+**The broker seam stays closed on purpose.** The one place a future real-broker adapter could attach is the
+`ExecutionService` fill chokepoint together with `ExecutionMode`. This step deliberately does **not** add an
+order-placing port, method, adapter or even a stub, and does not add a `LIVE` mode: README/CLAUDE.md forbid it and
+`NoOrderPortTest` enforces it at build time. "Seam present but unimplemented/disabled" here means the chokepoint is
+identified and documented, not that any broker code exists. Turning on real orders is a separate, explicit future
+decision with Aika, not a config flag.
+
+**Why.** One switch that refuses to run half-configured is safer for a weeks-long unattended run than three flags a
+person must line up by hand; a loud posture log makes "no broker, paper only" visible every start; the heartbeat
+proves the process is still alive and keeps the honest R record in view.
+
+**Consequences.** Default behaviour is unchanged (switch off → MANUAL confirmation as before). With the switch on and
+the sub-flags set, the service trades the paper wallet unattended and the journal in R accumulates. **Not taken:**
+forcing the sub-flags from the switch (silently mutating other beans' config hides what is on); a `LIVE`
+`ExecutionMode` that throws (an order path the owner's hard rule forbids, even disabled); a second R formatter for
+the heartbeat (would duplicate `ExpectancySection`). **Undo:** delete the `autonomous` package and
+`AutonomousProperties`, and the `signalbot.autonomous` block; nothing else depends on them.
+
+---
+
 ## D-010 — Backtest on history, and a market universe instead of hand-written lists (2026-11-27)
 
 Aika (relayed by the strategy session): «давай сделаем проверку на истории для бота. давай уберем захаркоженный
@@ -569,3 +617,114 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `atrPercent(bars)` is the scale-free one the backtest uses. `advMillions` converts each `Bar` to a `DailyBar` with a
   placeholder date and open = close (ADV reads the volume alone). Not taken: changing the screener to the last close
   (changes its output; the later R3 screener task decides); an ADV over raw volumes (a second signature of the rule).
+- **BT-001** — Membership boundaries of `ListedUniverse`. Choice: a symbol is a member from its listing date to its
+  delisting date, **both inclusive** (the delisting date read as the last trading day), like `TimeSplits.Period`;
+  a delisting on the listing day is one trading day, only a delisting strictly before the listing is refused; a
+  symbol may have several listings (relisting) and `delistedCount` counts distinct symbols. `Listing` is a nested
+  record of `ListedUniverse` (the task's paths allow no separate file). Not taken: a half-open `[listed,
+  delisted)` range (fits a "first day not traded" source; switch if the loader's source means that). Undo:
+  `ListedUniverse.Listing.covers`.
+- **BT-034** — How does `PriceScale.shares` round a share count that a split leaves fractional (a 3-for-2 split of
+  101 shares, or a provider that rounds the adjusted close: 101.01 raw → 50.51 adjusted gives 199.98 for 100 shares
+  across a 2-for-1)? Choice: compute `shares × raw(entry) × adjusted(day) ÷ (adjusted(entry) × raw(day))` exactly
+  and round once to the nearest whole share, half up, so rounding noise in adjusted closes never loses a share.
+  `scale` and `raw` use `MathContext.DECIMAL64`; a zero close throws `IllegalStateException`; a day before the entry
+  or negative shares throw `IllegalArgumentException`. Not taken: floor (the broker's cash in lieu, but it turns a
+  rounded adjusted close into one share less after every clean split); returning a `BigDecimal` of shares (live
+  share counts are `long`). Undo: `PriceScale.shares`.
+- **BT-010** — Details of `BarFills` that D-010 §3 leaves open. Choices: (1) `exit(guard, symbol, bar, entryBar)`
+  is static and `entryBar` is a `boolean`; `Fill(ExitType type, BigDecimal price)` is a record nested in `BarFills`
+  (the task's paths allow one file); (2) a fixed take-profit is filled like the other levels (at the open when the
+  open fires it, else at its level); (3) slippage is the public constant `SLIPPAGE_BPS = 10`, applied as
+  `price × 0.999` (a long exit sells), unrounded; (4) on the entry bar the low goes through `ExitGuard.onPrice` and a
+  non-stop signal is dropped — the guard then counts that level as fired, which needs an activation or take-profit
+  at or below the day's low, i.e. below the entry at its open, so it does not happen with levels set from the entry.
+  Not taken: a slippage parameter (the signature has four arguments; `SimulationConfig` of BT-011 may pass one
+  later); a stop-only check outside `ExitGuard` (a second copy of the stop rule). Undo: `BarFills.exit`.
+- **BT-003** — How does `LookAheadCheck` catch a rule that kept a reference to the full bar lists, and what does it
+  name? Choices: (1) the bars after the day are replaced **in place** in the caller's lists (seeded random valid
+  bars, same dates) and put back in a `finally`, so a rule holding the lists sees the change; an unmodifiable list is
+  refused with `IllegalArgumentException` naming the symbol; (2) the rule runs twice on the original bars first and
+  a different answer fails as "not deterministic"; (3) after a change with all futures replaced, each symbol's future
+  is replaced alone (sorted order) and the first symbol that changes the result is named with the day, else the
+  first differing candidate's symbol; (4) `RuleInput` refuses views of different days; `Candidate` refuses a blank
+  symbol and null fields; the "best first, ties by symbol" order is a contract of `EntryRule`, not checked here.
+  Not taken: fresh copies of the lists (a rule holding the originals would pass unnoticed). Undo:
+  `LookAheadCheck.rankWithFutureReplaced`.
+- **BT-002** — What does `LiquidityFilter` take, and what does it say for a symbol with no raw bar on D? Choice: a
+  static `passes(PointInTimeBars.BarView raw)` on the raw series only, as of D (the view makes a bar after D
+  unreachable; the adjusted series is not needed for either test); no bar on D → `false` (D-010 §5: the universe is
+  the symbols with a bar on D), like fewer than 20 sessions before D; the average is compared exactly as
+  sum ≥ 20 M × 20. Not taken: throwing on a missing bar (a data condition, not a caller bug); returning a reason
+  (no caller yet needs it). Undo: `LiquidityFilter.passes`.
+- **BT-013** — `FeeFunction` names its arguments KZT, but the backtest account is USD (fx 1), so which scale does
+  the fee converted back to USD get? Choice: `FeeModelFees` divides `FeeModel`'s KZT total by
+  `FxConverter.rateOf(USD)` at scale 4, HALF_UP (the scale `FeeModel` itself uses). Not taken: an unrounded
+  division (fails on non-terminating rates); rounding to cents (loses the per-share part on small orders).
+- **BT-004** — Which symbols does R0 draw from, how is it scored, and is the seed a parameter? Choice: every symbol
+  whose adjusted view has a bar on the day (D-010 §5: the universe is the symbols with a bar on D), each with a
+  random score in [0, 1) at scale 9, best first, ties by symbol; the stream is a `SplittableRandom` seeded by a
+  SplitMix64 mix of seed and day, drawn in symbol order (so neither earlier calls nor the map's order matter);
+  `parameters()` is empty and the seed is read from `seed()` (D-010 §8: the seed is no variant). Not taken: one
+  stream per rule instance (depends on call history); the seed in `parameters()` (would count each seed as a
+  variant in BT-016); a per-symbol stream (no caller needs it). Undo: `RandomRule.rank`.
+- **BT-005** — Details of R1 that D-010 §7 leaves open. Choices: (1) only the adjusted bars are read (highs and
+  returns are not level-dependent, D-010 §4); (2) the universe filter is not applied inside the rule (D-010 §5 makes
+  it a separate port; the engine combines them); (3) the 60-session return is `close(D) ÷ close(D − 60) − 1` at
+  `DECIMAL64`, and a zero base close makes the symbol no candidate; (4) no bar on D → no candidate; (5) the high of
+  D itself is not in the 20-session window. Not taken: filtering liquidity in the rule (would duplicate
+  `LiquidityFilter`'s place). Undo: `MomentumRule.evaluate`.
+- **BT-033** — What shape do "adjusted and raw bars" take in `Ranking.top`, and what about gaps? Choice:
+  `top(rule, Collection<String> members, Map<String, PointInTimeBars> adjusted, Map<String, PointInTimeBars> raw,
+  day, n)` — callers looping over days build each `PointInTimeBars` once; a member without a raw series is skipped
+  (no bar on D, like `LiquidityFilter`); a member that passes liquidity without an adjusted series throws (the store
+  keeps both, D-001); when no member passes the rule is not called and the result is empty; a candidate the rule was
+  not given throws (it would bypass liquidity). Not taken: `Map<String, List<DailyBar>>` (re-copies every series
+  every day); skipping a missing adjusted series silently (hides a broken store). Undo: `Ranking.top`.
+- **BT-011** — Details of the simulation loop that D-010 leaves open. Choices: (1) `SimulationConfig.slippageBps`
+  must equal `BarFills.SLIPPAGE_BPS` (10) and is refused otherwise, because the exits are filled by `BarFills` with
+  that constant — a different entry slippage would silently mix two values; (2) "current equity" for sizing is the
+  equity at the previous close and the spendable cash is the cash before the open (no look-ahead); (3) a top
+  candidate already held gives way to the next candidate of `Ranking.top` (asked for held + 1), one position per
+  symbol; a top candidate without a usable stop or with a size below one share is skipped and counted, and the next
+  candidate is **not** tried that day; a candidate with no bar on the entry day is skipped and counted too; (4) the
+  net result is `RMultiple.netResultKzt` with sold = bought = the shares sold (the whole position, so the whole buy
+  fee counts even after a split); (5) equity marks each position at the raw close of its last bar on or before the
+  day, shares by `PriceScale.shares`; (6) the calendar is every date with an adjusted bar in `[start, end]`; no
+  decision on the last day. Not taken: trying the next candidate after a skip (more entries than the rule's top);
+  a slippage parameter in `BarFills` (outside the task's paths). Undo: `Simulation.Run.decide` and
+  `SimulationConfig`.
+- **BT-011 (7), fix round 1** — `BuySizing` bounds the shares by `floor(spendable / price)` and leaves out the buy
+  fee, so a buy limited by cash could cost more than the cash (review D1). Choice: the simulation passes as
+  `spendable` the cash net of the fee on the most shares the cash could buy (`Simulation.Run.cashNetOfBuyFee`);
+  with a fee that does not fall as quantity and notional grow, the buy then never exceeds the cash. Not taken:
+  changing `BuySizing` itself (it is also the live path and "how a verdict becomes a trade" needs a D-NNN — filed
+  as tech debt `2026-12-01-BT-011-1`); dropping one share after the fact (a second sizing rule). Undo:
+  `Simulation.Run.cashNetOfBuyFee`.
+- **BT-006** — Details of R2 that D-010 §7 leaves open. Choices: (1) only the adjusted bars are read (averages and
+  distances are not level-dependent, D-010 §4); the universe filter is not applied inside the rule (D-010 §5);
+  (2) the 100-session simple average is of the closes up to **and including** D, compared strictly (equal is not
+  above); (3) "three lower closes" means each of D−2, D−1, D strictly below the close before it; (4) the 5-session
+  high is the highest adjusted **high** (not close) of D−4…D, D included; (5) the score is
+  `(high − close) ÷ high × 100` at `DECIMAL64`, and the deeper pullback ranks first (`EntryRule`: higher score is
+  better); (6) fewer than 100 sessions up to D, no bar on D or a zero high → no candidate. Not taken: an average or
+  high window ending at D−1 (D's own bar is known on its close, D-010 §3); ranking the shallowest pullback first.
+  Undo: `PullbackRule.evaluate`.
+- **BT-008** — Details of R3 (`ScreenPassRule`) the task leaves open. Choices: (1) score = −|ATR% − 3| (scale 2),
+  higher is better, ties by symbol — the task's "closest to 3 %" in the `Candidate` convention; (2) `parameters()` =
+  `{maxPrice}` only — the screener's constants live in `ScreenRule` and are not variants; (3) a symbol is skipped,
+  not an error, when the adjusted or raw view has no bar on D (D-010 §5) or the adjusted history is too short for an
+  ATR (`ScreenRule.atrPercent` throws "no ATR (n bars)"; a new listing is "nothing yet", not a broken source);
+  fewer than 60 bars but at least 15 are used as they are, like the screener, which takes what Alpaca returns.
+  Not taken: requiring a full 60-bar window (the screener does not); a positive score such as 1 − distance
+  (arbitrary offset). Undo: `ScreenPassRule.rank`.
+- **BT-019** — Details of `HistoryStore` the task leaves open. Choices: (1) `append` merges by date and a given bar
+  replaces a stored bar of the same date (the newest fetch wins); two given bars of one date throw
+  `IllegalArgumentException`; (2) a missing file is "no bars yet" (empty list), a damaged file or one holding another
+  symbol's rows is a `SourceFailureException` (D-001); (3) symbols must match `[A-Za-z0-9][A-Za-z0-9.-]*` and not end
+  in `.raw`, so no symbol can escape the root, clash with `_benchmark` or with a `.raw.csv` file; (4) `symbols()` is
+  the union of symbols with an adjusted or a raw file, `lastDate(symbol)` reads the adjusted series
+  (`lastDate(symbol, Series.RAW)` for the other); (5) a leading `~` in `SIGNALBOT_DATA_DIR` means the home directory,
+  a blank value means unset; (6) writes go to a temp file in the same directory, then an atomic move. Not taken:
+  keeping the stored bar on a duplicate date (a corrected bar from the source would never land); separate classes
+  per series (one store is what BT-021/BT-022 name).
