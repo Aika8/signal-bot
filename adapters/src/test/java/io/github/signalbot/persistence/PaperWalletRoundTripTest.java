@@ -109,8 +109,8 @@ class PaperWalletRoundTripTest {
         // No opening BUY with a 1R → no result in R is written.
         assertTrue(trades.resultRWrites.isEmpty());
 
-        assertEquals(0, fill.realizedKzt().compareTo(new BigDecimal("52500")));
-        assertEquals(0, fill.taxKzt().compareTo(new BigDecimal("5250")));
+        assertEquals(0, fill.realizedGain().compareTo(new BigDecimal("52500")));
+        assertEquals(0, fill.tax().compareTo(new BigDecimal("5250")));
     }
 
     @Test
