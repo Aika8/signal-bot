@@ -12,6 +12,8 @@ bash scripts/cloud/setup-env.sh   # checks JDK 21 and Gradle; ~1 s when the hook
 python3 scripts/backlog/backlog.py review-queue
 ```
 
+Before the move, skim `docs/backlog/index.md`: it points to `docs/backlog/shared-rules.md` (rules common to every pet project) and `CLAUDE.md` (this repo's own). Open only what this review touches.
+
 - `PAUSED …` or `NOTHING …` → stop at once.
 - `REVIEW #<n> <branch> <task id> dim=<task|deep> round=<k> fixes=<f> sha=<head sha>` → review that PR at exactly
   that commit (`git checkout <head sha>`). The merge gate merges only a commit your marker names, so a push made

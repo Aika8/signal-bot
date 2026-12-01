@@ -34,3 +34,28 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261130-8 ← docs/backlog/proposals/2026-11-30-summary.md#8 «Finish SB-106 from its parked branch once Gradle resolves again»
 - accepted: AUTO-20261130-9 ← docs/backlog/proposals/2026-11-30-summary.md#9 «Finish SB-107 from its parked branch once Gradle resolves again»
 - accepted: AUTO-20261130-10 ← docs/backlog/proposals/2026-11-30-summary.md#10 «Finish BT-034 from its parked PR once Gradle resolves again»
+- left for Aika: issue#121#1 «FeeFunction's names say KZT, but the backtest binds it in USD»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261130-11 ← issue#123#1 «Make LookAheadCheck also catch a peek at whether future bars exist»
+- accepted: AUTO-20261130-12 ← issue#129#1 «Find the cut of PointInTimeBars.view by binary search»
+
+## 2026-12-01
+- accepted: AUTO-20261201-1 ← issue#135#1 «Give rule parameters one canonical text for the run log»
+- accepted: AUTO-20261201-2 ← docs/backlog/tech-debt/2026-12-01-BT-011-1.md#1 «Leave room for the buy fee in BuySizing's cash bound»
+- left for Aika: issue#139#1 «RunLog: a huge exponent in a number cell escapes parseAll without its line number»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261201-3 ← docs/backlog/proposals/2026-12-01-analyst.md#1 «An add-on BUY never moves the held position's stop down»
+- accepted: AUTO-20261201-4 ← docs/backlog/proposals/2026-12-01-analyst.md#2 «The backtest's daily loss stop uses the live path's daily P&L»
+- accepted: AUTO-20261201-5 ← docs/backlog/proposals/2026-12-01-analyst.md#3 «Fix the off-by-one lower rank of Bootstrap's interval»
+- accepted: AUTO-20261201-6 ← docs/backlog/proposals/2026-12-01-analyst.md#4 «Refuse a run-log number with a huge exponent, naming its line»
+- accepted: AUTO-20261201-7 ← docs/backlog/proposals/2026-12-01-analyst.md#5 «The live risk limits read the injected clock»
+- accepted: AUTO-20261201-8 ← docs/backlog/proposals/2026-12-01-analyst.md#6 «Pin that the backtest's earnings blackout equals the live default»
+- accepted: AUTO-20261201-9 ← docs/backlog/proposals/2026-12-01-analyst.md#7 «Pin the trailing exit's real floor in R over the whole stop band»
+- accepted: AUTO-20261201-10 ← docs/backlog/proposals/2026-12-01-analyst.md#8 «Say in FeeFunction that its amounts are in the account currency»
+- accepted: AUTO-20261201-11 ← docs/backlog/proposals/2026-12-01-user.md#1 «A rejected verdict's Telegram message leads with REJECTED, not with the trade»
+- accepted: AUTO-20261201-12 ← docs/backlog/proposals/2026-12-01-user.md#2 «Exit alerts and HOLD messages drop the "x0" quantity and the repeated line»
+- accepted: AUTO-20261201-13 ← docs/backlog/proposals/2026-12-01-user.md#3 «Risk-limit rejections show the numbers behind them»
+- accepted: AUTO-20261201-14 ← docs/backlog/proposals/2026-12-01-user.md#4 «/pnl says what "Realized today" includes and which day it counts»
+- accepted: AUTO-20261201-15 ← docs/backlog/proposals/2026-12-01-user.md#5 «/portfolio shows the configured FX rate it values with»
+- accepted: AUTO-20261201-16 ← docs/backlog/proposals/2026-12-01-user.md#6 «/portfolio shows each position's unrealized P&L as an amount, not only a percent»
+- accepted: AUTO-20261201-17 ← docs/backlog/proposals/2026-12-01-user.md#7 «The fill-price request names the trade and the currency»
+- accepted: AUTO-20261201-18 ← docs/backlog/proposals/2026-12-01-user.md#8 «A fill price typed with a decimal comma is accepted»
+- accepted: AUTO-20261201-19 ← docs/backlog/proposals/2026-12-01-user.md#9 «The BUY confirmation prompt says the price currency and what 1R means»

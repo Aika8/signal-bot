@@ -140,7 +140,7 @@ Issue #26: the prompt's ATR (`DecisionContext.atr`, SB-011) and the gate's ATR c
 Prefer `ctx.atr()`; keep the fetch as the fallback so a context without ATR behaves exactly as today.
 
 ### SB-038 — A BUY prompt without sizing facts says so (#22)
-- status: todo
+- status: dropped
 - size: S
 - paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptMissingSizingTest.java`
 - verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
@@ -2821,3 +2821,315 @@ What to do:
 4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
 5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-034: parked on the Maven outage, finished from `claude/bt-034` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
 6. In the PR description say that it replaces PR #96 (BT-034); PR #96 can then be closed.
+
+### AUTO-20261130-11 — Make LookAheadCheck also catch a peek at whether future bars exist
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/backtest/LookAheadCheck.java`, `application/src/test/java/io/github/signalbot/application/backtest/LookAheadFutureExistenceTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.LookAheadFutureExistenceTest' --tests 'io.github.signalbot.application.backtest.LookAheadCheckTest'`
+- expect: green; a new test rule that kept the full lists and drops a symbol when it has fewer than N bars after `day` fails `assertNoLookAhead` naming that symbol and day; the existing `LookAheadCheckTest` stays green unchanged
+- source: issue#123#1
+- added: 2026-11-30
+
+Why: `application/src/test/java/io/github/signalbot/application/backtest/LookAheadCheck.java` (`replaceAfter`) — bars after `day` are replaced by random bars with the same dates, so the count and dates of future bars never change; a rule that peeks at whether a symbol keeps trading (survivorship look-ahead) passes the check. Found by BT-003, reviewer (dim=deep), 2026-11-30
+
+In a second pass of the check (after the existing one), also truncate the future: temporarily remove every bar after `day` from the caller's lists (restore them in `finally`, as today) and compare the candidates again; name the symbol whose truncation alone changes the result. Keep the existing signature and behaviour.
+
+### AUTO-20261130-12 — Find the cut of PointInTimeBars.view by binary search
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/lab/PointInTimeBars.java`, `application/src/test/java/io/github/signalbot/application/lab/PointInTimeBarsViewSearchTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.lab.*'`
+- expect: green; `view(asOf)` returns exactly the same bars as before for asOf before the first bar, on a bar date, between two bar dates and after the last bar; the cut is found by binary search over the sorted dates
+- source: issue#129#1
+- added: 2026-11-30
+
+Why: `application/src/main/java/io/github/signalbot/application/lab/PointInTimeBars.java:56-60` — `view` scans from the first bar on every call; `Ranking.top` (BT-033) calls it twice per universe member per day, so a backtest costs days × members × bars (≈10^10 steps for 10 years × 2 000 symbols); found by BT-033, reviewer, 2026-11-30
+
+The bars are already sorted with unique dates (checked in the constructor). Replace the linear loop in `view` with a
+binary search for the first bar after `asOf` (e.g. `Collections.binarySearch` on the dates, or a hand-written lower
+bound). Behaviour must not change: add a new test that compares the view's bars for the four asOf positions above.
+
+### AUTO-20261201-1 — Give rule parameters one canonical text for the run log
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/RunLog.java`, `application/src/test/java/io/github/signalbot/application/backtest/RunLogParametersTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.RunLogParametersTest'`
+- expect: green; a static `RunLog.parameters(Map<String,String>)` returns the same text for two maps with equal entries in different insertion orders (keys sorted, `k=v` joined by `;`), the empty map gives the empty text, and a key or value containing `|`, `;`, `=` or a line break is refused
+- source: issue#135#1
+- added: 2026-12-01
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/EntryRule.java:18` — `EntryRule.parameters()` is a `Map<String,String>`, but `RunLog.Line.ruleParameters` is free text compared as written (RunLog.java:51), so a caller that serialises the map in iteration order can log one variant as two and inflate the Bonferroni count; found by BT-016, reviewer, 2026-12-01
+
+Add one canonical Map→text helper next to `RunLog` so every caller writes the parameters of a rule the same way; do not change how `variants` compares lines.
+
+### AUTO-20261201-2 — Leave room for the buy fee in BuySizing's cash bound
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java`, `application/src/test/java/io/github/signalbot/application/risk/BuySizingCashFeeTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.BuySizingCashFeeTest'`
+- expect: green; a BUY limited by cash never has quantity × price + buy fee above `spendableKzt`; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-01-BT-011-1.md#1
+- added: 2026-12-01
+- priority: bug
+
+Why: `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java:51` — `cashQty = floor(spendableKzt / priceKzt)` leaves out the buy fee, and the live path (`LiveDecisionHandler.size` passes `spendableKzt(ctx.cash())`) can book a paper BUY that goes over the free cash by up to one fee. Found by BT-011, reviewer, 2026-12-01
+
+This changes how a verdict becomes a trade, so it needs a `D-NNN` decision by Aika before code. Once decided, the
+backtest's workaround `Simulation.Run.cashNetOfBuyFee` (BT-011 fix round 1) can go and pass the plain cash again.
+
+### AUTO-20261201-3 — An add-on BUY never moves the held position's stop down
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AddOnBuyStopTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.AddOnBuyStopTest'`
+- expect: green; a second BUY fill of a held symbol whose new stop is below the stop already stored leaves the stored stop (`PositionGuardStore.upsert`) and the armed stop (`ExitGuard.arm` / `armTrailing`) at the old, higher stop; a new stop above the old one is taken; a first BUY (no stored guard) is unchanged
+- source: docs/backlog/proposals/2026-12-01-analyst.md#1
+- added: 2026-12-01
+- priority: bug
+
+Why: README.md:105 and DECISIONS.md:319 (D-002) say "the stop is never moved down after entry". The live path allows a BUY of a symbol already held (`LiveDecisionHandlerAtrTest.concentrationCapsTheSizeInsteadOfRejecting`, line 134, pins an add-on BUY), and on its fill `ExecutionService.applyFill` overwrites the stored guard with the new execution's stop (ExecutionService.java:170) and re-arms the in-memory guard with it (ExecutionService.java:186, :189). The new stop is `entry − k·ATR` from today's price, so after a fall it lies below the first stop: the stop moves down and the position's risk grows. `PaperWalletImpl.java:141` already notes the guard is "overwritten by a second BUY". Decided without Aika: what an add-on BUY does to the stop; options (a) reject a BUY of a held symbol, as the backtest does (`Simulation.decide`), (b) keep the higher of the old and new stop, (c) leave it; chosen (b) because (a) would break the existing test above (existing tests are not edited) and (b) is the smallest change that restores the documented invariant; undo by reverting the commit.
+
+Read `ExecutionService.applyFill` (around lines 150–195), `PositionGuardStore` (`upsert`, `findAllGuards`, `StoredGuard`) and `ExecutionServiceTest` for how the service is built with mocks. For a BUY fill, look up the symbol's stored guard first (inside the same transaction, via `findAllGuards()` filtered by symbol, or a small read added to `ExecutionService` only — do not change `PositionGuardStore`'s public methods); when one exists with a non-null stop above `row.stop()`, use that stop for `upsert`, for `TrailingPolicy.forFill` and for `exitGuard.arm` / `armTrailing`. Log the kept stop at INFO. Do not touch the sizing, the 1R sum in `PaperWalletImpl.resultR`, or any existing test. Add a bullet under `## Backlog run (December 2026)` in DECISIONS.md with the choice above.
+
+### AUTO-20261201-4 — The backtest's daily loss stop uses the live path's daily P&L
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java`, `application/src/test/java/io/github/signalbot/application/backtest/SimulationDailyPnlTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.Simulation*'`
+- expect: green, `SimulationRulesTest` and `SimulationTest` unchanged; the new test shows a day whose realised gross loss is just above 3 % of the marked equity after the close (and just below 3 % when fees are added to the loss and divided by the previous close's equity, so the old rule would have allowed it) rejects the next candidate with `DAILY_LOSS_STOP`
+- source: docs/backlog/proposals/2026-12-01-analyst.md#2
+- added: 2026-12-01
+- priority: bug
+
+Why: D-010 §2 says the engine calls the production rules and copies none, so the backtest must feed `RiskLimitEvaluator` the same quantity the live path does. Live: `dailyPnl.realizedOn(today) ÷ portfolio total value now` (LiveDecisionHandler.java:333–338), where the ledger's realised P&L is gross of fees (`PaperWalletImpl.sell`: `realizedKzt` = (fill − avg entry) × qty, booked by `ledger.addRealizedPnl`, PaperWalletImpl.java:135). Backtest: Σ net results incl. both fees ÷ equity at the previous close (Simulation.java:298, :352–357). Two definitions of the same limit, so the backtest measures a different daily loss stop than the one that trades. Decided without Aika: which definition the backtest uses; options (a) mirror live (gross realised ÷ current marked equity), (b) change live to net ÷ previous close (touches the ledger, /pnl and the nightly review), (c) keep both; chosen (a) because the backtest's job is to measure the live rules, it is one method, and it changes no live behaviour; undo by reverting the commit. Whether the live stop should count fees is listed under For Aika.
+
+In `Simulation.Run` keep a second running sum, `realizedGrossToday` = Σ (proceeds − rawEntry × shares bought) of the trades closed on D (the `realized` variable in `close`, before fees), reset each day like `realizedToday`. In `riskContext(day)` divide it by `equity` (the marked equity after D's close, which is what the live `portfolio.totalValueKzt()` is) instead of `realizedToday ÷ equityAtDayStart`; keep `equityAtDayStart` only if something else uses it. Update the class Javadoc (step 4) and the `riskContext` Javadoc to say "as in the live path: gross realised ÷ current equity". Add a bullet under `## Backlog run (December 2026)` in DECISIONS.md that this replaces BT-012's "÷ the previous close" choice.
+
+### AUTO-20261201-5 — Fix the off-by-one lower rank of Bootstrap's interval
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/lab/Bootstrap.java`, `application/src/test/java/io/github/signalbot/application/lab/BootstrapRankTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.lab.Bootstrap*'`
+- expect: green, the existing Bootstrap tests unchanged; for every B in 1..5000 and confidence in {0.8, 0.9, 0.95, 0.99} the lower index equals `B − 1 − upper index`; B = 1000, confidence 0.90 → lower index 50, upper index 949
+- source: docs/backlog/proposals/2026-12-01-analyst.md#3
+- added: 2026-12-01
+- priority: bug
+
+Why: issue #90 (left for Aika only because it had no description). Bootstrap.java:80–82 computes `tail = (1.0 − confidence) / 2.0`; in doubles `1 − 0.9 = 0.09999999999999998`, so `floor(B · tail)` lands one rank low (B = 1000 → 49, not 50), against the class Javadoc's own formula (Bootstrap.java:11). Since BT-014 the backtest status (D-010 §8: VERIFIED needs the interval's lower bound > 0) is read off this interval (`BacktestMetrics`), so the documented rule and the code must agree.
+
+Read `Bootstrap.java` (the Javadoc at the top states the rule) and its existing tests. Compute the lower index exactly, without a floating subtraction: e.g. with `BigDecimal` (`BigDecimal.ONE.subtract(BigDecimal.valueOf(confidence))`, halve, multiply by B, floor) or as the nearest-rank integer, then the upper index as `B − 1 − lower` when that equals the Javadoc's ceil formula; keep the clamping. The new test loops over the B and confidence grid above and checks the two indices against an exact `BigDecimal` reference; add a B = 1000 / 0.90 example by hand. Do not change the seed, the resample count or any caller.
+
+### AUTO-20261201-6 — Refuse a run-log number with a huge exponent, naming its line
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/RunLog.java`, `application/src/test/java/io/github/signalbot/application/backtest/RunLogExponentTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.RunLog*'`
+- expect: green, existing RunLog tests unchanged; a run row whose equity, max price or E cell holds `1E+2147483647` or `1E+99999999` makes `parseAll` throw `IllegalArgumentException` naming its 1-based line number, well under one second (`assertTimeoutPreemptively`, 2 s); `1E+3` still parses as `1000` and round-trips through `format`
+- source: docs/backlog/proposals/2026-12-01-analyst.md#4
+- added: 2026-12-01
+- priority: bug
+
+Why: issue #139 (left for Aika only because it had no description). `RunLog.nonNegativeScale` (RunLog.java:223, called at :76–78) calls `setScale(0)` on any negative scale: `1E+2147483647` throws an `ArithmeticException` that `parseAll` does not wrap with the line number, and `1E+99999999` ran ~107 s before an `OutOfMemoryError`. `format` never writes exponents, so only a corrupted or hand-edited `docs/backtest/runs.md` triggers it — but that file is what D-010 §8 counts variants from.
+
+Read `RunLog.java` (`parseAll`, the `Line` record's compact constructor that calls `nonNegativeScale`, and how other bad cells are reported with their line number). Before `setScale(0)`, refuse a value whose `precision() − scale()` (the number of integer digits) exceeds a bound such as 30 with an `IllegalArgumentException` ("number too large: …"); make sure `parseAll`'s per-line error wrapping catches it so the line number is in the message (wrap `ArithmeticException` too if the wrapper only catches `IllegalArgumentException`). Name the bound as a constant with a comment. No change to the file format.
+
+### AUTO-20261201-7 — The live risk limits read the injected clock
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionRiskClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing LiveDecision tests unchanged; with `Clock.fixed(2026-12-02T19:30:00Z)` (00:30 on 3 December in Almaty) the handler asks `tradeQuery.countBetween` for [3 Dec 00:00, 4 Dec 00:00) Almaty and `dailyPnl.realizedOn(2026-12-03)`, and the `RiskContext.now` used for the holding period is the clock's instant
+- source: docs/backlog/proposals/2026-12-01-analyst.md#5
+- added: 2026-12-01
+
+Why: D-006 requires "today" to come from an injected `Clock` and `ClockConfig` exists so tests can fix time, but the risk limits ignore it: `Instant now = Instant.now()` (LiveDecisionHandler.java:170) and `LocalDate.now(ALMATY)` (LiveDecisionHandler.java:333) read the wall clock. So the day window of "max 2 trades per day" and the daily loss stop, and the 24 h holding period, cannot be tested at their edges; the earnings blackout in the same class already uses `clock` (line 272). Behaviour in production is unchanged (the clock bean is `Clock.systemUTC()`). Which zone the trading day should use is a separate question under For Aika; this task keeps Almaty.
+
+Replace the two calls with `clock.instant()` and `LocalDate.now(clock.withZone(ALMATY))`. Build the handler in the new test the way `LiveDecisionEarningsBlackoutTest` does (it passes a fixed clock), stub a BUY verdict that passes sizing, and verify the `countBetween` / `realizedOn` arguments with Mockito. Do not change the zone, the limits or any existing test.
+
+### AUTO-20261201-8 — Pin that the backtest's earnings blackout equals the live default
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/backtest/BlackoutDaysAgreeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.backtest.BlackoutDaysAgreeTest'`
+- expect: green; the test reads `signalbot.risk.earnings-blackout-trading-days` from `application.yml` on the classpath and asserts it equals `SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS` (both 2 today); it also asserts `TriggerConfig.riskLimits()` equals `RiskLimits.defaults()`, the limits `SimulationConfig.builder` uses
+- source: docs/backlog/proposals/2026-12-01-analyst.md#6
+- added: 2026-12-01
+
+Why: BT-012 (commit e3f9f46, "Not done / doubts") left N = 2 in two places: `SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS` (SimulationConfig.java:426) and `application.yml:71`. CLAUDE.md: one business rule lives in one place; D-005: starting values change only through a backtest. If a later backtest decision changes one, nothing fails and the backtest silently measures a different blackout than live trades. Making N a run parameter is a later decision (D-010), so a check is the cheap guard now.
+
+Use `org.springframework.beans.factory.config.YamlPropertiesFactoryBean` with `new ClassPathResource("application.yml")` (no Spring context, no network) to read the property as an int. For the limits, call `new TriggerConfig().riskLimits()` if its constructor allows it; otherwise compare only the blackout. The failure message names both files and says the two must change together through a backtest (D-005). No production code changes.
+
+### AUTO-20261201-9 — Pin the trailing exit's real floor in R over the whole stop band
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/trigger/TrailingFloorTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.trigger.TrailingFloorTest'`
+- expect: green; for stops `StopPolicy.forBuy` returns at distances 1.5, 2, 2.5 and 3 ATR (Claude's stop inside the band, and the ATR stop), the lowest price at which the trailing exit can fire after activation (`activation − offset` of `TrailingPolicy.forFill`) is above the stop, and in R it is exactly `2 − ATR/R`: 1.333…R at 1.5 ATR, 1.5R at 2 ATR, 1.666…R at 3 ATR
+- source: docs/backlog/proposals/2026-12-01-analyst.md#7
+- added: 2026-12-01
+
+Why: D-004 (DECISIONS.md:244, :252) says the trailing exit "≥ entry + 2R − 1 ATR = entry + 1.5R" and "activation at 2R keeps winners ≥ 1.5R". That equality holds only for the ATR stop (R = 2 ATR). D-002 also accepts Claude's stop at 1.5 ATR (StopPolicy.java:17), where R = 1.5 ATR and the floor is 2R − 1 ATR ≈ 1.33R. No test states the real bound, and the "above the stop" invariant (which keeps the stop a floor) is only argued in prose.
+
+Use `StopPolicy.forBuy(entry, claudeStop, Optional.of(atr))` to get each stop (so the test follows the policy, not copied constants) and `TrailingPolicy.forFill(entry, stop, atr)` for the levels; compute `(activation − offset − entry) / (entry − stop)` with `BigDecimal` and compare with a tolerance of 1e-9. Add a bullet under `## Backlog run (December 2026)` in DECISIONS.md: "D-004's ≥ 1.5R holds for the ATR stop; with Claude's stop at 1.5 ATR the floor is ≈ 1.33R (TrailingFloorTest)". Do not edit the D-004 entry itself or any starting value.
+
+### AUTO-20261201-10 — Say in FeeFunction that its amounts are in the account currency
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/FeeFunction.java`, `adapters/src/main/java/io/github/signalbot/backtest/FeeModelFees.java`
+- verify: `./gradlew build`
+- expect: green; `FeeFunction`'s Javadoc and parameter names say the quantity's notional and the returned fee are in the account's currency (KZT in the live path, USD in the backtest), and `FeeModelFees`' Javadoc points back to it; method name `feeKzt` unchanged
+- source: docs/backlog/proposals/2026-12-01-analyst.md#8
+- added: 2026-12-01
+
+Why: issue #121 (left for Aika only because it had no description). `FeeFunction.feeKzt(quantity, notionalKzt)` (FeeFunction.java:12) carries USD in the backtest; only `FeeModelFees` and `SimulationConfig`'s Javadoc say so. A later backtest caller trusting the names could add a USD fee to a KZT amount and be off by the FX rate. Decided without Aika: rename the method or document it; options (a) rename `feeKzt` and the parameter, (b) Javadoc and parameter name only; chosen (b) because renaming a public method touches every caller (`BuySizing`, `PositionSizer`, `Simulation`, `LiveDecisionHandler`) and the backlog rules treat renaming public things as costly; undo by reverting the Javadoc.
+
+Rename only the parameter (`notionalKzt` → `notional`) and rewrite the Javadoc of the interface and the method. Do not rename the method or touch callers or tests.
+
+### AUTO-20261201-11 — A rejected verdict's Telegram message leads with REJECTED, not with the trade
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramNotifier.java`, `adapters/src/test/java/io/github/signalbot/telegram/TelegramNotifierRejectedFirstTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; `send(verdict BUY AAPL x50 @ 190.50, "REJECTED: no ATR: price history failed (timeout)")` produces a text whose first line is `REJECTED — BUY AAPL not taken: no ATR: price history failed (timeout)`, and the REJECTED reason does not appear a second time at the end; a summary that does not start with `REJECTED:` (e.g. `ATR 2.1`, `HOLD`) gives exactly today's text; `TelegramNotifierSplitTest` passes unchanged
+- source: docs/backlog/proposals/2026-12-01-user.md#1
+- added: 2026-12-01
+- priority: bug
+
+Why: `LiveDecisionHandler.java:314-316` sends a rejected verdict as `notify(verdict, "REJECTED: " + reason)`, and `TelegramNotifier.java:64-72` puts the summary last, after `BUY AAPL x50 @ 190.50`, the confidence and Claude's whole rationale. The first line the operator (and the phone banner) sees is a BUY instruction with Claude's unsized quantity; the word REJECTED comes at the very end — with a long rationale, in a second message part (`TelegramText.split`). An operator skimming the banner can take a refused trade for a real one.
+
+Read `TelegramNotifier`, `TelegramNotifierSplitTest` and `LiveDecisionHandler.reject` first. In `TelegramNotifier.format`
+only: when `contextSummary` starts with `REJECTED:`, the text becomes
+`REJECTED — <action> <symbol> not taken: <reason after "REJECTED: ">` as the first line, followed by the usual lines
+(`<action> <symbol> x<qty> @ <entry>`, `confidence: …`, rationale) and no trailing summary line. Any other summary is
+formatted exactly as today. Do not change `LiveDecisionHandler` (its tests verify the `REJECTED: …` summary with
+`contains`). New test file only: the REJECTED case (first line, reason once), a non-REJECTED case equal to today's
+text, and a long rationale where part 1 (from `TelegramText.split`) starts with `REJECTED —`.
+
+### AUTO-20261201-12 — Exit alerts and HOLD messages drop the "x0" quantity and the repeated line
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramNotifier.java`, `adapters/src/test/java/io/github/signalbot/telegram/TelegramNotifierExitAlertTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.*'`
+- expect: green; a SELL verdict with quantity 0, rationale `SELL AAPL now — EXIT_STOP hit at 182.40` and the same text as summary is sent as `SELL AAPL @ 182.40` / `confidence: 1.0` / that line once; a HOLD verdict with quantity 0 has no ` x0`; a verdict with quantity 3 is formatted exactly as today
+- source: docs/backlog/proposals/2026-12-01-user.md#2
+- added: 2026-12-01
+- priority: bug
+
+Why: `ExitGuardHandler.java:99-104` builds the exit alert as a `Verdict(symbol, SELL, ZERO, triggerPrice, …, 1.0, message, …)` and calls `n.send(alert, message)` — the message is both rationale and summary. `TelegramNotifier.java:66-71` then prints `SELL AAPL x0 @ 182.40`, `confidence: 1.0`, and the same sentence twice. "Sell zero shares" on the most urgent message the bot sends is confusing: the operator has to guess they should sell the whole position.
+
+In `TelegramNotifier.format` only: (1) omit ` x<qty>` when the quantity is null or zero; (2) omit the trailing summary
+line when it equals the rationale (after `strip()`). Do not change `ExitGuardHandler` (`ExitHandlerFailureTest` and
+`ExitGuardDeleteFailureTest` capture the summary text and must stay green). `TelegramNotifierSplitTest` uses quantity 3
+and a different summary, so it stays green unchanged. Decided without Aika: the fake `confidence: 1.0` on exit
+alerts stays for now (the record has a primitive double); undo by reverting the two conditions.
+
+### AUTO-20261201-13 — Risk-limit rejections show the numbers behind them
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/RiskLimitEvaluator.java`, `application/src/test/java/io/github/signalbot/application/risk/RiskLimitMessageTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.*'`
+- expect: green; with dailyPnlPct −0.0315 and the default limit (0.03) the message reads `Daily loss stop hit: realized P&L today -3.15% of total value (limit -3.00%); new BUYs blocked until the next day`; a gain-taking SELL inside the holding period names the earliest allowed time, e.g. `… not met for a gain-taking sell (allowed from 2026-12-02T14:30:00Z)`; MAX_TRADES says `(N of N today)`; every `RejectionReason` is unchanged
+- source: docs/backlog/proposals/2026-12-01-user.md#3
+- added: 2026-12-01
+
+Why: `RiskLimitEvaluator.java:29-30` says only "Daily loss stop hit: new BUYs blocked until next day" — not how much was lost, not the limit; `:39-41` says "Minimum holding period of 24h not met" without saying when the sell becomes allowed. The operator sees these texts verbatim after `REJECTED:` (`LiveDecisionHandler.java:316`) and cannot tell whether to wait an hour or until tomorrow.
+
+Read `RiskLimitEvaluator`, `RiskContext`, `RiskLimits` and `RiskLimitEvaluatorTest` first. Change only the message
+strings: keep each existing prefix (`Daily loss stop hit`, `Max N executed trades per day reached`, `Minimum holding
+period of Nh not met for a gain-taking sell`, `Max N open positions reached`) so any `contains` check elsewhere still
+matches, and append the numbers from `RiskContext`/`RiskLimits`: percentages as `fraction × 100`, two decimals,
+HALF_UP, with a sign; the earliest sell as `symbolOpenedAt + minHoldingPeriod` in ISO-8601 UTC. Do not change any
+limit value (D-005) or the order of checks. New test file; `RiskLimitEvaluatorTest` stays unchanged and green.
+
+### AUTO-20261201-14 — /pnl says what "Realized today" includes and which day it counts
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterPnlLabelTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; `formatPnl` output contains `Realized today: 1234.50 KZT` followed on the same line by ` (Almaty day; before fees and tax)`; `PaperStateFormatterTest` passes unchanged
+- source: docs/backlog/proposals/2026-12-01-user.md#4
+- added: 2026-12-01
+
+Why: `PaperStateFormatter.java:138` prints `Realized today: X KZT`. The number is `daily_pnl.realized_pnl`, booked by `PaperWalletImpl.java:113,135` as (sell − avg entry) × qty × FX — gross: fees (`:112`) and the accrued 10% tax (`:114`) are not in it — and the day is the Asia/Almaty calendar day (`SignalBotTelegramBot.java:84`), not the US session. An operator comparing it with the cash change after a round trip finds a gap the message never explains.
+
+Change only the label of that one line in `formatPnl`; the amount and its formatting stay. Do not change how P&L is
+booked (that would move the daily loss stop, a trading rule). New test file only.
+
+### AUTO-20261201-15 — /portfolio shows the configured FX rate it values with
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterFxLineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; a snapshot whose `portfolio().fxRates()` has USD 525 gives a line `FX (configured): 1 USD = 525.00 KZT` after the Total line; with no USD rate (null map or no key) no FX line and no exception; `PaperStateFormatterTest` unchanged and green
+- source: docs/backlog/proposals/2026-12-01-user.md#5
+- added: 2026-12-01
+
+Why: every KZT number in `/portfolio` (`PaperStateFormatter.java:109,122,129`) is `price × FxConverter` rate, and that rate is a fixed config value (`application.yml` `signalbot.fx.usd-kzt: ${FX_USD_KZT:525.0}`, `FxConverter.java`), not a live quote. The message never says which rate it used, so the operator cannot tell a stale rate from a real loss. `Portfolio.fxRates()` already carries the rate (`PaperPortfolioReader.java:77-78`).
+
+Read the two formatter methods and `Portfolio`. Add the one line in `format` (not in `formatPnl`), only for USD
+(the only instrument currency the live path uses); two decimals, HALF_UP. Word it "configured" so it does not
+look live. New test file only.
+
+### AUTO-20261201-16 — /portfolio shows each position's unrealized P&L as an amount, not only a percent
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterUnrealizedTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; a position AAPL x5 @ 100 → 120 USD shows `(20.00%, +100.00 USD)`; a losing one shows a minus sign on both; a null `unrealizedPnl` shows the percent alone; `PaperStateFormatterTest` (which checks `20.00%`) stays green
+- source: docs/backlog/proposals/2026-12-01-user.md#6
+- added: 2026-12-01
+
+Why: `PaperStateFormatter.java:121` prints only `(pct)`; `Position.unrealizedPnl` (amount in the price currency, `Position.java:18`, filled by `PaperPortfolioReader.java:63`) is never shown. "+0.80%" on a large position and on a tiny one look the same; the operator has to multiply in their head. Also: the percent has no sign for gains, so `20.00%` and a loss read differently only by the minus.
+
+Inside the existing parentheses append `, <signed amount> <priceCurrency>` (two decimals, HALF_UP, explicit `+` for
+gains). Keep the percent text exactly as today so the existing `contains("20.00%")` stays true. Fees are not in this
+number; do not add them. New test file only.
+
+### AUTO-20261201-17 — The fill-price request names the trade and the currency
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/telegram/FillPriceRequestTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green; pressing Executed on PENDING execution 7 (BUY AAPL x5, ref 190.50) replies `Reply with the fill price in USD for BUY AAPL x5 (ref 190.50), or 'ok' for last price.`; an execution that cannot be described falls back to today's text `Reply with the fill price, or 'ok' for last price.`
+- source: docs/backlog/proposals/2026-12-01-user.md#7
+- added: 2026-12-01
+
+Why: `SignalBotTelegramBot.java:128` answers the Executed button with "Reply with the fill price, or 'ok' for last price." — no symbol, no currency. With two prompts open, the operator cannot tell which one the next number goes to (`awaitingPrice` is one entry per chat, `:40,127`), and a person used to tenge may type a KZT price for a USD stock; the paper wallet would book it as USD (`PaperWalletImpl.java:80,90`).
+
+Add a read-only `Optional<String> describe(long id)` to `ExecutionService` (from `store.find`: `<action> <symbol>
+x<qty> (ref <refPrice>)`), and use it in `handleCallback`. Decided without Aika: the currency is written as USD,
+because the live path only prices in USD (DECISIONS.md, Backlog run, SB-009); undo by dropping the word. In the test,
+build the bot with mocks and a Mockito `spy` whose `execute(any(AnswerCallbackQuery.class))` is stubbed, so no
+Telegram call is made; capture `TelegramSender.send`. Do not change `ExecutionServiceTest`.
+
+### AUTO-20261201-18 — A fill price typed with a decimal comma is accepted
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/FillPriceDecimalCommaTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; replying `182,40` to a pending fill calls `executionService.fill(id, 182.40)`; `182.40` still works; `1,234.5`, `1.234,5` and `abc` still answer `Invalid price…` and fill nothing; `0` and `-1` still answer `Price must be positive…`
+- source: docs/backlog/proposals/2026-12-01-user.md#8
+- added: 2026-12-01
+
+Why: `SignalBotTelegramBot.java:103` parses the reply with `new BigDecimal(text)`, so `182,40` — how a Russian-speaking operator writes a decimal, and what a ru-locale phone keyboard offers — gets "Invalid price" (`:111`). Nothing is booked wrongly, but the operator has to retype under time pressure (the prompt expires after 30 min, `application.yml` `execution.timeout`).
+
+In `resolveFillPrice` only: if the text contains exactly one `,` and no `.`, replace it with `.` before parsing;
+anything else is parsed as today. No thousands separators. Test as in the fill-price-request proposal (spy with
+`execute` stubbed; first a callback `exec:FILL:<id>` with a mocked PENDING state, then the text update).
+
+### AUTO-20261201-19 — The BUY confirmation prompt says the price currency and what 1R means
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptFormatterTest.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptGlossTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green; a BUY with sizing facts has, before the last line, the line `Prices in USD. 1R = what you lose if the stop is hit (fees not included)`; the last line stays `Skipped = do not take the trade`; SELL prompts and a BUY without sizing are byte-for-byte as today
+- source: docs/backlog/proposals/2026-12-01-user.md#9
+- added: 2026-12-01
+
+Why: `ExecutionPromptFormatter.java:42-60`: `ref 190.00`, `Stop 185.40`, `ATR(14) 2.30` carry no currency, while `1R = 12 500 ₸` does — so on one screen some numbers are dollars and one is tenge, and nothing says which. "1R" is never explained in any message; README.md:106 defines it, but the operator reads Telegram, not the README.
+
+Add one line for BUY-with-sizing only, placed right before `Skipped = …`. Rewrite in `ExecutionPromptFormatterTest`
+only the two full-text expectations of a BUY with sizing (around lines 46 and 62) to include the new line — no other
+assertion changes. Put the new cases (SELL unchanged, BUY without sizing unchanged, the line present and before the
+last one) in the new test file. Decided without Aika: English wording, USD as in SB-009; undo by deleting the line.
