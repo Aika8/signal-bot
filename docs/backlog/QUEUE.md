@@ -2862,3 +2862,18 @@ bound). Behaviour must not change: add a new test that compares the view's bars 
 Why: `application/src/main/java/io/github/signalbot/application/backtest/EntryRule.java:18` — `EntryRule.parameters()` is a `Map<String,String>`, but `RunLog.Line.ruleParameters` is free text compared as written (RunLog.java:51), so a caller that serialises the map in iteration order can log one variant as two and inflate the Bonferroni count; found by BT-016, reviewer, 2026-12-01
 
 Add one canonical Map→text helper next to `RunLog` so every caller writes the parameters of a rule the same way; do not change how `variants` compares lines.
+
+### AUTO-20261201-2 — Leave room for the buy fee in BuySizing's cash bound
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java`, `application/src/test/java/io/github/signalbot/application/risk/BuySizingCashFeeTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.BuySizingCashFeeTest'`
+- expect: green; a BUY limited by cash never has quantity × price + buy fee above `spendableKzt`; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-01-BT-011-1.md#1
+- added: 2026-12-01
+- priority: bug
+
+Why: `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java:51` — `cashQty = floor(spendableKzt / priceKzt)` leaves out the buy fee, and the live path (`LiveDecisionHandler.size` passes `spendableKzt(ctx.cash())`) can book a paper BUY that goes over the free cash by up to one fee. Found by BT-011, reviewer, 2026-12-01
+
+This changes how a verdict becomes a trade, so it needs a `D-NNN` decision by Aika before code. Once decided, the
+backtest's workaround `Simulation.Run.cashNetOfBuyFee` (BT-011 fix round 1) can go and pass the plain cash again.
