@@ -2985,3 +2985,151 @@ Use `StopPolicy.forBuy(entry, claudeStop, Optional.of(atr))` to get each stop (s
 Why: issue #121 (left for Aika only because it had no description). `FeeFunction.feeKzt(quantity, notionalKzt)` (FeeFunction.java:12) carries USD in the backtest; only `FeeModelFees` and `SimulationConfig`'s Javadoc say so. A later backtest caller trusting the names could add a USD fee to a KZT amount and be off by the FX rate. Decided without Aika: rename the method or document it; options (a) rename `feeKzt` and the parameter, (b) Javadoc and parameter name only; chosen (b) because renaming a public method touches every caller (`BuySizing`, `PositionSizer`, `Simulation`, `LiveDecisionHandler`) and the backlog rules treat renaming public things as costly; undo by reverting the Javadoc.
 
 Rename only the parameter (`notionalKzt` → `notional`) and rewrite the Javadoc of the interface and the method. Do not rename the method or touch callers or tests.
+
+### AUTO-20261201-11 — A rejected verdict's Telegram message leads with REJECTED, not with the trade
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramNotifier.java`, `adapters/src/test/java/io/github/signalbot/telegram/TelegramNotifierRejectedFirstTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; `send(verdict BUY AAPL x50 @ 190.50, "REJECTED: no ATR: price history failed (timeout)")` produces a text whose first line is `REJECTED — BUY AAPL not taken: no ATR: price history failed (timeout)`, and the REJECTED reason does not appear a second time at the end; a summary that does not start with `REJECTED:` (e.g. `ATR 2.1`, `HOLD`) gives exactly today's text; `TelegramNotifierSplitTest` passes unchanged
+- source: docs/backlog/proposals/2026-12-01-user.md#1
+- added: 2026-12-01
+- priority: bug
+
+Why: `LiveDecisionHandler.java:314-316` sends a rejected verdict as `notify(verdict, "REJECTED: " + reason)`, and `TelegramNotifier.java:64-72` puts the summary last, after `BUY AAPL x50 @ 190.50`, the confidence and Claude's whole rationale. The first line the operator (and the phone banner) sees is a BUY instruction with Claude's unsized quantity; the word REJECTED comes at the very end — with a long rationale, in a second message part (`TelegramText.split`). An operator skimming the banner can take a refused trade for a real one.
+
+Read `TelegramNotifier`, `TelegramNotifierSplitTest` and `LiveDecisionHandler.reject` first. In `TelegramNotifier.format`
+only: when `contextSummary` starts with `REJECTED:`, the text becomes
+`REJECTED — <action> <symbol> not taken: <reason after "REJECTED: ">` as the first line, followed by the usual lines
+(`<action> <symbol> x<qty> @ <entry>`, `confidence: …`, rationale) and no trailing summary line. Any other summary is
+formatted exactly as today. Do not change `LiveDecisionHandler` (its tests verify the `REJECTED: …` summary with
+`contains`). New test file only: the REJECTED case (first line, reason once), a non-REJECTED case equal to today's
+text, and a long rationale where part 1 (from `TelegramText.split`) starts with `REJECTED —`.
+
+### AUTO-20261201-12 — Exit alerts and HOLD messages drop the "x0" quantity and the repeated line
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramNotifier.java`, `adapters/src/test/java/io/github/signalbot/telegram/TelegramNotifierExitAlertTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.*'`
+- expect: green; a SELL verdict with quantity 0, rationale `SELL AAPL now — EXIT_STOP hit at 182.40` and the same text as summary is sent as `SELL AAPL @ 182.40` / `confidence: 1.0` / that line once; a HOLD verdict with quantity 0 has no ` x0`; a verdict with quantity 3 is formatted exactly as today
+- source: docs/backlog/proposals/2026-12-01-user.md#2
+- added: 2026-12-01
+- priority: bug
+
+Why: `ExitGuardHandler.java:99-104` builds the exit alert as a `Verdict(symbol, SELL, ZERO, triggerPrice, …, 1.0, message, …)` and calls `n.send(alert, message)` — the message is both rationale and summary. `TelegramNotifier.java:66-71` then prints `SELL AAPL x0 @ 182.40`, `confidence: 1.0`, and the same sentence twice. "Sell zero shares" on the most urgent message the bot sends is confusing: the operator has to guess they should sell the whole position.
+
+In `TelegramNotifier.format` only: (1) omit ` x<qty>` when the quantity is null or zero; (2) omit the trailing summary
+line when it equals the rationale (after `strip()`). Do not change `ExitGuardHandler` (`ExitHandlerFailureTest` and
+`ExitGuardDeleteFailureTest` capture the summary text and must stay green). `TelegramNotifierSplitTest` uses quantity 3
+and a different summary, so it stays green unchanged. Decided without Aika: the fake `confidence: 1.0` on exit
+alerts stays for now (the record has a primitive double); undo by reverting the two conditions.
+
+### AUTO-20261201-13 — Risk-limit rejections show the numbers behind them
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/RiskLimitEvaluator.java`, `application/src/test/java/io/github/signalbot/application/risk/RiskLimitMessageTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.*'`
+- expect: green; with dailyPnlPct −0.0315 and the default limit (0.03) the message reads `Daily loss stop hit: realized P&L today -3.15% of total value (limit -3.00%); new BUYs blocked until the next day`; a gain-taking SELL inside the holding period names the earliest allowed time, e.g. `… not met for a gain-taking sell (allowed from 2026-12-02T14:30:00Z)`; MAX_TRADES says `(N of N today)`; every `RejectionReason` is unchanged
+- source: docs/backlog/proposals/2026-12-01-user.md#3
+- added: 2026-12-01
+
+Why: `RiskLimitEvaluator.java:29-30` says only "Daily loss stop hit: new BUYs blocked until next day" — not how much was lost, not the limit; `:39-41` says "Minimum holding period of 24h not met" without saying when the sell becomes allowed. The operator sees these texts verbatim after `REJECTED:` (`LiveDecisionHandler.java:316`) and cannot tell whether to wait an hour or until tomorrow.
+
+Read `RiskLimitEvaluator`, `RiskContext`, `RiskLimits` and `RiskLimitEvaluatorTest` first. Change only the message
+strings: keep each existing prefix (`Daily loss stop hit`, `Max N executed trades per day reached`, `Minimum holding
+period of Nh not met for a gain-taking sell`, `Max N open positions reached`) so any `contains` check elsewhere still
+matches, and append the numbers from `RiskContext`/`RiskLimits`: percentages as `fraction × 100`, two decimals,
+HALF_UP, with a sign; the earliest sell as `symbolOpenedAt + minHoldingPeriod` in ISO-8601 UTC. Do not change any
+limit value (D-005) or the order of checks. New test file; `RiskLimitEvaluatorTest` stays unchanged and green.
+
+### AUTO-20261201-14 — /pnl says what "Realized today" includes and which day it counts
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterPnlLabelTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; `formatPnl` output contains `Realized today: 1234.50 KZT` followed on the same line by ` (Almaty day; before fees and tax)`; `PaperStateFormatterTest` passes unchanged
+- source: docs/backlog/proposals/2026-12-01-user.md#4
+- added: 2026-12-01
+
+Why: `PaperStateFormatter.java:138` prints `Realized today: X KZT`. The number is `daily_pnl.realized_pnl`, booked by `PaperWalletImpl.java:113,135` as (sell − avg entry) × qty × FX — gross: fees (`:112`) and the accrued 10% tax (`:114`) are not in it — and the day is the Asia/Almaty calendar day (`SignalBotTelegramBot.java:84`), not the US session. An operator comparing it with the cash change after a round trip finds a gap the message never explains.
+
+Change only the label of that one line in `formatPnl`; the amount and its formatting stay. Do not change how P&L is
+booked (that would move the daily loss stop, a trading rule). New test file only.
+
+### AUTO-20261201-15 — /portfolio shows the configured FX rate it values with
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterFxLineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; a snapshot whose `portfolio().fxRates()` has USD 525 gives a line `FX (configured): 1 USD = 525.00 KZT` after the Total line; with no USD rate (null map or no key) no FX line and no exception; `PaperStateFormatterTest` unchanged and green
+- source: docs/backlog/proposals/2026-12-01-user.md#5
+- added: 2026-12-01
+
+Why: every KZT number in `/portfolio` (`PaperStateFormatter.java:109,122,129`) is `price × FxConverter` rate, and that rate is a fixed config value (`application.yml` `signalbot.fx.usd-kzt: ${FX_USD_KZT:525.0}`, `FxConverter.java`), not a live quote. The message never says which rate it used, so the operator cannot tell a stale rate from a real loss. `Portfolio.fxRates()` already carries the rate (`PaperPortfolioReader.java:77-78`).
+
+Read the two formatter methods and `Portfolio`. Add the one line in `format` (not in `formatPnl`), only for USD
+(the only instrument currency the live path uses); two decimals, HALF_UP. Word it "configured" so it does not
+look live. New test file only.
+
+### AUTO-20261201-16 — /portfolio shows each position's unrealized P&L as an amount, not only a percent
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterUnrealizedTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; a position AAPL x5 @ 100 → 120 USD shows `(20.00%, +100.00 USD)`; a losing one shows a minus sign on both; a null `unrealizedPnl` shows the percent alone; `PaperStateFormatterTest` (which checks `20.00%`) stays green
+- source: docs/backlog/proposals/2026-12-01-user.md#6
+- added: 2026-12-01
+
+Why: `PaperStateFormatter.java:121` prints only `(pct)`; `Position.unrealizedPnl` (amount in the price currency, `Position.java:18`, filled by `PaperPortfolioReader.java:63`) is never shown. "+0.80%" on a large position and on a tiny one look the same; the operator has to multiply in their head. Also: the percent has no sign for gains, so `20.00%` and a loss read differently only by the minus.
+
+Inside the existing parentheses append `, <signed amount> <priceCurrency>` (two decimals, HALF_UP, explicit `+` for
+gains). Keep the percent text exactly as today so the existing `contains("20.00%")` stays true. Fees are not in this
+number; do not add them. New test file only.
+
+### AUTO-20261201-17 — The fill-price request names the trade and the currency
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/telegram/FillPriceRequestTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green; pressing Executed on PENDING execution 7 (BUY AAPL x5, ref 190.50) replies `Reply with the fill price in USD for BUY AAPL x5 (ref 190.50), or 'ok' for last price.`; an execution that cannot be described falls back to today's text `Reply with the fill price, or 'ok' for last price.`
+- source: docs/backlog/proposals/2026-12-01-user.md#7
+- added: 2026-12-01
+
+Why: `SignalBotTelegramBot.java:128` answers the Executed button with "Reply with the fill price, or 'ok' for last price." — no symbol, no currency. With two prompts open, the operator cannot tell which one the next number goes to (`awaitingPrice` is one entry per chat, `:40,127`), and a person used to tenge may type a KZT price for a USD stock; the paper wallet would book it as USD (`PaperWalletImpl.java:80,90`).
+
+Add a read-only `Optional<String> describe(long id)` to `ExecutionService` (from `store.find`: `<action> <symbol>
+x<qty> (ref <refPrice>)`), and use it in `handleCallback`. Decided without Aika: the currency is written as USD,
+because the live path only prices in USD (DECISIONS.md, Backlog run, SB-009); undo by dropping the word. In the test,
+build the bot with mocks and a Mockito `spy` whose `execute(any(AnswerCallbackQuery.class))` is stubbed, so no
+Telegram call is made; capture `TelegramSender.send`. Do not change `ExecutionServiceTest`.
+
+### AUTO-20261201-18 — A fill price typed with a decimal comma is accepted
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/FillPriceDecimalCommaTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; replying `182,40` to a pending fill calls `executionService.fill(id, 182.40)`; `182.40` still works; `1,234.5`, `1.234,5` and `abc` still answer `Invalid price…` and fill nothing; `0` and `-1` still answer `Price must be positive…`
+- source: docs/backlog/proposals/2026-12-01-user.md#8
+- added: 2026-12-01
+
+Why: `SignalBotTelegramBot.java:103` parses the reply with `new BigDecimal(text)`, so `182,40` — how a Russian-speaking operator writes a decimal, and what a ru-locale phone keyboard offers — gets "Invalid price" (`:111`). Nothing is booked wrongly, but the operator has to retype under time pressure (the prompt expires after 30 min, `application.yml` `execution.timeout`).
+
+In `resolveFillPrice` only: if the text contains exactly one `,` and no `.`, replace it with `.` before parsing;
+anything else is parsed as today. No thousands separators. Test as in the fill-price-request proposal (spy with
+`execute` stubbed; first a callback `exec:FILL:<id>` with a mocked PENDING state, then the text update).
+
+### AUTO-20261201-19 — The BUY confirmation prompt says the price currency and what 1R means
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptFormatterTest.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptGlossTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green; a BUY with sizing facts has, before the last line, the line `Prices in USD. 1R = what you lose if the stop is hit (fees not included)`; the last line stays `Skipped = do not take the trade`; SELL prompts and a BUY without sizing are byte-for-byte as today
+- source: docs/backlog/proposals/2026-12-01-user.md#9
+- added: 2026-12-01
+
+Why: `ExecutionPromptFormatter.java:42-60`: `ref 190.00`, `Stop 185.40`, `ATR(14) 2.30` carry no currency, while `1R = 12 500 ₸` does — so on one screen some numbers are dollars and one is tenge, and nothing says which. "1R" is never explained in any message; README.md:106 defines it, but the operator reads Telegram, not the README.
+
+Add one line for BUY-with-sizing only, placed right before `Skipped = …`. Rewrite in `ExecutionPromptFormatterTest`
+only the two full-text expectations of a BUY with sizing (around lines 46 and 62) to include the new line — no other
+assertion changes. Put the new cases (SELL unchanged, BUY without sizing unchanged, the line present and before the
+last one) in the new test file. Decided without Aika: English wording, USD as in SB-009; undo by deleting the line.
