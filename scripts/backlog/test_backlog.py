@@ -538,6 +538,19 @@ class AutomergeTest(unittest.TestCase):
         self.assertTrue(any(m == "PUT" and p.endswith("update-branch") for m, p, _ in calls))
         self.assertIn(("POST", "repos/o/r/actions/workflows/ci.yml/dispatches", {"ref": "claude/le-001"}), calls)
 
+    def test_behind_and_red_updates_branch(self):
+        b.POLL_DELAY = 0
+        merged, calls = self.run_one({
+            ("GET", "repos/o/r/pulls/7/files"): self.files,
+            ("GET", "repos/o/r/compare/main...abc1234"): {"behind_by": 3},
+            ("GET", "repos/o/r/commits/abc1234/check-runs"): {"check_runs": [
+                {"name": "test", "status": "completed", "conclusion": "failure", "completed_at": "t"}]},
+            ("GET", "repos/o/r/pulls/7"): {"head": {"sha": "def5678"}},
+        })
+        self.assertFalse(merged)
+        # behind wins over red CI: update the branch (rebase), do not just report "CI red"
+        self.assertTrue(any(m == "PUT" and p.endswith("update-branch") for m, p, _ in calls))
+
     def test_no_ci_up_to_date_dispatches_ci(self):
         _, calls = self.run_one({
             ("GET", "repos/o/r/pulls/7/files"): self.files,

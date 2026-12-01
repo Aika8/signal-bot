@@ -140,7 +140,7 @@ Issue #26: the prompt's ATR (`DecisionContext.atr`, SB-011) and the gate's ATR c
 Prefer `ctx.atr()`; keep the fetch as the fallback so a context without ATR behaves exactly as today.
 
 ### SB-038 — A BUY prompt without sizing facts says so (#22)
-- status: todo
+- status: dropped
 - size: S
 - paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptMissingSizingTest.java`
 - verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
@@ -2601,3 +2601,387 @@ current behaviour; that task would need it in `rewrites` for the two zero-refere
 Why: `adapters/src/main/java/io/github/signalbot/screen/ScreenRunner.java:28` holds `BARS = 60`, and BT-007 added `ScreenRule.BARS = 60` in `application` (D-010 §7: the rule and its 60 bars live in one place). `ScreenRunner` was outside BT-007's paths. Found by BT-007, executor, 2026-11-29
 
 If a later task that already touches `ScreenRunner` (the R3 screener rewrite) does this, drop this item.
+
+### AUTO-20261130-1 — Finish BT-001 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `domain/src/main/java/io/github/signalbot/domain/port/MarketUniverse.java`, `application/src/main/java/io/github/signalbot/application/backtest/ListedUniverse.java`, `application/src/test/java/io/github/signalbot/application/backtest/ListedUniverseTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.ListedUniverseTest'`
+- expect: green; a symbol listed 2019-03-01 and delisted 2022-06-30 is a member on 2020-01-01, not on 2018-12-31 or 2023-01-01; `delistedCount(start, end)` counts symbols delisted inside the period; a delisting before the listing is refused; the result is sorted; the PR says it replaces BT-001
+- source: docs/backlog/proposals/2026-11-30-summary.md#1
+- added: 2026-11-30
+- replaces: BT-001
+
+Why: BT-001 was parked (issue #95) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #95, BT-001). Choice: the recommendation in issue #95 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-001` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-001 then stays parked until issue #95 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #95 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-001` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-001 -- <the task's paths that exist there>`. Copy the BT-001 bullet from `DECISIONS.md` on `origin/claude/bt-001` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-001: parked on the Maven outage, finished from `claude/bt-001` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-001 and that issue #95 can then be closed.
+
+### AUTO-20261130-2 — Finish BT-010 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/BarFills.java`, `application/src/test/java/io/github/signalbot/application/backtest/BarFillsTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.BarFillsTest'`
+- expect: green; `BarFills.exit(guard, symbol, bar, entryBar)` feeds the **adjusted** open, low, high, close to `ExitGuard.onPrice` (on the entry bar: only the low, and only a stop may fire — trailing signals are ignored that day) and returns the first exit as a `Fill(type, price)`: an exit at the open fills at the open; a stop inside the bar at the stop level; a trailing exit inside the bar at its level; then 10 bps adverse slippage (starting value); a hand-made bar whose low hits the stop and whose high then sets a new best gives the stop; no exit → empty; the PR says it replaces BT-010
+- source: docs/backlog/proposals/2026-11-30-summary.md#2
+- added: 2026-11-30
+- replaces: BT-010
+
+Why: BT-010 was parked (issue #97) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #97, BT-010). Choice: the recommendation in issue #97 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-010` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-010 then stays parked until issue #97 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #97 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-010` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-010 -- <the task's paths that exist there>`. Copy the BT-010 bullet from `DECISIONS.md` on `origin/claude/bt-010` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-010: parked on the Maven outage, finished from `claude/bt-010` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-010 and that issue #97 can then be closed.
+
+### AUTO-20261130-3 — Finish BT-013 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/backtest/FeeModelFees.java`, `adapters/src/test/java/io/github/signalbot/backtest/FeeModelFeesTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.backtest.FeeModelFeesTest'`
+- expect: green; `FeeModelFees implements FeeFunction` for the backtest's USD account: it converts the USD notional to KZT with `FxConverter.rateOf(USD)`, calls `FeeModel.compute(Venue.US, qty, notionalKzt)` and converts the fee back to USD; built with `new FeeModel(new FxConverter(fxProps), paperProps)` it gives, for 100 shares at 50 USD, the hand-computed per-share + per-order fee; no Spring annotation on the class; the PR says it replaces BT-013
+- source: docs/backlog/proposals/2026-11-30-summary.md#3
+- added: 2026-11-30
+- replaces: BT-013
+
+Why: BT-013 was parked (issue #98) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #98, BT-013). Choice: the recommendation in issue #98 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-013` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-013 then stays parked until issue #98 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #98 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-013` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-013 -- <the task's paths that exist there>`. Copy the BT-013 bullet from `DECISIONS.md` on `origin/claude/bt-013` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-013: parked on the Maven outage, finished from `claude/bt-013` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-013 and that issue #98 can then be closed.
+
+### AUTO-20261130-4 — Finish BT-016 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/RunLog.java`, `application/src/test/java/io/github/signalbot/application/backtest/RunLogTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.RunLogTest'`
+- expect: green; a run line (date, rule id, rule parameters, period, split, max price, equity, seed, n, E, status) formats to one markdown table row and parses back; `variants(lines, "R1", current)` counts distinct (rule parameters, period, split, max price, equity) including the current run, ignoring the seed, so the first run counts 1 and re-running the same variant does not raise it; a malformed line is refused with its number; the PR says it replaces BT-016
+- source: docs/backlog/proposals/2026-11-30-summary.md#4
+- added: 2026-11-30
+- replaces: BT-016
+
+Why: BT-016 was parked (issue #99) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #99, BT-016). Choice: the recommendation in issue #99 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-016` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-016 then stays parked until issue #99 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #99 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-016` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-016 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-016: parked on the Maven outage, finished from `claude/bt-016` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-016 and that issue #99 can then be closed.
+
+### AUTO-20261130-5 — Finish BT-019 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/backtest/HistoryStore.java`, `adapters/src/test/java/io/github/signalbot/backtest/HistoryStoreTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.backtest.HistoryStoreTest'`
+- expect: green; with a `@TempDir`: adjusted (`<SYM>.csv`) and raw (`<SYM>.raw.csv`) bars written for a symbol read back equal; the benchmark series lives in `_benchmark/SPY.csv`; `replace(symbol, …)` rewrites a symbol whole, `append` keeps one row per date and the file sorted; `symbols()` and `lastDate(symbol)` work; the root defaults to `$SIGNALBOT_DATA_DIR` or `~/.signal-bot/history`, and a root inside a git working tree (any parent holds `.git`) is refused; no Spring annotation on the class; the PR says it replaces BT-019
+- source: docs/backlog/proposals/2026-11-30-summary.md#5
+- added: 2026-11-30
+- replaces: BT-019
+
+Why: BT-019 was parked (issue #100) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #100, BT-019). Choice: the recommendation in issue #100 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/bt-019` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; BT-019 then stays parked until issue #100 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #100 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-019` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-019 -- <the task's paths that exist there>`. Copy the BT-019 bullet from `DECISIONS.md` on `origin/claude/bt-019` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-019: parked on the Maven outage, finished from `claude/bt-019` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces BT-019 and that issue #100 can then be closed.
+
+### AUTO-20261130-6 — Finish SB-104 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/persistence/FeeModelEdgeTest.java`, `docs/backlog/reports/SB-104.md`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.FeeModelEdgeTest'`
+- expect: green; one share, a fractional per-share result, the per-order minimum (if the model has one), a non-US venue at 0.1 %, and KZT conversion rounding are each pinned; the PR says it replaces SB-104
+- source: docs/backlog/proposals/2026-11-30-summary.md#6
+- added: 2026-11-30
+- replaces: SB-104
+
+Why: SB-104 was parked (issue #101) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #101, SB-104). Choice: the recommendation in issue #101 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/sb-104` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; SB-104 then stays parked until issue #101 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #101 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show SB-104` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/sb-104 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-104: parked on the Maven outage, finished from `claude/sb-104` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces SB-104 and that issue #101 can then be closed.
+
+### AUTO-20261130-7 — Finish SB-105 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/decision/ClaudeVerdictParserRobustnessTest.java`, `docs/backlog/reports/SB-105.md`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.decision.ClaudeVerdictParserRobustnessTest'`
+- expect: green; empty text, prose without JSON, truncated JSON, a wrong action, a BUY or SELL with a negative quantity, and 200 random strings (fixed seed) each throw `DecisionFailedException` — none yields a HOLD. A confidence outside [0, 1] is clamped (the existing `confidenceIsClamped` pins that); do not test it again; the PR says it replaces SB-105
+- source: docs/backlog/proposals/2026-11-30-summary.md#7
+- added: 2026-11-30
+- replaces: SB-105
+
+Why: SB-105 was parked (issue #102) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #102, SB-105). Choice: the recommendation in issue #102 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/sb-105` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; SB-105 then stays parked until issue #102 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #102 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show SB-105` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/sb-105 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-105: parked on the Maven outage, finished from `claude/sb-105` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces SB-105 and that issue #102 can then be closed.
+
+### AUTO-20261130-8 — Finish SB-106 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/news/FinnhubMalformedTest.java`, `docs/backlog/reports/SB-106.md`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.FinnhubMalformedTest'`
+- expect: green; a JSON object where a list is expected, a news item with no datetime, an earnings entry with a bad date each throw `SourceFailureException`; an empty list returns an empty list; the PR says it replaces SB-106
+- source: docs/backlog/proposals/2026-11-30-summary.md#8
+- added: 2026-11-30
+- replaces: SB-106
+
+Why: SB-106 was parked (issue #103) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #103, SB-106). Choice: the recommendation in issue #103 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/sb-106` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; SB-106 then stays parked until issue #103 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #103 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show SB-106` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/sb-106 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-106: parked on the Maven outage, finished from `claude/sb-106` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces SB-106 and that issue #103 can then be closed.
+
+### AUTO-20261130-9 — Finish SB-107 from its parked branch once Gradle resolves again
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/execution/ExecutionSweeperTest.java`, `docs/backlog/reports/SB-107.md`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.ExecutionSweeperTest'`
+- expect: green; a PENDING execution one millisecond before the timeout stays PENDING, at and after it becomes EXPIRED (or AUTO-filled in AUTO mode, as the code does); a FILLED one is never touched; the PR says it replaces SB-107
+- source: docs/backlog/proposals/2026-11-30-summary.md#9
+- added: 2026-11-30
+- replaces: SB-107
+
+Why: SB-107 was parked (issue #104) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (issue #104, SB-107). Choice: the recommendation in issue #104 (option 1): do nothing to the work itself and finish it from the WIP branch `claude/sb-107` once Maven Central answers again. Not taken: a Maven mirror, a Gradle init script or a pre-warmed Gradle cache in the cloud environment (environment settings and protected `scripts/cloud/**`, left for Aika); redoing the task from scratch (the branch already holds the work). Undo: drop this AUTO task; SB-107 then stays parked until issue #104 is closed.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read issue #104 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show SB-107` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/sb-107 -- <the task's paths that exist there>`.
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-107: parked on the Maven outage, finished from `claude/sb-107` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces SB-107 and that issue #104 can then be closed.
+
+### AUTO-20261130-10 — Finish BT-034 from its parked PR once Gradle resolves again
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/PriceScale.java`, `application/src/test/java/io/github/signalbot/application/backtest/PriceScaleTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.PriceScaleTest'`
+- expect: green; from a symbol's adjusted and raw bars, `scale(day)` = raw close ÷ adjusted close of that day; `raw(price, day)` and `shares(sharesAtEntry, entryDay, day)` convert across a 2-for-1 split (100 shares bought before → 200 after; raw price halves); a day missing from either series throws; scale never reads a day after the one asked; the PR says it replaces BT-034
+- source: docs/backlog/proposals/2026-11-30-summary.md#10
+- added: 2026-11-30
+- replaces: BT-034
+
+Why: BT-034 was parked (PR #96) only because Gradle could not resolve dependencies through the agent proxy (Maven Central 404s); the task itself was not in doubt
+
+Decided by the daily summary without Aika (PR #96, BT-034). Choice: the recommendation in PR #96's parking comment (option 1): leave the work as it is and finish it in a later run, keeping both `DECISIONS.md` bullets (BT-007 from `main`, BT-034 from the branch). Not taken: option 2 (push the merge without local verification — the run rules forbid an unverified PR); option 3 (change the cloud environment's network allowlist — an environment setting, left for Aika). Undo: drop this AUTO task; BT-034 then stays parked until PR #96 loses its `parked` label.
+
+What to do:
+1. Start from `main`. First run `./gradlew help`. If it still cannot resolve dependencies (Maven Central 404 through the proxy), stop and park exactly as the earlier run did; never open a PR with unverified code.
+2. Read PR #96 first (what was done, what was left) and the task itself: `python3 scripts/backlog/backlog.py show BT-034` — its `expect` is the spec.
+3. Bring the work over from the parked branch: `git checkout origin/claude/bt-034 -- <the task's paths that exist there>`. Copy the BT-034 bullet from `DECISIONS.md` on `origin/claude/bt-034` (section `## Backlog run (December 2026)`) to the end of that section on `main` (append only; delete nothing).
+4. Finish what the parking note says was left, inside the task's paths only. Run the verify command and `./gradlew build`.
+5. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: "BT-034: parked on the Maven outage, finished from `claude/bt-034` (решено без Aika, summary 2026-11-29); undo: drop the AUTO task". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces PR #96 (BT-034); PR #96 can then be closed.
+
+### AUTO-20261130-11 — Make LookAheadCheck also catch a peek at whether future bars exist
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/backtest/LookAheadCheck.java`, `application/src/test/java/io/github/signalbot/application/backtest/LookAheadFutureExistenceTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.LookAheadFutureExistenceTest' --tests 'io.github.signalbot.application.backtest.LookAheadCheckTest'`
+- expect: green; a new test rule that kept the full lists and drops a symbol when it has fewer than N bars after `day` fails `assertNoLookAhead` naming that symbol and day; the existing `LookAheadCheckTest` stays green unchanged
+- source: issue#123#1
+- added: 2026-11-30
+
+Why: `application/src/test/java/io/github/signalbot/application/backtest/LookAheadCheck.java` (`replaceAfter`) — bars after `day` are replaced by random bars with the same dates, so the count and dates of future bars never change; a rule that peeks at whether a symbol keeps trading (survivorship look-ahead) passes the check. Found by BT-003, reviewer (dim=deep), 2026-11-30
+
+In a second pass of the check (after the existing one), also truncate the future: temporarily remove every bar after `day` from the caller's lists (restore them in `finally`, as today) and compare the candidates again; name the symbol whose truncation alone changes the result. Keep the existing signature and behaviour.
+
+### AUTO-20261130-12 — Find the cut of PointInTimeBars.view by binary search
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/lab/PointInTimeBars.java`, `application/src/test/java/io/github/signalbot/application/lab/PointInTimeBarsViewSearchTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.lab.*'`
+- expect: green; `view(asOf)` returns exactly the same bars as before for asOf before the first bar, on a bar date, between two bar dates and after the last bar; the cut is found by binary search over the sorted dates
+- source: issue#129#1
+- added: 2026-11-30
+
+Why: `application/src/main/java/io/github/signalbot/application/lab/PointInTimeBars.java:56-60` — `view` scans from the first bar on every call; `Ranking.top` (BT-033) calls it twice per universe member per day, so a backtest costs days × members × bars (≈10^10 steps for 10 years × 2 000 symbols); found by BT-033, reviewer, 2026-11-30
+
+The bars are already sorted with unique dates (checked in the constructor). Replace the linear loop in `view` with a
+binary search for the first bar after `asOf` (e.g. `Collections.binarySearch` on the dates, or a hand-written lower
+bound). Behaviour must not change: add a new test that compares the view's bars for the four asOf positions above.
+
+### AUTO-20261201-1 — Give rule parameters one canonical text for the run log
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/RunLog.java`, `application/src/test/java/io/github/signalbot/application/backtest/RunLogParametersTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.RunLogParametersTest'`
+- expect: green; a static `RunLog.parameters(Map<String,String>)` returns the same text for two maps with equal entries in different insertion orders (keys sorted, `k=v` joined by `;`), the empty map gives the empty text, and a key or value containing `|`, `;`, `=` or a line break is refused
+- source: issue#135#1
+- added: 2026-12-01
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/EntryRule.java:18` — `EntryRule.parameters()` is a `Map<String,String>`, but `RunLog.Line.ruleParameters` is free text compared as written (RunLog.java:51), so a caller that serialises the map in iteration order can log one variant as two and inflate the Bonferroni count; found by BT-016, reviewer, 2026-12-01
+
+Add one canonical Map→text helper next to `RunLog` so every caller writes the parameters of a rule the same way; do not change how `variants` compares lines.
+
+### AUTO-20261201-2 — Leave room for the buy fee in BuySizing's cash bound
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java`, `application/src/test/java/io/github/signalbot/application/risk/BuySizingCashFeeTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.BuySizingCashFeeTest'`
+- expect: green; a BUY limited by cash never has quantity × price + buy fee above `spendableKzt`; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-01-BT-011-1.md#1
+- added: 2026-12-01
+- priority: bug
+
+Why: `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java:51` — `cashQty = floor(spendableKzt / priceKzt)` leaves out the buy fee, and the live path (`LiveDecisionHandler.size` passes `spendableKzt(ctx.cash())`) can book a paper BUY that goes over the free cash by up to one fee. Found by BT-011, reviewer, 2026-12-01
+
+This changes how a verdict becomes a trade, so it needs a `D-NNN` decision by Aika before code. Once decided, the
+backtest's workaround `Simulation.Run.cashNetOfBuyFee` (BT-011 fix round 1) can go and pass the plain cash again.
+
+### AUTO-20261201-3 — An add-on BUY never moves the held position's stop down
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AddOnBuyStopTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.AddOnBuyStopTest'`
+- expect: green; a second BUY fill of a held symbol whose new stop is below the stop already stored leaves the stored stop (`PositionGuardStore.upsert`) and the armed stop (`ExitGuard.arm` / `armTrailing`) at the old, higher stop; a new stop above the old one is taken; a first BUY (no stored guard) is unchanged
+- source: docs/backlog/proposals/2026-12-01-analyst.md#1
+- added: 2026-12-01
+- priority: bug
+
+Why: README.md:105 and DECISIONS.md:319 (D-002) say "the stop is never moved down after entry". The live path allows a BUY of a symbol already held (`LiveDecisionHandlerAtrTest.concentrationCapsTheSizeInsteadOfRejecting`, line 134, pins an add-on BUY), and on its fill `ExecutionService.applyFill` overwrites the stored guard with the new execution's stop (ExecutionService.java:170) and re-arms the in-memory guard with it (ExecutionService.java:186, :189). The new stop is `entry − k·ATR` from today's price, so after a fall it lies below the first stop: the stop moves down and the position's risk grows. `PaperWalletImpl.java:141` already notes the guard is "overwritten by a second BUY". Decided without Aika: what an add-on BUY does to the stop; options (a) reject a BUY of a held symbol, as the backtest does (`Simulation.decide`), (b) keep the higher of the old and new stop, (c) leave it; chosen (b) because (a) would break the existing test above (existing tests are not edited) and (b) is the smallest change that restores the documented invariant; undo by reverting the commit.
+
+Read `ExecutionService.applyFill` (around lines 150–195), `PositionGuardStore` (`upsert`, `findAllGuards`, `StoredGuard`) and `ExecutionServiceTest` for how the service is built with mocks. For a BUY fill, look up the symbol's stored guard first (inside the same transaction, via `findAllGuards()` filtered by symbol, or a small read added to `ExecutionService` only — do not change `PositionGuardStore`'s public methods); when one exists with a non-null stop above `row.stop()`, use that stop for `upsert`, for `TrailingPolicy.forFill` and for `exitGuard.arm` / `armTrailing`. Log the kept stop at INFO. Do not touch the sizing, the 1R sum in `PaperWalletImpl.resultR`, or any existing test. Add a bullet under `## Backlog run (December 2026)` in DECISIONS.md with the choice above.
+
+### AUTO-20261201-4 — The backtest's daily loss stop uses the live path's daily P&L
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java`, `application/src/test/java/io/github/signalbot/application/backtest/SimulationDailyPnlTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.Simulation*'`
+- expect: green, `SimulationRulesTest` and `SimulationTest` unchanged; the new test shows a day whose realised gross loss is just above 3 % of the marked equity after the close (and just below 3 % when fees are added to the loss and divided by the previous close's equity, so the old rule would have allowed it) rejects the next candidate with `DAILY_LOSS_STOP`
+- source: docs/backlog/proposals/2026-12-01-analyst.md#2
+- added: 2026-12-01
+- priority: bug
+
+Why: D-010 §2 says the engine calls the production rules and copies none, so the backtest must feed `RiskLimitEvaluator` the same quantity the live path does. Live: `dailyPnl.realizedOn(today) ÷ portfolio total value now` (LiveDecisionHandler.java:333–338), where the ledger's realised P&L is gross of fees (`PaperWalletImpl.sell`: `realizedKzt` = (fill − avg entry) × qty, booked by `ledger.addRealizedPnl`, PaperWalletImpl.java:135). Backtest: Σ net results incl. both fees ÷ equity at the previous close (Simulation.java:298, :352–357). Two definitions of the same limit, so the backtest measures a different daily loss stop than the one that trades. Decided without Aika: which definition the backtest uses; options (a) mirror live (gross realised ÷ current marked equity), (b) change live to net ÷ previous close (touches the ledger, /pnl and the nightly review), (c) keep both; chosen (a) because the backtest's job is to measure the live rules, it is one method, and it changes no live behaviour; undo by reverting the commit. Whether the live stop should count fees is listed under For Aika.
+
+In `Simulation.Run` keep a second running sum, `realizedGrossToday` = Σ (proceeds − rawEntry × shares bought) of the trades closed on D (the `realized` variable in `close`, before fees), reset each day like `realizedToday`. In `riskContext(day)` divide it by `equity` (the marked equity after D's close, which is what the live `portfolio.totalValueKzt()` is) instead of `realizedToday ÷ equityAtDayStart`; keep `equityAtDayStart` only if something else uses it. Update the class Javadoc (step 4) and the `riskContext` Javadoc to say "as in the live path: gross realised ÷ current equity". Add a bullet under `## Backlog run (December 2026)` in DECISIONS.md that this replaces BT-012's "÷ the previous close" choice.
+
+### AUTO-20261201-5 — Fix the off-by-one lower rank of Bootstrap's interval
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/lab/Bootstrap.java`, `application/src/test/java/io/github/signalbot/application/lab/BootstrapRankTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.lab.Bootstrap*'`
+- expect: green, the existing Bootstrap tests unchanged; for every B in 1..5000 and confidence in {0.8, 0.9, 0.95, 0.99} the lower index equals `B − 1 − upper index`; B = 1000, confidence 0.90 → lower index 50, upper index 949
+- source: docs/backlog/proposals/2026-12-01-analyst.md#3
+- added: 2026-12-01
+- priority: bug
+
+Why: issue #90 (left for Aika only because it had no description). Bootstrap.java:80–82 computes `tail = (1.0 − confidence) / 2.0`; in doubles `1 − 0.9 = 0.09999999999999998`, so `floor(B · tail)` lands one rank low (B = 1000 → 49, not 50), against the class Javadoc's own formula (Bootstrap.java:11). Since BT-014 the backtest status (D-010 §8: VERIFIED needs the interval's lower bound > 0) is read off this interval (`BacktestMetrics`), so the documented rule and the code must agree.
+
+Read `Bootstrap.java` (the Javadoc at the top states the rule) and its existing tests. Compute the lower index exactly, without a floating subtraction: e.g. with `BigDecimal` (`BigDecimal.ONE.subtract(BigDecimal.valueOf(confidence))`, halve, multiply by B, floor) or as the nearest-rank integer, then the upper index as `B − 1 − lower` when that equals the Javadoc's ceil formula; keep the clamping. The new test loops over the B and confidence grid above and checks the two indices against an exact `BigDecimal` reference; add a B = 1000 / 0.90 example by hand. Do not change the seed, the resample count or any caller.
+
+### AUTO-20261201-6 — Refuse a run-log number with a huge exponent, naming its line
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/RunLog.java`, `application/src/test/java/io/github/signalbot/application/backtest/RunLogExponentTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.RunLog*'`
+- expect: green, existing RunLog tests unchanged; a run row whose equity, max price or E cell holds `1E+2147483647` or `1E+99999999` makes `parseAll` throw `IllegalArgumentException` naming its 1-based line number, well under one second (`assertTimeoutPreemptively`, 2 s); `1E+3` still parses as `1000` and round-trips through `format`
+- source: docs/backlog/proposals/2026-12-01-analyst.md#4
+- added: 2026-12-01
+- priority: bug
+
+Why: issue #139 (left for Aika only because it had no description). `RunLog.nonNegativeScale` (RunLog.java:223, called at :76–78) calls `setScale(0)` on any negative scale: `1E+2147483647` throws an `ArithmeticException` that `parseAll` does not wrap with the line number, and `1E+99999999` ran ~107 s before an `OutOfMemoryError`. `format` never writes exponents, so only a corrupted or hand-edited `docs/backtest/runs.md` triggers it — but that file is what D-010 §8 counts variants from.
+
+Read `RunLog.java` (`parseAll`, the `Line` record's compact constructor that calls `nonNegativeScale`, and how other bad cells are reported with their line number). Before `setScale(0)`, refuse a value whose `precision() − scale()` (the number of integer digits) exceeds a bound such as 30 with an `IllegalArgumentException` ("number too large: …"); make sure `parseAll`'s per-line error wrapping catches it so the line number is in the message (wrap `ArithmeticException` too if the wrapper only catches `IllegalArgumentException`). Name the bound as a constant with a comment. No change to the file format.
+
+### AUTO-20261201-7 — The live risk limits read the injected clock
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionRiskClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing LiveDecision tests unchanged; with `Clock.fixed(2026-12-02T19:30:00Z)` (00:30 on 3 December in Almaty) the handler asks `tradeQuery.countBetween` for [3 Dec 00:00, 4 Dec 00:00) Almaty and `dailyPnl.realizedOn(2026-12-03)`, and the `RiskContext.now` used for the holding period is the clock's instant
+- source: docs/backlog/proposals/2026-12-01-analyst.md#5
+- added: 2026-12-01
+
+Why: D-006 requires "today" to come from an injected `Clock` and `ClockConfig` exists so tests can fix time, but the risk limits ignore it: `Instant now = Instant.now()` (LiveDecisionHandler.java:170) and `LocalDate.now(ALMATY)` (LiveDecisionHandler.java:333) read the wall clock. So the day window of "max 2 trades per day" and the daily loss stop, and the 24 h holding period, cannot be tested at their edges; the earnings blackout in the same class already uses `clock` (line 272). Behaviour in production is unchanged (the clock bean is `Clock.systemUTC()`). Which zone the trading day should use is a separate question under For Aika; this task keeps Almaty.
+
+Replace the two calls with `clock.instant()` and `LocalDate.now(clock.withZone(ALMATY))`. Build the handler in the new test the way `LiveDecisionEarningsBlackoutTest` does (it passes a fixed clock), stub a BUY verdict that passes sizing, and verify the `countBetween` / `realizedOn` arguments with Mockito. Do not change the zone, the limits or any existing test.
+
+### AUTO-20261201-8 — Pin that the backtest's earnings blackout equals the live default
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/backtest/BlackoutDaysAgreeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.backtest.BlackoutDaysAgreeTest'`
+- expect: green; the test reads `signalbot.risk.earnings-blackout-trading-days` from `application.yml` on the classpath and asserts it equals `SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS` (both 2 today); it also asserts `TriggerConfig.riskLimits()` equals `RiskLimits.defaults()`, the limits `SimulationConfig.builder` uses
+- source: docs/backlog/proposals/2026-12-01-analyst.md#6
+- added: 2026-12-01
+
+Why: BT-012 (commit e3f9f46, "Not done / doubts") left N = 2 in two places: `SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS` (SimulationConfig.java:426) and `application.yml:71`. CLAUDE.md: one business rule lives in one place; D-005: starting values change only through a backtest. If a later backtest decision changes one, nothing fails and the backtest silently measures a different blackout than live trades. Making N a run parameter is a later decision (D-010), so a check is the cheap guard now.
+
+Use `org.springframework.beans.factory.config.YamlPropertiesFactoryBean` with `new ClassPathResource("application.yml")` (no Spring context, no network) to read the property as an int. For the limits, call `new TriggerConfig().riskLimits()` if its constructor allows it; otherwise compare only the blackout. The failure message names both files and says the two must change together through a backtest (D-005). No production code changes.
+
+### AUTO-20261201-9 — Pin the trailing exit's real floor in R over the whole stop band
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/trigger/TrailingFloorTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.trigger.TrailingFloorTest'`
+- expect: green; for stops `StopPolicy.forBuy` returns at distances 1.5, 2, 2.5 and 3 ATR (Claude's stop inside the band, and the ATR stop), the lowest price at which the trailing exit can fire after activation (`activation − offset` of `TrailingPolicy.forFill`) is above the stop, and in R it is exactly `2 − ATR/R`: 1.333…R at 1.5 ATR, 1.5R at 2 ATR, 1.666…R at 3 ATR
+- source: docs/backlog/proposals/2026-12-01-analyst.md#7
+- added: 2026-12-01
+
+Why: D-004 (DECISIONS.md:244, :252) says the trailing exit "≥ entry + 2R − 1 ATR = entry + 1.5R" and "activation at 2R keeps winners ≥ 1.5R". That equality holds only for the ATR stop (R = 2 ATR). D-002 also accepts Claude's stop at 1.5 ATR (StopPolicy.java:17), where R = 1.5 ATR and the floor is 2R − 1 ATR ≈ 1.33R. No test states the real bound, and the "above the stop" invariant (which keeps the stop a floor) is only argued in prose.
+
+Use `StopPolicy.forBuy(entry, claudeStop, Optional.of(atr))` to get each stop (so the test follows the policy, not copied constants) and `TrailingPolicy.forFill(entry, stop, atr)` for the levels; compute `(activation − offset − entry) / (entry − stop)` with `BigDecimal` and compare with a tolerance of 1e-9. Add a bullet under `## Backlog run (December 2026)` in DECISIONS.md: "D-004's ≥ 1.5R holds for the ATR stop; with Claude's stop at 1.5 ATR the floor is ≈ 1.33R (TrailingFloorTest)". Do not edit the D-004 entry itself or any starting value.
+
+### AUTO-20261201-10 — Say in FeeFunction that its amounts are in the account currency
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/FeeFunction.java`, `adapters/src/main/java/io/github/signalbot/backtest/FeeModelFees.java`
+- verify: `./gradlew build`
+- expect: green; `FeeFunction`'s Javadoc and parameter names say the quantity's notional and the returned fee are in the account's currency (KZT in the live path, USD in the backtest), and `FeeModelFees`' Javadoc points back to it; method name `feeKzt` unchanged
+- source: docs/backlog/proposals/2026-12-01-analyst.md#8
+- added: 2026-12-01
+
+Why: issue #121 (left for Aika only because it had no description). `FeeFunction.feeKzt(quantity, notionalKzt)` (FeeFunction.java:12) carries USD in the backtest; only `FeeModelFees` and `SimulationConfig`'s Javadoc say so. A later backtest caller trusting the names could add a USD fee to a KZT amount and be off by the FX rate. Decided without Aika: rename the method or document it; options (a) rename `feeKzt` and the parameter, (b) Javadoc and parameter name only; chosen (b) because renaming a public method touches every caller (`BuySizing`, `PositionSizer`, `Simulation`, `LiveDecisionHandler`) and the backlog rules treat renaming public things as costly; undo by reverting the Javadoc.
+
+Rename only the parameter (`notionalKzt` → `notional`) and rewrite the Javadoc of the interface and the method. Do not rename the method or touch callers or tests.

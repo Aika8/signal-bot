@@ -22,3 +22,31 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261129-2 ← docs/backlog/tech-debt/2026-11-29-SB-103-1.md#1 «Reject a non-positive reference price in the price-move trigger with a clear error»
 - accepted: AUTO-20261129-3 ← docs/backlog/tech-debt/2026-11-29-BT-007-1.md#1 «The screener's bar count lives twice»
 - left for Aika: docs/backlog/tech-debt/2026-11-29-BT-032-1.md#1 «Make cloud runs survive flaky Maven Central 404s through the agent proxy»: path scripts/cloud/setup-env.sh is protected, visual, or build/test/contract configuration
+
+## 2026-11-30
+- accepted: AUTO-20261130-1 ← docs/backlog/proposals/2026-11-30-summary.md#1 «Finish BT-001 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-2 ← docs/backlog/proposals/2026-11-30-summary.md#2 «Finish BT-010 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-3 ← docs/backlog/proposals/2026-11-30-summary.md#3 «Finish BT-013 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-4 ← docs/backlog/proposals/2026-11-30-summary.md#4 «Finish BT-016 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-5 ← docs/backlog/proposals/2026-11-30-summary.md#5 «Finish BT-019 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-6 ← docs/backlog/proposals/2026-11-30-summary.md#6 «Finish SB-104 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-7 ← docs/backlog/proposals/2026-11-30-summary.md#7 «Finish SB-105 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-8 ← docs/backlog/proposals/2026-11-30-summary.md#8 «Finish SB-106 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-9 ← docs/backlog/proposals/2026-11-30-summary.md#9 «Finish SB-107 from its parked branch once Gradle resolves again»
+- accepted: AUTO-20261130-10 ← docs/backlog/proposals/2026-11-30-summary.md#10 «Finish BT-034 from its parked PR once Gradle resolves again»
+- left for Aika: issue#121#1 «FeeFunction's names say KZT, but the backtest binds it in USD»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261130-11 ← issue#123#1 «Make LookAheadCheck also catch a peek at whether future bars exist»
+- accepted: AUTO-20261130-12 ← issue#129#1 «Find the cut of PointInTimeBars.view by binary search»
+
+## 2026-12-01
+- accepted: AUTO-20261201-1 ← issue#135#1 «Give rule parameters one canonical text for the run log»
+- accepted: AUTO-20261201-2 ← docs/backlog/tech-debt/2026-12-01-BT-011-1.md#1 «Leave room for the buy fee in BuySizing's cash bound»
+- left for Aika: issue#139#1 «RunLog: a huge exponent in a number cell escapes parseAll without its line number»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261201-3 ← docs/backlog/proposals/2026-12-01-analyst.md#1 «An add-on BUY never moves the held position's stop down»
+- accepted: AUTO-20261201-4 ← docs/backlog/proposals/2026-12-01-analyst.md#2 «The backtest's daily loss stop uses the live path's daily P&L»
+- accepted: AUTO-20261201-5 ← docs/backlog/proposals/2026-12-01-analyst.md#3 «Fix the off-by-one lower rank of Bootstrap's interval»
+- accepted: AUTO-20261201-6 ← docs/backlog/proposals/2026-12-01-analyst.md#4 «Refuse a run-log number with a huge exponent, naming its line»
+- accepted: AUTO-20261201-7 ← docs/backlog/proposals/2026-12-01-analyst.md#5 «The live risk limits read the injected clock»
+- accepted: AUTO-20261201-8 ← docs/backlog/proposals/2026-12-01-analyst.md#6 «Pin that the backtest's earnings blackout equals the live default»
+- accepted: AUTO-20261201-9 ← docs/backlog/proposals/2026-12-01-analyst.md#7 «Pin the trailing exit's real floor in R over the whole stop band»
+- accepted: AUTO-20261201-10 ← docs/backlog/proposals/2026-12-01-analyst.md#8 «Say in FeeFunction that its amounts are in the account currency»
