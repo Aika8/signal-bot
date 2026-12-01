@@ -3162,3 +3162,19 @@ test: fixed clock, the 1 ms-before / at / after edges of `timeout`.
 Why: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java:63` — `pct` rounds HALF_UP to 2 places and `BigDecimal` has no negative zero, so a tiny loss prints as `(0.00%)` and the operator cannot see it is a loss; found by SB-108, executor, 2026-12-01
 
 In `pct`, when the fraction is negative and the rounded value is zero, prefix `-`. Add the new test file.
+
+### AUTO-20261201-22 — Show the kept stop in the Telegram prompt of an add-on BUY
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/AddOnBuyPromptStopTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.AddOnBuyPromptStopTest'`
+- expect: green; the new test failed before the fix: the prompt of a BUY of a symbol with a stored guard whose stop is above the execution's stop says which stop will be armed (the held, higher one)
+- source: issue#154#1
+- added: 2026-12-01
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java:65` — since AUTO-20261201-3 an add-on BUY fill arms the held position's higher stop (`ExecutionService.stopNeverLowered`), but the prompt the operator confirms still shows the execution's own lower stop and its 1R, so the operator confirms one stop and the guard watches another; found by AUTO-20261201-3, reviewer, 2026-12-01
+
+When the symbol already has a stored guard with a higher stop, add a line to the BUY prompt naming the stop that the
+fill will keep (read it the way `ExecutionService.stopNeverLowered` does; do not write a second rule). Do not change
+sizing or the 1R. Pin it with a new test.
