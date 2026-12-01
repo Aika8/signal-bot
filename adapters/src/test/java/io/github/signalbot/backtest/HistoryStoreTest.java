@@ -190,4 +190,50 @@ class HistoryStoreTest {
         }
         assertTrue(Arrays.stream(HistoryStore.class.getAnnotations()).toList().isEmpty());
     }
+
+    @Test
+    void anAppendWithABadRawListChangesNeitherFile() throws Exception {
+        HistoryStore store = store();
+        store.replace("AAA", List.of(bar("2024-01-02", "10")), List.of(bar("2024-01-02", "20")));
+        byte[] adjustedBefore = Files.readAllBytes(store.root().resolve("AAA.csv"));
+        byte[] rawBefore = Files.readAllBytes(store.root().resolve("AAA.raw.csv"));
+
+        assertThrows(IllegalArgumentException.class, () -> store.append("AAA",
+                List.of(bar("2024-01-03", "11")),
+                List.of(bar("2024-01-03", "22"), bar("2024-01-03", "23"))));
+
+        assertTrue(Arrays.equals(adjustedBefore, Files.readAllBytes(store.root().resolve("AAA.csv"))));
+        assertTrue(Arrays.equals(rawBefore, Files.readAllBytes(store.root().resolve("AAA.raw.csv"))));
+        assertEquals(Optional.of(LocalDate.parse("2024-01-02")), store.lastDate("AAA"));
+        assertEquals(Optional.of(LocalDate.parse("2024-01-02")), store.lastDate("AAA", Series.RAW));
+    }
+
+    @Test
+    void anAppendOverADamagedRawFileChangesNeitherFile() throws Exception {
+        HistoryStore store = store();
+        store.replace("AAA", List.of(bar("2024-01-02", "10")), List.of(bar("2024-01-02", "20")));
+        byte[] adjustedBefore = Files.readAllBytes(store.root().resolve("AAA.csv"));
+        Files.writeString(store.root().resolve("AAA.raw.csv"), 
+                "symbol,date,open,high,low,close,volume\nZZZ,2024-01-02,10,11,9,10,100\n");
+
+        assertThrows(SourceFailureException.class, () -> store.append("AAA",
+                List.of(bar("2024-01-03", "11")), List.of(bar("2024-01-03", "22"))));
+
+        assertTrue(Arrays.equals(adjustedBefore, Files.readAllBytes(store.root().resolve("AAA.csv"))));
+    }
+
+    @Test
+    void aReplaceWithABadRawListChangesNeitherFile() throws Exception {
+        HistoryStore store = store();
+        store.replace("AAA", List.of(bar("2024-01-02", "10")), List.of(bar("2024-01-02", "20")));
+        byte[] adjustedBefore = Files.readAllBytes(store.root().resolve("AAA.csv"));
+        byte[] rawBefore = Files.readAllBytes(store.root().resolve("AAA.raw.csv"));
+
+        assertThrows(IllegalArgumentException.class, () -> store.replace("AAA",
+                List.of(bar("2024-01-05", "12")),
+                List.of(bar("2024-01-05", "24"), bar("2024-01-05", "25"))));
+
+        assertTrue(Arrays.equals(adjustedBefore, Files.readAllBytes(store.root().resolve("AAA.csv"))));
+        assertTrue(Arrays.equals(rawBefore, Files.readAllBytes(store.root().resolve("AAA.raw.csv"))));
+    }
 }

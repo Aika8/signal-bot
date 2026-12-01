@@ -124,10 +124,15 @@ public final class HistoryStore {
         return bars(symbol, Series.RAW);
     }
 
-    /** Rewrites a symbol whole: both series are replaced by the given bars. */
+    /**
+     * Rewrites a symbol whole: both series are replaced by the given bars. Both are validated before either file
+     * is written, so bad input leaves both files as they were.
+     */
     public void replace(String symbol, List<DailyBar> adjusted, List<DailyBar> raw) {
-        replace(symbol, Series.ADJUSTED, adjusted);
-        replace(symbol, Series.RAW, raw);
+        List<DailyBar> newAdjusted = merge(List.of(), adjusted);
+        List<DailyBar> newRaw = merge(List.of(), raw);
+        write(file(symbol, Series.ADJUSTED), symbol, newAdjusted);
+        write(file(symbol, Series.RAW), symbol, newRaw);
     }
 
     /** Replaces one series of a symbol by the given bars (any order; one bar per date). */
@@ -135,10 +140,17 @@ public final class HistoryStore {
         write(file(symbol, series), symbol, merge(List.of(), bars));
     }
 
-    /** Appends to both series of a symbol. */
+    /**
+     * Appends to both series of a symbol. Both stored series are read and both merges done before either file is
+     * written, so a damaged file or bad input leaves both files as they were.
+     */
     public void append(String symbol, List<DailyBar> adjusted, List<DailyBar> raw) {
-        append(symbol, Series.ADJUSTED, adjusted);
-        append(symbol, Series.RAW, raw);
+        Path adjustedFile = file(symbol, Series.ADJUSTED);
+        Path rawFile = file(symbol, Series.RAW);
+        List<DailyBar> newAdjusted = merge(read(adjustedFile, symbol), adjusted);
+        List<DailyBar> newRaw = merge(read(rawFile, symbol), raw);
+        write(adjustedFile, symbol, newAdjusted);
+        write(rawFile, symbol, newRaw);
     }
 
     /**
