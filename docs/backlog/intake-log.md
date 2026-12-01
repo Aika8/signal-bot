@@ -50,3 +50,12 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261201-8 ← docs/backlog/proposals/2026-12-01-analyst.md#6 «Pin that the backtest's earnings blackout equals the live default»
 - accepted: AUTO-20261201-9 ← docs/backlog/proposals/2026-12-01-analyst.md#7 «Pin the trailing exit's real floor in R over the whole stop band»
 - accepted: AUTO-20261201-10 ← docs/backlog/proposals/2026-12-01-analyst.md#8 «Say in FeeFunction that its amounts are in the account currency»
+- accepted: AUTO-20261201-11 ← docs/backlog/proposals/2026-12-01-user.md#1 «A rejected verdict's Telegram message leads with REJECTED, not with the trade»
+- accepted: AUTO-20261201-12 ← docs/backlog/proposals/2026-12-01-user.md#2 «Exit alerts and HOLD messages drop the "x0" quantity and the repeated line»
+- accepted: AUTO-20261201-13 ← docs/backlog/proposals/2026-12-01-user.md#3 «Risk-limit rejections show the numbers behind them»
+- accepted: AUTO-20261201-14 ← docs/backlog/proposals/2026-12-01-user.md#4 «/pnl says what "Realized today" includes and which day it counts»
+- accepted: AUTO-20261201-15 ← docs/backlog/proposals/2026-12-01-user.md#5 «/portfolio shows the configured FX rate it values with»
+- accepted: AUTO-20261201-16 ← docs/backlog/proposals/2026-12-01-user.md#6 «/portfolio shows each position's unrealized P&L as an amount, not only a percent»
+- accepted: AUTO-20261201-17 ← docs/backlog/proposals/2026-12-01-user.md#7 «The fill-price request names the trade and the currency»
+- accepted: AUTO-20261201-18 ← docs/backlog/proposals/2026-12-01-user.md#8 «A fill price typed with a decimal comma is accepted»
+- accepted: AUTO-20261201-19 ← docs/backlog/proposals/2026-12-01-user.md#9 «The BUY confirmation prompt says the price currency and what 1R means»
