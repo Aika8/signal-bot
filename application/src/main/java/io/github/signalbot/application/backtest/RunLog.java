@@ -72,6 +72,10 @@ public final class RunLog {
             Objects.requireNonNull(seed, "seed");
             Objects.requireNonNull(expectancy, "expectancy");
             Objects.requireNonNull(status, "status");
+            // A negative scale (1E+6) prints as plain digits and parses back with scale 0; keep the two equal.
+            maxPrice = maxPrice.map(RunLog::nonNegativeScale);
+            equity = nonNegativeScale(equity);
+            expectancy = expectancy.map(RunLog::nonNegativeScale);
             if (ruleId.isBlank() || !ruleId.equals(ruleId.strip()) || ruleId.chars().anyMatch(Character::isWhitespace)
                     || ruleId.contains("|") || ruleId.equals(NONE)) {
                 throw new IllegalArgumentException("rule id must be one word without '|': '" + ruleId + "'");
@@ -214,6 +218,10 @@ public final class RunLog {
             }
         }
         return distinct.size();
+    }
+
+    private static BigDecimal nonNegativeScale(BigDecimal value) {
+        return value.scale() < 0 ? value.setScale(0) : value;
     }
 
     private static boolean isHeader(String trimmed) {
