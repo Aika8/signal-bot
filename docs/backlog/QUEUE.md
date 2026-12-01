@@ -3133,3 +3133,19 @@ Add one line for BUY-with-sizing only, placed right before `Skipped = …`. Rewr
 only the two full-text expectations of a BUY with sizing (around lines 46 and 62) to include the new line — no other
 assertion changes. Put the new cases (SELL unchanged, BUY without sizing unchanged, the line present and before the
 last one) in the new test file. Decided without Aika: English wording, USD as in SB-009; undo by deleting the line.
+
+### AUTO-20261201-20 — Inject a Clock into ExecutionService so the sweep edges can be tested to the millisecond
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/ExecutionSweeperClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.ExecutionSweeperClockTest'`
+- expect: green; with a fixed `Clock`, a PENDING row 1 ms before the timeout stays PENDING and one exactly at it is EXPIRED; existing tests unchanged and green
+- source: docs/backlog/tech-debt/2026-12-01-SB-107-1.md#1
+- added: 2026-12-01
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:135` — `sweep()` (also `submit`, `skip`, `applyFill`) reads `Instant.now()` directly, so the timeout and autoFillDelay edges can only be tested with margins of seconds (SB-107, SB-211); found by SB-107, executor, 2026-12-01
+
+Add a `java.time.Clock` constructor parameter to `ExecutionService` (the `Clock` bean from `config/ClockConfig` —
+already exists, reuse it), replace every `Instant.now()` in the class with `Instant.now(clock)`, and keep a
+constructor overload with the old signature that uses `Clock.systemUTC()` so existing tests compile unchanged. New
+test: fixed clock, the 1 ms-before / at / after edges of `timeout`.
