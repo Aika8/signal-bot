@@ -59,3 +59,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261201-17 ← docs/backlog/proposals/2026-12-01-user.md#7 «The fill-price request names the trade and the currency»
 - accepted: AUTO-20261201-18 ← docs/backlog/proposals/2026-12-01-user.md#8 «A fill price typed with a decimal comma is accepted»
 - accepted: AUTO-20261201-19 ← docs/backlog/proposals/2026-12-01-user.md#9 «The BUY confirmation prompt says the price currency and what 1R means»
+- accepted: AUTO-20261201-20 ← docs/backlog/tech-debt/2026-12-01-SB-107-1.md#1 «Inject a Clock into ExecutionService so the sweep edges can be tested to the millisecond»
