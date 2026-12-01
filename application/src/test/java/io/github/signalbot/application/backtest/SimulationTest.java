@@ -242,6 +242,59 @@ class SimulationTest {
         assertEquals(ExitType.EXIT_STOP, on.trades().get(0).exitType());
     }
 
+    /** Flat at {@code price} with a range of 1 % of it (ATR = price / 100), {@code volume} a day. */
+    private static List<DailyBar> flat(String price, long volume) {
+        BigDecimal p = d(price);
+        BigDecimal half = p.multiply(d("0.005"));
+        List<DailyBar> bars = new ArrayList<>();
+        for (int i = 0; i <= LAST; i++) {
+            bars.add(new DailyBar(day(i), p, p.add(half), p.subtract(half), p, volume));
+        }
+        return bars;
+    }
+
+    /**
+     * Fix round 1 of BT-011: P, Q and R (flat at 50, ATR 0.5) enter capped at 30 %, so S (flat at 5, ATR 0.05) is
+     * limited by the cash left. Before the fix S bought floor(10092.24 / 5.005) = 2016 shares for 10090.08 plus a
+     * 20.16 fee, and the cash went to −18.00.
+     */
+    @Test
+    void cashLimitedBuyLeavesRoomForItsFee() {
+        ListedUniverse universe = new ListedUniverse(List.of(
+                new ListedUniverse.Listing("P", day(0), null),
+                new ListedUniverse.Listing("Q", day(0), null),
+                new ListedUniverse.Listing("R", day(0), null),
+                new ListedUniverse.Listing("S", day(0), null)));
+        Map<String, List<DailyBar>> bars = Map.of("P", flat("50", 1_000_000), "Q", flat("50", 1_000_000),
+                "R", flat("50", 1_000_000), "S", flat("5", 10_000_000));
+        ScriptedRule rule = new ScriptedRule(Map.of(
+                day(24), List.of("P"), day(25), List.of("Q"), day(26), List.of("R"), day(27), List.of("S")));
+
+        Simulation.Result result = new Simulation(config()).run(rule, universe, bars, bars, day(24), day(LAST));
+
+        assertTrue(result.trades().isEmpty(), "no stop is reached");
+        assertEquals(List.of("P", "Q", "R", "S"), result.openAtEnd());
+        assertEquals(0, result.skippedSize());
+        for (Simulation.Day day : result.days()) {
+            assertTrue(day.cash().signum() >= 0, day.day() + ": cash " + day.cash());
+        }
+        Map<LocalDate, Simulation.Day> byDay = new java.util.HashMap<>();
+        result.days().forEach(day -> byDay.put(day.day(), day));
+        // entry 50.05, stop 49.05: risk allows 1000 shares, the 30 % cap floor(30000 / 50.05) = 599
+        // 599 × 50.05 = 29979.95 + fee 5.99 → cash 70014.06; equity 70014.06 + 599 × 50 = 99964.06
+        assertSame("70014.06", byDay.get(day(25)).cash(), "after P");
+        // cap floor(29989.218 / 50.05) = 599 again → cash 40028.12; equity 40028.12 + 1198 × 50 = 99928.12
+        assertSame("40028.12", byDay.get(day(26)).cash(), "after Q");
+        // cap floor(29978.436 / 50.05) = 598: 29929.90 + fee 5.98 → cash 10092.24; equity 99892.24
+        assertSame("10092.24", byDay.get(day(27)).cash(), "after R");
+        // S: entry 5.005, stop 4.905. Risk 998.9224 / 0.1 → 9989, cap floor(29967.672 / 5.005) = 5987.
+        // Cash: the most it buys is floor(10092.24 / 5.005) = 2016, fee 20.16 → floor(10072.08 / 5.005) = 2012.
+        // 2012 × 5.005 = 10070.06 + fee 20.12 = 10090.18 → cash 2.06
+        assertSame("2.06", byDay.get(day(28)).cash(), "after S, limited by cash");
+        assertSame("99862.06", byDay.get(day(28)).equity(), "2.06 + 1796 × 50 + 2012 × 5");
+        assertSame("2.06", result.days().get(result.days().size() - 1).cash(), "nothing traded after S");
+    }
+
     @Test
     void configRefusesSlippageTheExitsDoNotUse() {
         assertThrows(IllegalArgumentException.class,

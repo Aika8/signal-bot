@@ -694,6 +694,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   decision on the last day. Not taken: trying the next candidate after a skip (more entries than the rule's top);
   a slippage parameter in `BarFills` (outside the task's paths). Undo: `Simulation.Run.decide` and
   `SimulationConfig`.
+- **BT-011 (7), fix round 1** — `BuySizing` bounds the shares by `floor(spendable / price)` and leaves out the buy
+  fee, so a buy limited by cash could cost more than the cash (review D1). Choice: the simulation passes as
+  `spendable` the cash net of the fee on the most shares the cash could buy (`Simulation.Run.cashNetOfBuyFee`);
+  with a fee that does not fall as quantity and notional grow, the buy then never exceeds the cash. Not taken:
+  changing `BuySizing` itself (it is also the live path and "how a verdict becomes a trade" needs a D-NNN — filed
+  as tech debt `2026-12-01-BT-011-1`); dropping one share after the fact (a second sizing rule). Undo:
+  `Simulation.Run.cashNetOfBuyFee`.
 - **BT-006** — Details of R2 that D-010 §7 leaves open. Choices: (1) only the adjusted bars are read (averages and
   distances are not level-dependent, D-010 §4); the universe filter is not applied inside the rule (D-010 §5);
   (2) the 100-session simple average is of the closes up to **and including** D, compared strictly (equal is not

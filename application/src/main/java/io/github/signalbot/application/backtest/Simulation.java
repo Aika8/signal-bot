@@ -15,6 +15,7 @@ import io.github.signalbot.domain.model.DailyBar;
 import io.github.signalbot.domain.port.MarketUniverse;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,9 +36,9 @@ import java.util.TreeSet;
  *       Stop: {@code StopPolicy.forBuy(entry, null, AtrWindow.atr(adjusted bars up to the decision day))}; none →
  *       skipped and counted. Shares: {@code BuySizing.size} on the <b>raw</b> entry and stop (adjusted ×
  *       {@code PriceScale.scale} of D) and the equity at the previous close, fx 1, no Claude quantity, nothing held,
- *       the cash before the open; a rejected size is skipped and counted. The guard is armed in adjusted prices (stop
- *       only, or with {@link TrailingPolicy} when the config says so) and the entry bar's low is checked for the
- *       stop.</li>
+ *       the cash before the open net of the buy fee on the most shares it buys; a rejected size is skipped and
+ *       counted. The guard is armed in adjusted prices (stop only, or with {@link TrailingPolicy} when the config
+ *       says so) and the entry bar's low is checked for the stop.</li>
  *   <li><b>Exits</b> of the positions entered before D: {@link BarFills#exit} on D's adjusted bar. Shares sold are
  *       {@code PriceScale.shares} of D, the price is the adjusted fill on D's raw scale, fees on raw shares and raw
  *       notional.</li>
@@ -196,7 +197,7 @@ public final class Simulation {
             BigDecimal rawEntry = scale.raw(entry, day);
             BigDecimal rawStop = scale.raw(stop, day);
             SizeDecision size = sizing.size(equity, rawEntry, rawStop, BigDecimal.ONE, null, BigDecimal.ZERO,
-                    config.limits().maxSingleSymbolPct(), cash, config.fees());
+                    config.limits().maxSingleSymbolPct(), cashNetOfBuyFee(rawEntry), config.fees());
             if (size.rejected()) {
                 skippedSize++;
                 return null;
@@ -219,6 +220,20 @@ public final class Simulation {
             open.put(symbol, position);
             BarFills.exit(guard, symbol, bar.get(), true).ifPresent(fill -> close(position, day, fill));
             return symbol;
+        }
+
+        /**
+         * The cash {@link BuySizing} may spend: {@code BuySizing} bounds the shares by {@code floor(cash / price)}
+         * and leaves out the buy fee, so the cash is taken net of the fee on the most shares it could buy. A fee
+         * that does not fall as quantity and notional grow is then never above that estimate, and a buy never costs
+         * more than the cash (Backlog run, BT-011 (7)).
+         */
+        private BigDecimal cashNetOfBuyFee(BigDecimal rawEntry) {
+            if (cash.signum() <= 0) {
+                return cash;
+            }
+            BigDecimal most = cash.divide(rawEntry, 0, RoundingMode.FLOOR);
+            return cash.subtract(config.fees().feeKzt(most, rawEntry.multiply(most)));
         }
 
         private void close(Position position, LocalDate day, BarFills.Fill fill) {
