@@ -761,3 +761,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   includes 0" is read as lower bound ≤ 0. Not taken: CANDIDATE for any shortfall after the train bar and E > 0 (the
   task's "not the rest" reads that way, D-010's text does not); an empty R0 median (BT-015 is not merged; the caller
   passes a number). Undo: `RuleStatus.of`.
+- **BT-015** — Details of `Benchmarks` that D-010 §8 leaves open. Choices: (1) R0 runs `RandomRule` with seeds 1…20
+  (constants `FIRST_SEED`, `LAST_SEED`) through one `Simulation` on the caller's config and data; each seed's E is
+  `BacktestMetrics.of(trades).expectancy().expectancy()`, and the median of 20 is the mean of the 10th and 11th,
+  scale 4 HALF_UP; the result keeps every seed's E in seed order; (2) buy-and-hold takes the bars dated in
+  `[start, end]`, buys at the first one's open and values each close: total return `(last close ÷ first open − 1) ×
+  100`, maximum drawdown = the largest fall below the running peak in % of that peak, on the curve "first open, then
+  every close" (no intraday lows), both scale 4 HALF_UP; (3) no fees and no slippage on buy-and-hold (it is the
+  market's own return); (4) no bar in the period, dates not strictly increasing or a zero first open throw
+  `IllegalArgumentException` (an empty benchmark is no benchmark); the symbol defaults to `"SPY"`, a label only (the
+  store's `BENCHMARK_SYMBOL` lives in `adapters`). Not taken: drawdown on daily lows (harsher than any holder's
+  marked curve); fees on buy-and-hold (would need a share count and an account). Undo: `Benchmarks`.
