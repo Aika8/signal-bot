@@ -718,3 +718,19 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   fewer than 60 bars but at least 15 are used as they are, like the screener, which takes what Alpaca returns.
   Not taken: requiring a full 60-bar window (the screener does not); a positive score such as 1 − distance
   (arbitrary offset). Undo: `ScreenPassRule.rank`.
+- **BT-012** — Details of the simulation's risk limits and earnings blackout that D-010 §2 leaves open. Choices:
+  (1) both are checked at the **decision** on day D (the live verdict's moment), for the first candidate not held:
+  the blackout first, then `RiskLimitEvaluator.evaluate` with a BUY verdict; a blocked candidate is skipped and
+  counted (`Result.skippedEarnings`, `Result.skippedRisk` by `RejectionReason`) and no other candidate is tried that
+  day, as BT-011 (3) does for a skip; (2) the `RiskContext` is the account after D's close: trades today = entries
+  and exits on D, open positions after D's exits, symbol not held, notional 0 (the size is only known at the entry;
+  concentration sizes, it does not reject), daily P&L = net results of the trades closed on D ÷ equity at the
+  previous close, scale 6 HALF_UP — realised only, as the live path's `DailyPnlStore`; `now` = D at 00:00 UTC (only
+  the SELL holding rule reads it); (3) the blackout's "today" is D, its N is the constant
+  `SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS = 2` (D-006 starting value, not a run parameter);
+  `earnings == null` means no data (`Result.earningsBlackout` = "earnings blackout: not applied (no data)"), a
+  symbol missing from the map has no earnings; (4) `SimulationConfig` keeps BT-011's five-argument constructor (no
+  earnings data) and gains `builder(startEquity, fees)` with trailing on, `RiskLimits.defaults()`, 10 bps, no
+  earnings data. Not taken: checking at the entry's open (trades and P&L of the entry day are still zero then, so
+  the trade cap and the loss stop would never fire); mark-to-market daily P&L (the live rule is realised only);
+  trying the next candidate after a rejection. Undo: `Simulation.Run.allowed` and `riskContext`.
