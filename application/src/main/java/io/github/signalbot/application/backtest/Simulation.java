@@ -4,20 +4,30 @@ import io.github.signalbot.application.lab.PointInTimeBars;
 import io.github.signalbot.application.review.RMultiple;
 import io.github.signalbot.application.risk.AtrWindow;
 import io.github.signalbot.application.risk.BuySizing;
+import io.github.signalbot.application.risk.EarningsBlackout;
 import io.github.signalbot.application.risk.PositionSizer;
+import io.github.signalbot.application.risk.RejectionReason;
+import io.github.signalbot.application.risk.RiskContext;
+import io.github.signalbot.application.risk.RiskDecision;
+import io.github.signalbot.application.risk.RiskLimitEvaluator;
 import io.github.signalbot.application.risk.SizeDecision;
 import io.github.signalbot.application.risk.StopDecision;
 import io.github.signalbot.application.risk.StopPolicy;
 import io.github.signalbot.application.trigger.ExitGuard;
 import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.application.trigger.TrailingPolicy;
+import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.DailyBar;
+import io.github.signalbot.domain.model.EarningsEvent;
+import io.github.signalbot.domain.model.Verdict;
 import io.github.signalbot.domain.port.MarketUniverse;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,7 +38,8 @@ import java.util.TreeSet;
 /**
  * The backtest engine's day loop for entries, sizing and stop exits (D-010 §2–§4). It calls the production rules and
  * copies none: {@link Ranking#top} decides, {@link StopPolicy}, {@link AtrWindow} and {@link BuySizing} size,
- * {@link ExitGuard} through {@link BarFills} exits, {@link PriceScale} converts scales, {@link RMultiple} measures.
+ * {@link ExitGuard} through {@link BarFills} exits, {@link PriceScale} converts scales, {@link RMultiple} measures,
+ * {@link EarningsBlackout} and {@link RiskLimitEvaluator} filter.
  *
  * <p>Each trading day D (every date with an adjusted bar in {@code [start, end]}), in this order:
  * <ol>
@@ -44,7 +55,12 @@ import java.util.TreeSet;
  *       notional.</li>
  *   <li><b>Marking</b>: equity = cash + Σ shares × raw close (of the last bar on or before D).</li>
  *   <li><b>Decision</b> (not on the last day): {@code Ranking.top} of the universe members of D; the first candidate
- *       not already held is entered on the next day. At most one entry a day (BT-012 brings the risk limits).</li>
+ *       not already held is entered on the next day, unless, as in the live BUY path, {@link EarningsBlackout}
+ *       blocks it on D (only with earnings data) or {@link RiskLimitEvaluator#evaluate} rejects a BUY of it with a
+ *       {@link RiskContext} of the account after D's close: trades on D (entries and exits), the positions open
+ *       after D's exits, and D's daily P&amp;L = net results of the trades closed on D ÷ equity at the previous
+ *       close. A blocked candidate is skipped and counted, and no other candidate is tried that day. At most one
+ *       entry a day.</li>
  * </ol>
  * Pure: no I/O, no clock. One currency (USD, fx 1).
  */
@@ -69,15 +85,28 @@ public final class Simulation {
      * @param skippedSize   candidates not entered because the size was below one share
      * @param skippedNoBar  candidates not entered because they had no bar on the entry day
      * @param openAtEnd     the symbols still held after the last day
+     * @param skippedRisk   candidates not entered because {@link RiskLimitEvaluator} rejected them, by the limit
+     * @param skippedEarnings candidates not entered because of the earnings blackout (D-006)
+     * @param earningsBlackout whether the earnings blackout was applied: {@link #BLACKOUT_NOT_APPLIED} without
+     *                      earnings data, otherwise {@link #BLACKOUT_APPLIED}
      */
     public record Result(List<BacktestTrade> trades, List<Day> days, int skippedNoStop, int skippedSize,
-                         int skippedNoBar, List<String> openAtEnd) {
+                         int skippedNoBar, List<String> openAtEnd, Map<RejectionReason, Integer> skippedRisk,
+                         int skippedEarnings, String earningsBlackout) {
         public Result {
             trades = List.copyOf(trades);
             days = List.copyOf(days);
             openAtEnd = List.copyOf(openAtEnd);
+            skippedRisk = Map.copyOf(skippedRisk);
+            Objects.requireNonNull(earningsBlackout, "earningsBlackout");
         }
     }
+
+    /** {@link Result#earningsBlackout()} of a run without earnings data. */
+    public static final String BLACKOUT_NOT_APPLIED = "earnings blackout: not applied (no data)";
+    /** {@link Result#earningsBlackout()} of a run with earnings data. */
+    public static final String BLACKOUT_APPLIED = "earnings blackout: applied ("
+            + SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS + " trading days)";
 
     private record Decision(String symbol, LocalDate day) {
     }
@@ -89,10 +118,12 @@ public final class Simulation {
 
     private final SimulationConfig config;
     private final BuySizing sizing;
+    private final RiskLimitEvaluator limits;
 
     public Simulation(SimulationConfig config) {
         this.config = Objects.requireNonNull(config, "config");
         this.sizing = new BuySizing(new PositionSizer(config.limits()));
+        this.limits = new RiskLimitEvaluator(config.limits());
     }
 
     /**
@@ -148,6 +179,14 @@ public final class Simulation {
         private int skippedNoStop;
         private int skippedSize;
         private int skippedNoBar;
+        private final Map<RejectionReason, Integer> skippedRisk = new EnumMap<>(RejectionReason.class);
+        private int skippedEarnings;
+        /** Entries and exits on the current day. */
+        private int tradesToday;
+        /** Net results of the trades closed on the current day. */
+        private BigDecimal realizedToday = BigDecimal.ZERO;
+        /** The equity at the previous close (the start equity on the first day). */
+        private BigDecimal equityAtDayStart = config.startEquity();
 
         Run(EntryRule rule, MarketUniverse universe, Map<String, List<DailyBar>> adjusted,
             Map<String, List<DailyBar>> raw) {
@@ -163,6 +202,9 @@ public final class Simulation {
             Decision pending = null;
             for (int i = 0; i < calendar.size(); i++) {
                 LocalDate day = calendar.get(i);
+                tradesToday = 0;
+                realizedToday = BigDecimal.ZERO;
+                equityAtDayStart = equity;
                 String enteredToday = pending == null ? null : enter(pending, day);
                 for (Position position : List.copyOf(open.values())) {
                     if (!position.symbol().equals(enteredToday)) {
@@ -174,7 +216,9 @@ public final class Simulation {
                 mark(day);
                 pending = i + 1 < calendar.size() ? decide(day) : null;
             }
-            return new Result(trades, days, skippedNoStop, skippedSize, skippedNoBar, List.copyOf(open.keySet()));
+            return new Result(trades, days, skippedNoStop, skippedSize, skippedNoBar, List.copyOf(open.keySet()),
+                    skippedRisk, skippedEarnings,
+                    config.earnings() == null ? BLACKOUT_NOT_APPLIED : BLACKOUT_APPLIED);
         }
 
         /** @return the symbol entered, or null when the candidate was skipped */
@@ -206,6 +250,7 @@ public final class Simulation {
             BigDecimal cost = rawEntry.multiply(shares);
             BigDecimal buyFee = config.fees().feeKzt(shares, cost);
             cash = cash.subtract(cost).subtract(buyFee);
+            tradesToday++;
 
             Optional<TrailingLevels> trailing = config.trailing()
                     ? TrailingPolicy.forFill(entry, stop, atr.get())
@@ -249,6 +294,8 @@ public final class Simulation {
             BigDecimal r = RMultiple.of(net, position.oneR())
                     .orElseThrow(() -> new IllegalStateException("no 1R for " + position.symbol()));
             cash = cash.add(proceeds).subtract(sellFee);
+            tradesToday++;
+            realizedToday = realizedToday.add(net);
             guard.disarm(position.symbol());
             open.remove(position.symbol());
             trades.add(new BacktestTrade(position.symbol(), position.decisionDay(), position.entryDay(), day,
@@ -273,10 +320,45 @@ public final class Simulation {
             List<Candidate> top = Ranking.top(rule, universe.symbolsOn(day), adjusted, raw, day, open.size() + 1);
             for (Candidate candidate : top) {
                 if (!open.containsKey(candidate.symbol())) {
-                    return new Decision(candidate.symbol(), day);
+                    return allowed(candidate.symbol(), day) ? new Decision(candidate.symbol(), day) : null;
                 }
             }
             return null;
+        }
+
+        /** The live BUY path's filters: the earnings blackout first, then the risk limits (D-006, D-010 §2). */
+        private boolean allowed(String symbol, LocalDate day) {
+            if (config.earnings() != null) {
+                List<EarningsEvent> events = config.earnings().getOrDefault(symbol, List.of());
+                if (EarningsBlackout.blocks(day, events, SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS)
+                        .isPresent()) {
+                    skippedEarnings++;
+                    return false;
+                }
+            }
+            RiskDecision decision = limits.evaluate(buy(symbol), riskContext(day));
+            if (!decision.allowed()) {
+                skippedRisk.merge(decision.reason(), 1, Integer::sum);
+                return false;
+            }
+            return true;
+        }
+
+        /**
+         * The simulated account after D's close, for a BUY of a symbol not held. The size is not known before the
+         * entry, so the notional is zero (the concentration cap sizes, it does not reject, D-003). The daily P&amp;L
+         * is realised only, as in the live path.
+         */
+        private RiskContext riskContext(LocalDate day) {
+            BigDecimal dailyPnlPct = equityAtDayStart.signum() > 0
+                    ? realizedToday.divide(equityAtDayStart, 6, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+            return new RiskContext(tradesToday, open.size(), false, null, equity, BigDecimal.ZERO,
+                    BigDecimal.ZERO, dailyPnlPct, day.atStartOfDay(ZoneOffset.UTC).toInstant(), false);
+        }
+
+        private static Verdict buy(String symbol) {
+            return new Verdict(symbol, Action.BUY, BigDecimal.ZERO, null, null, null, 1.0, "backtest entry", null);
         }
 
         private PriceScale scale(String symbol) {
