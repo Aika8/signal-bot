@@ -681,3 +681,16 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   keeps both, D-001); when no member passes the rule is not called and the result is empty; a candidate the rule was
   not given throws (it would bypass liquidity). Not taken: `Map<String, List<DailyBar>>` (re-copies every series
   every day); skipping a missing adjusted series silently (hides a broken store). Undo: `Ranking.top`.
+- **BT-011** — Details of the simulation loop that D-010 leaves open. Choices: (1) `SimulationConfig.slippageBps`
+  must equal `BarFills.SLIPPAGE_BPS` (10) and is refused otherwise, because the exits are filled by `BarFills` with
+  that constant — a different entry slippage would silently mix two values; (2) "current equity" for sizing is the
+  equity at the previous close and the spendable cash is the cash before the open (no look-ahead); (3) a top
+  candidate already held gives way to the next candidate of `Ranking.top` (asked for held + 1), one position per
+  symbol; a top candidate without a usable stop or with a size below one share is skipped and counted, and the next
+  candidate is **not** tried that day; a candidate with no bar on the entry day is skipped and counted too; (4) the
+  net result is `RMultiple.netResultKzt` with sold = bought = the shares sold (the whole position, so the whole buy
+  fee counts even after a split); (5) equity marks each position at the raw close of its last bar on or before the
+  day, shares by `PriceScale.shares`; (6) the calendar is every date with an adjusted bar in `[start, end]`; no
+  decision on the last day. Not taken: trying the next candidate after a skip (more entries than the rule's top);
+  a slippage parameter in `BarFills` (outside the task's paths). Undo: `Simulation.Run.decide` and
+  `SimulationConfig`.
