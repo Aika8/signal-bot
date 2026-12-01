@@ -681,6 +681,26 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   keeps both, D-001); when no member passes the rule is not called and the result is empty; a candidate the rule was
   not given throws (it would bypass liquidity). Not taken: `Map<String, List<DailyBar>>` (re-copies every series
   every day); skipping a missing adjusted series silently (hides a broken store). Undo: `Ranking.top`.
+- **BT-011** — Details of the simulation loop that D-010 leaves open. Choices: (1) `SimulationConfig.slippageBps`
+  must equal `BarFills.SLIPPAGE_BPS` (10) and is refused otherwise, because the exits are filled by `BarFills` with
+  that constant — a different entry slippage would silently mix two values; (2) "current equity" for sizing is the
+  equity at the previous close and the spendable cash is the cash before the open (no look-ahead); (3) a top
+  candidate already held gives way to the next candidate of `Ranking.top` (asked for held + 1), one position per
+  symbol; a top candidate without a usable stop or with a size below one share is skipped and counted, and the next
+  candidate is **not** tried that day; a candidate with no bar on the entry day is skipped and counted too; (4) the
+  net result is `RMultiple.netResultKzt` with sold = bought = the shares sold (the whole position, so the whole buy
+  fee counts even after a split); (5) equity marks each position at the raw close of its last bar on or before the
+  day, shares by `PriceScale.shares`; (6) the calendar is every date with an adjusted bar in `[start, end]`; no
+  decision on the last day. Not taken: trying the next candidate after a skip (more entries than the rule's top);
+  a slippage parameter in `BarFills` (outside the task's paths). Undo: `Simulation.Run.decide` and
+  `SimulationConfig`.
+- **BT-011 (7), fix round 1** — `BuySizing` bounds the shares by `floor(spendable / price)` and leaves out the buy
+  fee, so a buy limited by cash could cost more than the cash (review D1). Choice: the simulation passes as
+  `spendable` the cash net of the fee on the most shares the cash could buy (`Simulation.Run.cashNetOfBuyFee`);
+  with a fee that does not fall as quantity and notional grow, the buy then never exceeds the cash. Not taken:
+  changing `BuySizing` itself (it is also the live path and "how a verdict becomes a trade" needs a D-NNN — filed
+  as tech debt `2026-12-01-BT-011-1`); dropping one share after the fact (a second sizing rule). Undo:
+  `Simulation.Run.cashNetOfBuyFee`.
 - **BT-006** — Details of R2 that D-010 §7 leaves open. Choices: (1) only the adjusted bars are read (averages and
   distances are not level-dependent, D-010 §4); the universe filter is not applied inside the rule (D-010 §5);
   (2) the 100-session simple average is of the closes up to **and including** D, compared strictly (equal is not
