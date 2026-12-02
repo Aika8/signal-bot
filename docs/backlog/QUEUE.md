@@ -3205,3 +3205,17 @@ them from the new fill as now; then pin the choice with a new test built like `A
 Why: `adapters/src/main/java/io/github/signalbot/backtest/StoreUniverse.java` (`load()`, `Index`) keeps a `HashSet<LocalDate>` per symbol with one `LocalDate` object per bar. With 10,000 symbols × 2,900 sessions (history from 2015, D-010 §6) that holds about 1.8 GB, measured, of the 8 GB heap D-010 §6 budgets, next to the bars the backtest keeps itself. Found by BT-022, reviewer, 2026-12-02.
 
 Keep the behaviour exactly as it is, and change only the storage. For example: collect every distinct date into one sorted array (the trading calendar) and give each symbol a `BitSet` over the positions in that array. `symbolsOn(D)` then looks up D's position once with a binary search and checks each symbol's bit. Membership, `lastDay()`, the lazy synchronized load and the errors (D-001) all stay the same.
+
+### AUTO-20261202-2 — Record the capped SELL quantity as the execution's fill_quantity
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/ExecutionFillQuantityTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.ExecutionFillQuantityTest'`
+- expect: green. A SELL execution of 50 with 20 held ends with `markFilled` receiving fill quantity 20 (the `PaperFill` quantity), not 50. The new test failed before the fix.
+- source: issue#168#1
+- added: 2026-12-02
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:163` calls `markFilled(row.id(), fillPrice, row.quantity(), …)` before `paperWallet.applyAt`, which caps a SELL at the held quantity (D-003, `PaperWalletImpl.java:110`). As a result `executions.fill_quantity` disagrees with `paper_trade.quantity`. Found by SB-203, reviewer, 2026-12-02.
+
+Within the same transaction, write the quantity the paper wallet actually filled (`PaperFill.quantity()`) to `executions.fill_quantity`. Either update it after `applyAt`, or keep the conditional `markFilled` as the race guard and set the quantity afterwards. Do not edit applied migrations. Add a new test file using fakes, like `PaperWalletSellLimitsTest`.
