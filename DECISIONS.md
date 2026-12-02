@@ -786,3 +786,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   close". Not taken: (b) change the live path to net ÷ previous close (touches the ledger, /pnl and the nightly
   review); (c) keep two definitions (the backtest would measure a stop that does not trade). Whether the live stop
   should count fees is a question for Aika. Undo: revert the commit (`Simulation.Run.riskContext`).
+- **BT-020** — what shape the assets list takes, and what counts as malformed. Choice: `AlpacaAssetsMapper.toSymbols`
+  returns an unmodifiable `SortedSet<String>` (sorted, duplicates collapsed, like `MarketUniverse.symbolsOn`); an
+  entry whose `symbol`, `status` or `exchange` is missing/blank/not text, whose `tradable` is not a boolean, or a
+  response that is not an array throws `SourceFailureException("alpaca", …)` naming the entry's index; an entry that
+  is well-formed but inactive, non-tradable or on another exchange is simply dropped. Not taken: (a) a `List` in
+  response order (BT-021 chunks by 100 and a stable order makes runs reproducible); (b) skipping malformed entries
+  silently (D-001: errors are not data). Undo: change the return type in one class.
