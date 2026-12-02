@@ -63,3 +63,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261201-21 ← docs/backlog/tech-debt/2026-12-01-SB-108-1.md#1 «Keep the minus sign of a loss that rounds to 0.00 % in the portfolio message»
 - accepted: AUTO-20261201-22 ← issue#154#1 «Show the kept stop in the Telegram prompt of an add-on BUY»
 - accepted: AUTO-20261201-23 ← docs/backlog/tech-debt/2026-12-01-AUTO-20261201-3-1.md#1 «Keep an add-on BUY from resetting the held position's trailing state»
+
+## 2026-12-02
+- left for Aika: issue#160#1 «RunLog accepts a huge positive scale that `format` then expands»: description empty or longer than ~1500 tokens
