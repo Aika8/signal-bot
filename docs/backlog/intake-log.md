@@ -69,3 +69,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261202-1 ← issue#167#1 «Make StoreUniverse's date index compact»
 - accepted: AUTO-20261202-2 ← issue#168#1 «Record the capped SELL quantity as the execution's fill_quantity»
 - accepted: AUTO-20261202-3 ← issue#171#1 «Decide whether a paper BUY may take cash below zero»
+- accepted: AUTO-20261202-4 ← docs/backlog/tech-debt/2026-12-02-SB-204-1.md#1 «Refuse a BUY of quantity 0 in the paper wallet before anything is booked»
+- accepted: AUTO-20261202-5 ← docs/backlog/tech-debt/2026-12-02-SB-204-2.md#1 «Refuse a BUY of negative quantity in the paper wallet before anything is booked»
+- accepted: AUTO-20261202-6 ← docs/backlog/tech-debt/2026-12-02-SB-204-3.md#1 «Refuse a SELL of quantity 0 in the paper wallet before anything is booked»
