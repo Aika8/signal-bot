@@ -792,3 +792,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   is not a member), and "empty store" means no stored adjusted bar at all (files with a header only count as empty).
   Not taken: (a) reread per call (a backtest asks for thousands of days over thousands of files); (b) index in the
   constructor (an empty store would fail at wiring time, not at use). Undo: change `StoreUniverse.index()`.
+- **BT-020** — what shape the assets list takes, and what counts as malformed. Choice: `AlpacaAssetsMapper.toSymbols`
+  returns an unmodifiable `SortedSet<String>` (sorted, duplicates collapsed, like `MarketUniverse.symbolsOn`); an
+  entry whose `symbol`, `status` or `exchange` is missing/blank/not text, whose `tradable` is not a boolean, or a
+  response that is not an array throws `SourceFailureException("alpaca", …)` naming the entry's index; an entry that
+  is well-formed but inactive, non-tradable or on another exchange is simply dropped. Not taken: (a) a `List` in
+  response order (BT-021 chunks by 100 and a stable order makes runs reproducible); (b) skipping malformed entries
+  silently (D-001: errors are not data). Undo: change the return type in one class.
