@@ -786,6 +786,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   close". Not taken: (b) change the live path to net ÷ previous close (touches the ledger, /pnl and the nightly
   review); (c) keep two definitions (the backtest would measure a stop that does not trade). Whether the live stop
   should count fees is a question for Aika. Undo: revert the commit (`Simulation.Run.riskContext`).
+- **BT-022** — Question: does `StoreUniverse` reread the store on every `symbolsOn` call, or index it once?
+  Choice: it reads every symbol's split-adjusted series once, on the first call, and keeps a per-symbol set of
+  dates; a new load needs a new instance. Membership follows the adjusted series (a symbol with only a `.raw.csv`
+  is not a member), and "empty store" means no stored adjusted bar at all (files with a header only count as empty).
+  Not taken: (a) reread per call (a backtest asks for thousands of days over thousands of files); (b) index in the
+  constructor (an empty store would fail at wiring time, not at use). Undo: change `StoreUniverse.index()`.
 - **BT-020** — what shape the assets list takes, and what counts as malformed. Choice: `AlpacaAssetsMapper.toSymbols`
   returns an unmodifiable `SortedSet<String>` (sorted, duplicates collapsed, like `MarketUniverse.symbolsOn`); an
   entry whose `symbol`, `status` or `exchange` is missing/blank/not text, whose `tradable` is not a boolean, or a
