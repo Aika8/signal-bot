@@ -41,6 +41,17 @@ class AlpacaAssetsMapperTest {
     }
 
     @Test
+    void excludesInactiveEvenWhenTradableOnAListedExchange() throws Exception {
+        assertFalse(mapper.toSymbols(fixture()).contains("DORM"));
+    }
+
+    @Test
+    void entryWithBlankSymbolThrows() throws Exception {
+        var root = om.readTree("[{\"symbol\":\"  \",\"exchange\":\"NYSE\",\"status\":\"active\",\"tradable\":true}]");
+        assertEquals("alpaca", assertThrows(SourceFailureException.class, () -> mapper.toSymbols(root)).source());
+    }
+
+    @Test
     void keepsEtfs() throws Exception {
         assertTrue(mapper.toSymbols(fixture()).contains("ETFX"));
     }

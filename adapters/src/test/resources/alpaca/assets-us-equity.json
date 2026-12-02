@@ -25,5 +25,8 @@
    "easy_to_borrow": true, "fractionable": true},
   {"id": "00000000-0000-0000-0000-000000000009", "class": "us_equity", "exchange": "NYSEARCA", "symbol": "EEE",
    "name": "Synthetic Epsilon Fund", "status": "active", "tradable": true, "marginable": true, "shortable": true,
-   "easy_to_borrow": true, "fractionable": true}
+   "easy_to_borrow": true, "fractionable": true},
+  {"id": "00000000-0000-0000-0000-00000000000a", "class": "us_equity", "exchange": "NASDAQ", "symbol": "DORM",
+   "name": "Synthetic Dormant Co", "status": "inactive", "tradable": true, "marginable": false,
+   "shortable": false, "easy_to_borrow": false, "fractionable": false}
 ]
