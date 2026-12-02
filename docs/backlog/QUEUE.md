@@ -3232,3 +3232,51 @@ Within the same transaction, write the quantity the paper wallet actually filled
 Why: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java:92`: a BUY always does `cash.adjust(-(notional + fee))` with no buying-power check. The SB-205 random sequence ends with negative KZT cash, so the paper journal can record trades a real account could not afford. Found by SB-205, reviewer, 2026-12-02.
 
 This changes how a verdict becomes a trade, so it needs a decision from Aika (a `D-NNN` entry) before any code: refuse the BUY, cap it at the available cash, or keep it as it is on purpose. Do not implement it without that decision.
+
+### AUTO-20261202-4 — Refuse a BUY of quantity 0 in the paper wallet before anything is booked
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java`, `adapters/src/test/java/io/github/signalbot/persistence/PaperWalletZeroBuyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.PaperWalletZeroBuyTest'`
+- expect: green; `applyAt` of a BUY with quantity 0 throws `IllegalArgumentException` and the fakes record no `cash.adjust`, `positions.upsert` or `ledger.insertTrade` (the new test failed before the fix)
+- source: docs/backlog/tech-debt/2026-12-02-SB-204-1.md#1
+- added: 2026-12-02
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java:76` — only HOLD is refused; a BUY of 0 charges the US per-order fee (line 92), upserts a 0-quantity position when none is held (line 98) and inserts a 0-quantity trade (line 101); a later BUY 0 on that position divides by zero in `weightedAvg` (line 171). Upstream guards (`ClaudeVerdictParser:46`, `SizeDecision`) keep live paths out, but the wallet is the last layer and does not refuse; found by SB-204, executor, 2026-12-02 (`docs/backlog/reports/SB-204.md`)
+
+In `applyAt`, after the HOLD check, throw `IllegalArgumentException` when `verdict.quantity()` is null or not
+positive, before `positions.find`. Build the test like `PaperWalletAverageTest` (in-memory fakes, real `FeeModel`
+and `FxConverter`). If another SB-204 finding already added the check, this task is the test only.
+
+### AUTO-20261202-5 — Refuse a BUY of negative quantity in the paper wallet before anything is booked
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java`, `adapters/src/test/java/io/github/signalbot/persistence/PaperWalletNegativeBuyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.PaperWalletNegativeBuyTest'`
+- expect: green; `applyAt` of a BUY with quantity −5, with no position and with 20 held, throws `IllegalArgumentException` and the fakes record no `cash.adjust`, `positions.upsert` or `ledger.insertTrade` (the new test failed before the fix)
+- source: docs/backlog/tech-debt/2026-12-02-SB-204-2.md#1
+- added: 2026-12-02
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java:89` — a BUY of −5 has a negative notional, so `cash.adjust` (line 92) raises cash; with no position it opens a −5 position (a short, line 98), with 20 held it leaves 15 at a shifted average (`weightedAvg`, line 171) and books no realised P&L or tax — a sale disguised as a BUY; found by SB-204, executor, 2026-12-02 (`docs/backlog/reports/SB-204.md`)
+
+In `applyAt`, after the HOLD check, throw `IllegalArgumentException` when `verdict.quantity()` is null or not
+positive, before `positions.find`. Build the test like `PaperWalletAverageTest`. If another SB-204 finding already
+added the check, this task is the test only.
+
+### AUTO-20261202-6 — Refuse a SELL of quantity 0 in the paper wallet before anything is booked
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java`, `adapters/src/test/java/io/github/signalbot/persistence/PaperWalletZeroSellTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.PaperWalletZeroSellTest'`
+- expect: green; `applyAt` of a SELL with quantity 0 on a held position (with and without an execution id) throws `IllegalArgumentException`, the position is unchanged and the fakes record no `cash.adjust`, `ledger.insertTrade` or `setResultR` (the new test failed before the fix)
+- source: docs/backlog/tech-debt/2026-12-02-SB-204-3.md#1
+- added: 2026-12-02
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java:110` — `0.min(held)` is 0, so the SELL charges the per-order fee (line 116), re-upserts the position unchanged (line 124), inserts a 0-quantity SELL (line 129) and, with an execution id, records a negative R from the fee alone (lines 117–119, 131); found by SB-204, executor, 2026-12-02 (`docs/backlog/reports/SB-204.md`)
+
+In `applyAt`, after the HOLD check, throw `IllegalArgumentException` when `verdict.quantity()` is null or not
+positive (this also covers a negative SELL, which today adds shares). Build the test like `PaperWalletAverageTest`.
+If another SB-204 finding already added the check, this task is the test only.
