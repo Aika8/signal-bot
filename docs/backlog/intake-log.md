@@ -67,3 +67,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-02
 - left for Aika: issue#160#1 «RunLog accepts a huge positive scale that `format` then expands»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261202-1 ← issue#167#1 «Make StoreUniverse's date index compact»
+- accepted: AUTO-20261202-2 ← issue#168#1 «Record the capped SELL quantity as the execution's fill_quantity»
