@@ -62,13 +62,18 @@ public class TelegramNotifier implements Notifier {
     }
 
     private static String format(Verdict v, String contextSummary) {
+        // An exit alert or a HOLD carries quantity zero and an exit alert repeats its rationale as the summary
+        // (AUTO-20261201-12): " x0" and the repeated line only confuse the operator, so both are left out.
+        boolean noQuantity = v.quantity() == null || v.quantity().signum() == 0;
+        boolean noSummary = contextSummary == null || contextSummary.isBlank()
+                || (v.rationale() != null && contextSummary.strip().equals(v.rationale().strip()));
         return new StringBuilder()
                 .append(v.action()).append(' ').append(v.symbol())
-                .append(" x").append(v.quantity())
+                .append(noQuantity ? "" : " x" + v.quantity())
                 .append(v.entry() == null ? "" : " @ " + v.entry())
                 .append("\nconfidence: ").append(v.confidence())
                 .append("\n").append(v.rationale())
-                .append(contextSummary == null || contextSummary.isBlank() ? "" : "\n" + contextSummary)
+                .append(noSummary ? "" : "\n" + contextSummary)
                 .toString();
     }
 }
