@@ -16,6 +16,8 @@ import java.util.List;
 public class TelegramNotifier implements Notifier {
 
     private static final Logger LOG = LoggerFactory.getLogger(TelegramNotifier.class);
+    /** The summary prefix {@code LiveDecisionHandler.reject} puts before the reason of a refused verdict. */
+    private static final String REJECTED_PREFIX = "REJECTED:";
 
     private final SignalBotTelegramBot bot;
     private final TelegramSender sender;
@@ -62,18 +64,28 @@ public class TelegramNotifier implements Notifier {
     }
 
     private static String format(Verdict v, String contextSummary) {
+        // A rejected verdict leads with REJECTED (AUTO-20261201-11): the first line is what the phone banner shows,
+        // and a refused trade must not read as a BUY/SELL instruction there. The reason is not repeated at the end.
+        boolean rejected = contextSummary != null && contextSummary.startsWith(REJECTED_PREFIX);
         // An exit alert or a HOLD carries quantity zero and an exit alert repeats its rationale as the summary
         // (AUTO-20261201-12): " x0" and the repeated line only confuse the operator, so both are left out.
         boolean noQuantity = v.quantity() == null || v.quantity().signum() == 0;
-        boolean noSummary = contextSummary == null || contextSummary.isBlank()
+        boolean noSummary = rejected || contextSummary == null || contextSummary.isBlank()
                 || (v.rationale() != null && contextSummary.strip().equals(v.rationale().strip()));
-        return new StringBuilder()
-                .append(v.action()).append(' ').append(v.symbol())
+        StringBuilder text = new StringBuilder();
+        if (rejected) {
+            text.append("REJECTED \u2014 ").append(v.action()).append(' ').append(v.symbol())
+                    .append(" not taken: ").append(contextSummary.substring(REJECTED_PREFIX.length()).strip())
+                    .append('\n');
+        }
+        text.append(v.action()).append(' ').append(v.symbol())
                 .append(noQuantity ? "" : " x" + v.quantity())
                 .append(v.entry() == null ? "" : " @ " + v.entry())
                 .append("\nconfidence: ").append(v.confidence())
-                .append("\n").append(v.rationale())
-                .append(noSummary ? "" : "\n" + contextSummary)
-                .toString();
+                .append("\n").append(v.rationale());
+        if (!noSummary) {
+            text.append('\n').append(contextSummary);
+        }
+        return text.toString();
     }
 }
