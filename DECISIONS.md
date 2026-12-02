@@ -779,3 +779,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   own stop. Not taken: rejecting a BUY of a held symbol as the backtest does (`Simulation.decide`; would break
   `LiveDecisionHandlerAtrTest.concentrationCapsTheSizeInsteadOfRejecting`); leaving it (the stop moves down,
   against README and D-002). Undo: revert the commit.
+- **AUTO-20261201-4** — Which daily P&L the backtest's daily loss stop reads. Choice: (a) mirror the live path
+  (`LiveDecisionHandler.riskContext`: the ledger's realised P&L, gross of fees, ÷ the portfolio's total value now) —
+  `Simulation` sums the gross realised result (proceeds − raw entry × shares bought) of the trades closed on D and
+  divides it by the marked equity after D's close. This replaces BT-012 (2)'s "net results ÷ equity at the previous
+  close". Not taken: (b) change the live path to net ÷ previous close (touches the ledger, /pnl and the nightly
+  review); (c) keep two definitions (the backtest would measure a stop that does not trade). Whether the live stop
+  should count fees is a question for Aika. Undo: revert the commit (`Simulation.Run.riskContext`).

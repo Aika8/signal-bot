@@ -58,8 +58,8 @@ import java.util.TreeSet;
  *       not already held is entered on the next day, unless, as in the live BUY path, {@link EarningsBlackout}
  *       blocks it on D (only with earnings data) or {@link RiskLimitEvaluator#evaluate} rejects a BUY of it with a
  *       {@link RiskContext} of the account after D's close: trades on D (entries and exits), the positions open
- *       after D's exits, and D's daily P&amp;L = net results of the trades closed on D ÷ equity at the previous
- *       close. A blocked candidate is skipped and counted, and no other candidate is tried that day. At most one
+ *       after D's exits, and D's daily P&amp;L as in the live path: gross realised result (before fees) of the
+ *       trades closed on D ÷ the marked equity after D's close. A blocked candidate is skipped and counted, and no other candidate is tried that day. At most one
  *       entry a day.</li>
  * </ol>
  * Pure: no I/O, no clock. One currency (USD, fx 1).
@@ -183,10 +183,11 @@ public final class Simulation {
         private int skippedEarnings;
         /** Entries and exits on the current day. */
         private int tradesToday;
-        /** Net results of the trades closed on the current day. */
-        private BigDecimal realizedToday = BigDecimal.ZERO;
-        /** The equity at the previous close (the start equity on the first day). */
-        private BigDecimal equityAtDayStart = config.startEquity();
+        /**
+         * Gross realised results (proceeds − raw entry × shares bought, before fees) of the trades closed on the
+         * current day: what the live ledger books as realised P&amp;L.
+         */
+        private BigDecimal realizedGrossToday = BigDecimal.ZERO;
 
         Run(EntryRule rule, MarketUniverse universe, Map<String, List<DailyBar>> adjusted,
             Map<String, List<DailyBar>> raw) {
@@ -203,8 +204,7 @@ public final class Simulation {
             for (int i = 0; i < calendar.size(); i++) {
                 LocalDate day = calendar.get(i);
                 tradesToday = 0;
-                realizedToday = BigDecimal.ZERO;
-                equityAtDayStart = equity;
+                realizedGrossToday = BigDecimal.ZERO;
                 String enteredToday = pending == null ? null : enter(pending, day);
                 for (Position position : List.copyOf(open.values())) {
                     if (!position.symbol().equals(enteredToday)) {
@@ -295,7 +295,7 @@ public final class Simulation {
                     .orElseThrow(() -> new IllegalStateException("no 1R for " + position.symbol()));
             cash = cash.add(proceeds).subtract(sellFee);
             tradesToday++;
-            realizedToday = realizedToday.add(net);
+            realizedGrossToday = realizedGrossToday.add(realized);
             guard.disarm(position.symbol());
             open.remove(position.symbol());
             trades.add(new BacktestTrade(position.symbol(), position.decisionDay(), position.entryDay(), day,
@@ -347,11 +347,13 @@ public final class Simulation {
         /**
          * The simulated account after D's close, for a BUY of a symbol not held. The size is not known before the
          * entry, so the notional is zero (the concentration cap sizes, it does not reject, D-003). The daily P&amp;L
-         * is realised only, as in the live path.
+         * is as in the live path: gross realised ÷ current equity, i.e. the realised result before fees of the trades
+         * closed on D ÷ the marked equity after D's close (the live ledger's realised P&amp;L ÷ the portfolio's
+         * total value now).
          */
         private RiskContext riskContext(LocalDate day) {
-            BigDecimal dailyPnlPct = equityAtDayStart.signum() > 0
-                    ? realizedToday.divide(equityAtDayStart, 6, RoundingMode.HALF_UP)
+            BigDecimal dailyPnlPct = equity.signum() > 0
+                    ? realizedGrossToday.divide(equity, 6, RoundingMode.HALF_UP)
                     : BigDecimal.ZERO;
             return new RiskContext(tradesToday, open.size(), false, null, equity, BigDecimal.ZERO,
                     BigDecimal.ZERO, dailyPnlPct, day.atStartOfDay(ZoneOffset.UTC).toInstant(), false);
