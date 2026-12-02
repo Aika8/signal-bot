@@ -39,6 +39,11 @@ public final class RunLog {
     private static final String NONE = "-";
     private static final String RANGE = "..";
     private static final String SPLIT = " / ";
+    /**
+     * The most integer digits a number in the log may have. Far above any real equity, price or E, and low enough
+     * that {@code setScale(0)} on an exponent such as {@code 1E+99999999} is refused instead of allocating its digits.
+     */
+    private static final int MAX_INTEGER_DIGITS = 30;
 
     private RunLog() {
     }
@@ -221,6 +226,12 @@ public final class RunLog {
     }
 
     private static BigDecimal nonNegativeScale(BigDecimal value) {
+        // long: precision - scale overflows int for 1E+2147483647.
+        long integerDigits = (long) value.precision() - value.scale();
+        if (integerDigits > MAX_INTEGER_DIGITS) {
+            throw new IllegalArgumentException("number too large: more than " + MAX_INTEGER_DIGITS
+                    + " integer digits (" + value + ")");
+        }
         return value.scale() < 0 ? value.setScale(0) : value;
     }
 
