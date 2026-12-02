@@ -3192,3 +3192,16 @@ Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java
 
 Decide (DECISIONS.md backlog bullet) whether an add-on BUY keeps the held trailing levels and state, or re-arms
 them from the new fill as now; then pin the choice with a new test built like `AddOnBuyStopTest`.
+
+### AUTO-20261202-1 — Make StoreUniverse's date index compact
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/backtest/StoreUniverse.java`, `adapters/src/test/java/io/github/signalbot/backtest/StoreUniverseCompactIndexTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.backtest.StoreUniverse*'`
+- expect: green; `StoreUniverseTest` is unchanged and still green. The new test checks that membership and `lastDay()` stay the same across symbols whose date ranges overlap and have gaps. The index no longer keeps a separate `LocalDate` object per stored bar.
+- source: issue#167#1
+- added: 2026-12-02
+
+Why: `adapters/src/main/java/io/github/signalbot/backtest/StoreUniverse.java` (`load()`, `Index`) keeps a `HashSet<LocalDate>` per symbol with one `LocalDate` object per bar. With 10,000 symbols × 2,900 sessions (history from 2015, D-010 §6) that holds about 1.8 GB, measured, of the 8 GB heap D-010 §6 budgets, next to the bars the backtest keeps itself. Found by BT-022, reviewer, 2026-12-02.
+
+Keep the behaviour exactly as it is, and change only the storage. For example: collect every distinct date into one sorted array (the trading calendar) and give each symbol a `BitSet` over the positions in that array. `symbolsOn(D)` then looks up D's position once with a binary search and checks each symbol's bit. Membership, `lastDay()`, the lazy synchronized load and the errors (D-001) all stay the same.
