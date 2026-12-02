@@ -72,3 +72,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261202-4 ← docs/backlog/tech-debt/2026-12-02-SB-204-1.md#1 «Refuse a BUY of quantity 0 in the paper wallet before anything is booked»
 - accepted: AUTO-20261202-5 ← docs/backlog/tech-debt/2026-12-02-SB-204-2.md#1 «Refuse a BUY of negative quantity in the paper wallet before anything is booked»
 - accepted: AUTO-20261202-6 ← docs/backlog/tech-debt/2026-12-02-SB-204-3.md#1 «Refuse a SELL of quantity 0 in the paper wallet before anything is booked»
+- left for Aika: docs/backlog/tech-debt/2026-12-02-SB-206-1.md#1 «Decide where a first paper BUY gets its venue and currency»: not size S
