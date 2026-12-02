@@ -3219,3 +3219,16 @@ Keep the behaviour exactly as it is, and change only the storage. For example: c
 Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:163` calls `markFilled(row.id(), fillPrice, row.quantity(), …)` before `paperWallet.applyAt`, which caps a SELL at the held quantity (D-003, `PaperWalletImpl.java:110`). As a result `executions.fill_quantity` disagrees with `paper_trade.quantity`. Found by SB-203, reviewer, 2026-12-02.
 
 Within the same transaction, write the quantity the paper wallet actually filled (`PaperFill.quantity()`) to `executions.fill_quantity`. Either update it after `applyAt`, or keep the conditional `markFilled` as the race guard and set the quantity afterwards. Do not edit applied migrations. Add a new test file using fakes, like `PaperWalletSellLimitsTest`.
+
+### AUTO-20261202-3 — Decide whether a paper BUY may take cash below zero
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.PaperWalletPropertyTest'`
+- expect: the decision is recorded; if a check is added, a new test shows that a BUY costing more than the cash is refused or capped
+- source: issue#171#1
+- added: 2026-12-02
+
+Why: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java:92`: a BUY always does `cash.adjust(-(notional + fee))` with no buying-power check. The SB-205 random sequence ends with negative KZT cash, so the paper journal can record trades a real account could not afford. Found by SB-205, reviewer, 2026-12-02.
+
+This changes how a verdict becomes a trade, so it needs a decision from Aika (a `D-NNN` entry) before any code: refuse the BUY, cap it at the available cash, or keep it as it is on purpose. Do not implement it without that decision.
