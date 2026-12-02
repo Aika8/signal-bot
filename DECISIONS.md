@@ -772,6 +772,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `IllegalArgumentException` (an empty benchmark is no benchmark); the symbol defaults to `"SPY"`, a label only (the
   store's `BENCHMARK_SYMBOL` lives in `adapters`). Not taken: drawdown on daily lows (harsher than any holder's
   marked curve); fees on buy-and-hold (would need a share count and an account). Undo: `Benchmarks`.
+- **AUTO-20261201-3** — What does an add-on BUY (a BUY fill of a symbol that already has a stored guard) do to the
+  stop? Choice: keep the higher of the stored stop and the new execution's stop, for `PositionGuardStore.upsert`, for
+  `TrailingPolicy.forFill` and for `ExitGuard.arm` / `armTrailing` (`ExecutionService.stopNeverLowered`), logged at
+  INFO; a missing new stop counts as lower than a stored one. The paper trade itself still records the execution's
+  own stop. Not taken: rejecting a BUY of a held symbol as the backtest does (`Simulation.decide`; would break
+  `LiveDecisionHandlerAtrTest.concentrationCapsTheSizeInsteadOfRejecting`); leaving it (the stop moves down,
+  against README and D-002). Undo: revert the commit.
 - **AUTO-20261201-4** — Which daily P&L the backtest's daily loss stop reads. Choice: (a) mirror the live path
   (`LiveDecisionHandler.riskContext`: the ledger's realised P&L, gross of fees, ÷ the portfolio's total value now) —
   `Simulation` sums the gross realised result (proceeds − raw entry × shares bought) of the trades closed on D and
