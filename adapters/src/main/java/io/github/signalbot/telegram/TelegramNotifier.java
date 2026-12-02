@@ -67,6 +67,11 @@ public class TelegramNotifier implements Notifier {
         // A rejected verdict leads with REJECTED (AUTO-20261201-11): the first line is what the phone banner shows,
         // and a refused trade must not read as a BUY/SELL instruction there. The reason is not repeated at the end.
         boolean rejected = contextSummary != null && contextSummary.startsWith(REJECTED_PREFIX);
+        // An exit alert or a HOLD carries quantity zero and an exit alert repeats its rationale as the summary
+        // (AUTO-20261201-12): " x0" and the repeated line only confuse the operator, so both are left out.
+        boolean noQuantity = v.quantity() == null || v.quantity().signum() == 0;
+        boolean noSummary = rejected || contextSummary == null || contextSummary.isBlank()
+                || (v.rationale() != null && contextSummary.strip().equals(v.rationale().strip()));
         StringBuilder text = new StringBuilder();
         if (rejected) {
             text.append("REJECTED \u2014 ").append(v.action()).append(' ').append(v.symbol())
@@ -74,11 +79,11 @@ public class TelegramNotifier implements Notifier {
                     .append('\n');
         }
         text.append(v.action()).append(' ').append(v.symbol())
-                .append(" x").append(v.quantity())
+                .append(noQuantity ? "" : " x" + v.quantity())
                 .append(v.entry() == null ? "" : " @ " + v.entry())
                 .append("\nconfidence: ").append(v.confidence())
                 .append("\n").append(v.rationale());
-        if (!rejected && contextSummary != null && !contextSummary.isBlank()) {
+        if (!noSummary) {
             text.append('\n').append(contextSummary);
         }
         return text.toString();
