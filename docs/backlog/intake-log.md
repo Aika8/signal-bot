@@ -77,3 +77,11 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-03
 - accepted: AUTO-20261203-1 ← docs/backlog/proposals/2026-12-03-summary.md#1 «Write the paper wallet's filled SELL quantity to the execution row after the fill»
 - accepted: AUTO-20261203-2 ← docs/backlog/proposals/2026-12-03-summary.md#2 «Show the kept stop in the add-on BUY prompt through one shared stop rule»
+- accepted: AUTO-20261203-3 ← docs/backlog/proposals/2026-12-03-analyst.md#1 «PENDING executions count against the daily trade limit, the open-position limit and the cash»
+- accepted: AUTO-20261203-4 ← docs/backlog/proposals/2026-12-03-analyst.md#2 «A fill at a price of zero or below is refused before anything is booked»
+- accepted: AUTO-20261203-5 ← docs/backlog/proposals/2026-12-03-analyst.md#3 «The earnings trigger uses New York's date and does not ask Claude about a symbol it may not buy»
+- accepted: AUTO-20261203-6 ← docs/backlog/proposals/2026-12-03-analyst.md#4 «FX rates and paper-wallet costs are checked at startup»
+- accepted: AUTO-20261203-7 ← docs/backlog/proposals/2026-12-03-analyst.md#5 «A loss-cutting SELL is not blocked by the daily trade count»
+- accepted: AUTO-20261203-8 ← docs/backlog/proposals/2026-12-03-analyst.md#6 «The paper wallet reads the injected clock»
+- accepted: AUTO-20261203-9 ← docs/backlog/proposals/2026-12-03-analyst.md#7 «Pin that `portfolio.source=private` without the private module fails at startup»
+- accepted: AUTO-20261203-10 ← docs/backlog/proposals/2026-12-03-analyst.md#8 «A build-time check that no adapter can place an order»
