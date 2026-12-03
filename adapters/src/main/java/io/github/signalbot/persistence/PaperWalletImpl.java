@@ -76,6 +76,10 @@ public class PaperWalletImpl implements PaperWallet {
         if (!verdict.isTrade()) {
             throw new IllegalArgumentException("HOLD verdicts are not executable");
         }
+        if (verdict.quantity() == null || verdict.quantity().signum() <= 0) {
+            throw new IllegalArgumentException("Quantity must be positive, was " + verdict.quantity()
+                    + " for " + verdict.action() + " " + verdict.symbol());
+        }
         Optional<PaperPositionRow> existing = positions.find(verdict.symbol());
         Ccy ccy = existing.map(PaperPositionRow::priceCurrency).orElse(Ccy.USD);
         Venue venue = existing.map(PaperPositionRow::venue).orElse(Venue.US);
