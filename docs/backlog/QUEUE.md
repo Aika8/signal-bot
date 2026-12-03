@@ -3358,3 +3358,125 @@ What to do:
    stop-never-lowered rule lives in `StopNeverLowered`, used by the fill and by the BUY prompt (решено без Aika, summary
    2026-12-02); undo: revert the commit". Do not touch any `D-NNN` entry.
 6. In the PR description say that it replaces AUTO-20261201-22 (issue #161); the issue can then be closed.
+
+### AUTO-20261203-3 — PENDING executions count against the daily trade limit, the open-position limit and the cash
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionPendingLimitsTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecisionPendingLimitsTest' --tests 'io.github.signalbot.trigger.*'`
+- expect: green; the new test failed before the fix: with 1 trade filled today, a limit of 2 trades and one PENDING BUY of MSFT, a BUY verdict for AAPL is REJECTED "Max 2 executed trades per day reached" and never submitted; with 4 held positions, a limit of 5 and one PENDING BUY of a fifth symbol, a BUY of a sixth symbol is REJECTED for open positions; a PENDING BUY of 10 × 100 USD lowers the cash bound by 10 × 100 × the USD rate; with no PENDING rows every existing test in `io.github.signalbot.trigger` is unchanged and green
+- source: docs/backlog/proposals/2026-12-03-analyst.md#1
+- added: 2026-12-03
+- priority: bug
+- replaces: AUTO-20261202-3
+
+Why: the limits only see what is already filled. `riskContext` (LiveDecisionHandler.java:326–351) takes `tradeQuery.countBetween` (paper_trade rows only, TradeQueryStore.java:32) and `portfolio.positions().size()`, and `spendableKzt` (LiveDecisionHandler.java:296–303) subtracts only the reader's `reservedByOpenBuyOrders`, which the paper wallet never sets. A BUY waits PENDING for the operator (up to `timeout`, 30 min) or for `auto-fill-delay` in AUTO (ExecutionService.java:134–147), and `applyFill` (ExecutionService.java:155–166) books it without looking at any limit. So two signals within that window both pass "max 2 trades per day" / "max 5 open positions" (README.md:87–91) and both fill, and two BUYs each sized against the full cash take the wallet below zero — the SB-205 finding behind AUTO-20261202-3 (issue #171). D-011 runs exactly this unattended.
+
+Decided without Aika: AUTO-20261202-3's question "may a paper BUY take cash below zero?"; options (a) the wallet refuses such a BUY, (b) the wallet caps it, (c) prevent it where the size is decided, by counting PENDING BUYs; chosen (c) because the size is decided only in code before submit (D-003) and a fill the operator reports is a fact the journal should hold, while (a)/(b) would make a confirmed fill FAIL or differ from what the operator did; the wallet stays as it is. Undo by reverting the commit (one helper and three call sites).
+
+What to do:
+1. Read `LiveDecisionHandler`, `ExecutionService`, `ExecutionStore.findPending` (ExecutionStore.java:98) and `LiveDecisionHandlerTest` (how the handler is built with mocks) first.
+2. Before the code, add a `D-NNN` entry (the next free number in `DECISIONS.md`, newest first) "PENDING executions count against the limits": what counts (every PENDING row = one trade of today; each PENDING BUY of a symbol not held = one open position; each PENDING BUY's `quantity × refPrice` in USD → KZT through `FxConverter` is not spendable), the choice above, and the undo. Do not change any starting value.
+3. In `ExecutionService` add `public List<ExecutionRow> pending()` returning `store.findPending()`. No other change there.
+4. In `LiveDecisionHandler`, read `executionService.pending()` once per verdict and use it in `riskContext` (trade count and open-position count) and in `spendableKzt` (the cash bound passed to `BuySizing`). A Mockito mock of `ExecutionService` returns an empty list, so existing tests keep their behaviour. Do not touch `RiskLimitEvaluator`, `BuySizing` or `PaperWalletImpl`.
+5. New test file `LiveDecisionPendingLimitsTest` with the cases of `expect`, built like `LiveDecisionEarningsBlackoutTest` (real `RiskLimitEvaluator`, mocked stores). Edit no existing test.
+6. In the PR description say it replaces AUTO-20261202-3 (issue #171).
+
+### AUTO-20261203-4 — A fill at a price of zero or below is refused before anything is booked
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java`, `adapters/src/test/java/io/github/signalbot/persistence/PaperWalletNonPositivePriceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.PaperWalletNonPositivePriceTest' --tests 'io.github.signalbot.persistence.*'`
+- expect: green; the new test failed before the fix: `applyAt` with a fill price of 0, of −1 and of `null` throws `IllegalArgumentException` naming the price, action and symbol, and neither `cash.adjust`, `positions.upsert/delete`, `ledger.insertTrade` nor `ledger.addRealizedPnl` is called; a fill at 0.01 is booked as before
+- source: docs/backlog/proposals/2026-12-03-analyst.md#2
+- added: 2026-12-03
+- priority: bug
+
+Why: the AUTO fill and the operator's "ok" fill at `snapshot.last()`, and `fillAtLastPrice` checks only for `null` (ExecutionService.java:119–124); `AlpacaSnapshotMapper.decimal` turns a missing `latestTrade.p` into `BigDecimal.ZERO` (AlpacaSnapshotMapper.java:15, :24). A BUY then books free shares, and a SELL books a loss of the whole position into the daily loss stop and into R. SB-302 makes the mapper strict, but `PaperWalletImpl.applyAt` (PaperWalletImpl.java:75–89) is the one chokepoint every fill passes (README: the only execution path), and it already refuses a quantity ≤ 0 (AUTO-20261202-4, line 79) but not a price ≤ 0. The Telegram reply path refuses it (SignalBotTelegramBot.java:104); the wallet does not.
+
+What to do: in `PaperWalletImpl.applyAt`, right after the quantity check, throw `IllegalArgumentException("Fill price must be positive, was <price> for <action> <symbol>")` when `fillPrice` is `null` or `signum() <= 0`. `ExecutionService.applyFill` already turns a wallet exception into a FAILED execution with the message (rolled back). New test file only, built like `PaperWalletZeroBuyTest` (mocked stores, verify no booking). Edit no existing test; change nothing else.
+
+### AUTO-20261203-5 — The earnings trigger uses New York's date and does not ask Claude about a symbol it may not buy
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/EarningsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/EarningsPollerBlackoutTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.EarningsPollerBlackoutTest' --tests 'io.github.signalbot.trigger.EarningsPollerTest'`
+- expect: green; the new test failed before the fix: with the default 2 / 2 trading days, a not-held symbol reporting tomorrow is not passed to `TriggerEvaluator.onEarnings` (logged at INFO), a held one is; with the blackout at 0 both are; with a fixed `Clock` at 2026-12-03T02:00Z (2026-12-02 in New York) the calendar is asked from 2026-12-02; `EarningsPollerTest` unchanged and green
+- source: docs/backlog/proposals/2026-12-03-analyst.md#3
+- added: 2026-12-03
+- priority: bug
+
+Why: T3 fires when earnings are within `earnings-within-trading-days: 2` (application.yml:56, EarningsPoller.java:56) and D-006 rejects every BUY within `earnings-blackout-trading-days: 2` (application.yml:71) by the same `TradingDays` rule. Each rule reads fine alone, but together every T3 dispatch for a symbol not held is a paid Claude call whose BUY is certain to be REJECTED (only a held symbol can get a useful SELL). Also `EarningsPoller.poll` takes `LocalDate.now()` in the server's zone (EarningsPoller.java:50), while D-006 says "today" is the `America/New_York` date from the injected `Clock` — the trigger and the blackout can disagree on the day.
+
+Decided without Aika: should T3 still call Claude for a symbol it cannot buy? options (a) keep it, (b) skip a not-held symbol whenever the blackout window covers the trigger window, (c) narrow the trigger window (a starting value; only by backtest, D-005); chosen (b) because it changes no parameter and no trade (the BUY was always rejected) and only saves calls; undo by removing the one `if` in `poll`.
+
+What to do: keep the existing 5-argument constructor (it delegates with blackout 0, no portfolio and `Clock.systemUTC()`); add an `@Autowired` constructor that also takes `RiskProperties`, `ObjectProvider<PortfolioReader>` and `Clock`. In `poll`: `today = LocalDate.now(clock.withZone(America/New_York))`; for an event inside the trigger window, if `blackout ≥ earningsWithinTradingDays` and the symbol is not in the portfolio (read once per poll; a failing or absent reader → dispatch as today, logged), log and skip. Add one bullet at the end of `## Backlog run (December 2026)` in `DECISIONS.md` with the choice and the undo. New test file only.
+
+### AUTO-20261203-6 — FX rates and paper-wallet costs are checked at startup
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/FxProperties.java`, `adapters/src/main/java/io/github/signalbot/config/PaperWalletProperties.java`, `adapters/src/test/java/io/github/signalbot/config/MoneyPropertiesValidationTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.MoneyPropertiesValidationTest' --tests 'io.github.signalbot.persistence.*' --tests 'io.github.signalbot.backtest.*' --tests 'io.github.signalbot.trigger.*'`
+- expect: green; the new test shows `new FxProperties(0, 565)`, `(−1, 565)`, `(null, 565)` and the same for EUR throw `IllegalArgumentException` naming the property (`signalbot.fx.usd-kzt` / `eur-kzt`); `PaperWalletProperties` refuses a null or negative `seedKzt`, `feeRate`, `feePerShareUsd`, `feePerOrderUsd`, a `taxRate` outside [0, 1) and a negative `fillDelaySeconds`, each naming the property; the values in application.yml and in every existing test are accepted (all listed suites green)
+- source: docs/backlog/proposals/2026-12-03-analyst.md#4
+- added: 2026-12-03
+- priority: bug
+
+Why: `FxProperties` (FxProperties.java, a bare record) and `PaperWalletProperties` take any value from the environment (`FX_USD_KZT`, `FEE_PER_SHARE_USD`, application.yml:15–24). `FX_USD_KZT=0` starts the service and makes every USD amount 0 KZT: sizing divides by a zero risk per share, every fill costs nothing. D-001 ("errors are not data") and D-011 ("fail fast, never half-on") ask for a loud start-up failure instead; `RiskLimits` already refuses bad values in its constructor, these two do not.
+
+What to do: add compact constructors that throw `IllegalArgumentException` with the property name and value; zero stays allowed for fees, tax and delay (tests use it), not for FX rates. Change no default and no other class. New test file only (plain JUnit, no Spring context needed).
+
+### AUTO-20261203-7 — A loss-cutting SELL is not blocked by the daily trade count
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/RiskLimitEvaluator.java`, `application/src/test/java/io/github/signalbot/application/risk/RiskLimitLossCuttingSellTest.java`, `DECISIONS.md`, `README.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.*' --tests 'io.github.signalbot.application.backtest.*'`
+- expect: green; the new test failed before the fix: at the trade limit, a SELL of a held symbol with `sellRealizesGain=false` is allowed, a gain-taking SELL and a BUY are still REJECTED `MAX_TRADES_PER_DAY`; `RiskLimitEvaluatorTest` and `SimulationRulesTest` unchanged and green
+- source: docs/backlog/proposals/2026-12-03-analyst.md#5
+- added: 2026-12-03
+- priority: bug
+
+Why: `RiskLimitEvaluator.evaluate` applies `MAX_TRADES_PER_DAY` to every action (RiskLimitEvaluator.java:33–36), so after two fills a model SELL that cuts a loss is REJECTED and the losing position stays open until the stop fires, which can be far lower. Every other rule already lets a risk-reducing SELL through: the daily loss stop blocks only BUYs (line 28, pinned by `dailyLossStopDoesNotBlockSell`), the holding period only gain-taking SELLs (line 38), D-006 never blocks SELLs, and D-009 says the model's answer may only lower risk. Exit-guard SELLs bypass the evaluator entirely (ExitGuardHandler.java:81), so only the model's own loss cut is caught.
+
+Decided without Aika: should a loss-cutting SELL count against "Max 2 executed trades per day"? options (a) keep blocking it, (b) exempt a SELL of a held symbol that does not realise a gain, (c) exempt every SELL; chosen (b), the same split the holding period already uses, because it lowers risk and a gain-taking SELL stays limited; undo by removing the `&&` condition (one line). The executed SELL still counts toward later trades.
+
+What to do: add a `D-NNN` entry (next free number, newest first) with the choice and undo before the code; change line 33 so the check skips `action == SELL && ctx.symbolHeld() && !ctx.sellRealizesGain()`; update README.md:88 to say a loss-cutting SELL is not limited. The backtest uses the same evaluator but only BUYs reach it there; `SimulationRulesTest` must stay green. New test file only.
+
+### AUTO-20261203-8 — The paper wallet reads the injected clock
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java`, `adapters/src/test/java/io/github/signalbot/persistence/PaperWalletClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.PaperWalletClockTest' --tests 'io.github.signalbot.persistence.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green; with `Clock.fixed(2026-12-03T18:30:00Z)` (2026-12-04 in Almaty) a SELL's realised P&L goes to `addRealizedPnl(2026-12-04, …)`, the trade record's time and a new position's `openedAt` are 18:30Z; all existing persistence and execution tests unchanged and green
+- source: docs/backlog/proposals/2026-12-03-analyst.md#6
+- added: 2026-12-03
+
+Why: `PaperWalletImpl` reads `Instant.now()` three times (PaperWalletImpl.java:98, :132 and the Almaty day at :139) though `ClockConfig` exists "so tests can replace it". AUTO-20261201-7 moves the risk limits' "today" and AUTO-20261201-20 moves `ExecutionService` to the injected clock; the wallet, which books the day of the realised P&L the daily loss stop reads (D-003, README "Daily loss stop") and the `filled_at` the trade count reads (TradeQueryStore.java:32), would then be the one place on the wall clock, so the Almaty-midnight edge cannot be tested.
+
+What to do: keep the 8-argument constructor (it delegates with `Clock.systemUTC()`; existing tests use it) and add an `@Autowired` 9-argument one taking `Clock`; read `Instant.now(clock)` once per fill and use it for all three. No behaviour change. New test file only, built like `PaperWalletZeroBuyTest`.
+
+### AUTO-20261203-9 — Pin that `portfolio.source=private` without the private module fails at startup
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/config/PortfolioSourceConfigTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.PortfolioSourceConfigTest'`
+- expect: green; an `ApplicationContextRunner` with only `PortfolioSourceConfig` and `signalbot.portfolio.source=private` fails to start with a cause whose message contains "private broker module is not on the classpath"; with `source=paper`, and with `source=private` plus a stub `PortfolioReader` and `CashReader` bean, it starts
+- source: docs/backlog/proposals/2026-12-03-analyst.md#7
+- added: 2026-12-03
+
+Why: CLAUDE.md ("`portfolio.source=private` without the module fails fast at startup (`PortfolioSourceConfig`)") states an invariant no test checks: no test refers to `PortfolioSourceConfig` or its message (grep of `adapters/src/test`). A refactor of its `@Conditional…` annotations would silently turn the guard off, and the service would start with no reader.
+
+What to do: one new test file with Spring Boot's `ApplicationContextRunner` (spring-boot-starter-test is on the adapters test classpath). Stubs are lambdas or Mockito mocks of the two ports. No main code changes.
+
+### AUTO-20261203-10 — A build-time check that no adapter can place an order
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/NoOrderAdapterTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.NoOrderAdapterTest'`
+- expect: green; the test reads every `.java` file under `adapters/src/main/java` and `application/src/main/java` and every file under `adapters/src/main/resources`, and fails naming file and line if one contains an Alpaca trading endpoint (`/v2/orders`, `/v2/positions`) or a method declaration whose name matches `(?i)(place|submit|send|cancel|replace)\w*order`; a self-test shows the matcher flags `void placeOrder(` and `"/v2/orders"` and does not flag `reservedByOpenBuyOrders` or `ExecutionService.submit(`
+- source: docs/backlog/proposals/2026-12-03-analyst.md#8
+- added: 2026-12-03
+
+Why: CLAUDE.md and D-011 forbid an order "port, method or adapter, not even a stub", but `NoOrderPortTest` (domain/src/test/java/io/github/signalbot/domain/NoOrderPortTest.java) only checks interfaces in `domain.port`. An adapter class calling Alpaca's trading API would pass the build, and the trading host is already configured (`trading-url: https://paper-api.alpaca.markets`, application.yml:46, used for the market clock).
+
+What to do: one new test file, plain JUnit and `java.nio.file`, paths relative to the module directory (`../application/...` for the application sources; fail if a directory is missing, so the check cannot pass by finding nothing). No main code changes; do not touch `NoOrderPortTest`.
