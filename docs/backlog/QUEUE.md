@@ -3480,3 +3480,95 @@ What to do: one new test file with Spring Boot's `ApplicationContextRunner` (spr
 Why: CLAUDE.md and D-011 forbid an order "port, method or adapter, not even a stub", but `NoOrderPortTest` (domain/src/test/java/io/github/signalbot/domain/NoOrderPortTest.java) only checks interfaces in `domain.port`. An adapter class calling Alpaca's trading API would pass the build, and the trading host is already configured (`trading-url: https://paper-api.alpaca.markets`, application.yml:46, used for the market clock).
 
 What to do: one new test file, plain JUnit and `java.nio.file`, paths relative to the module directory (`../application/...` for the application sources; fail if a directory is missing, so the check cannot pass by finding nothing). No main code changes; do not touch `NoOrderPortTest`.
+
+### AUTO-20261204-1 — The reply to Executed says what the paper wallet booked
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionResult.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/execution/ExecutionFillBookedTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `ExecutionResultMessageTest` and `ExecutionServiceTest` unchanged (`message()` keeps every text exactly, e.g. `Filled at 151.`); the new `operatorMessage()` of a FILLED result carrying a BUY `PaperFill` of 10 AAPL at 190 with fee total 551.25 is `Filled at 190.` then the line `Booked: BUY AAPL x10, fee 551.25 KZT.`; a SELL booked 5 when the execution asked 7, at a realized gain of 52500 and tax 5250, adds `Booked: SELL AAPL x5 (asked 7), fee 551.25 KZT.` and `Realized 52500.00 KZT before fees; tax 5250.00 KZT accrued, not taken from cash.`; a losing SELL's last line is `Realized -10500.00 KZT before fees; no tax.`; for every other outcome, and for a FILLED result without a `PaperFill`, `operatorMessage()` equals `message()`; `ExecutionService.fill` with a wallet mock returning a `PaperFill` gives a result whose `operatorMessage()` contains `Booked:`
+- source: docs/backlog/proposals/2026-12-04-user.md#1
+- added: 2026-12-04
+
+Why: after I press Executed and type a price, the only reply is `Filled at 151.5.` (`ExecutionResult.java:31`, sent at `SignalBotTelegramBot.java:99,109`). It does not say how many shares were booked (a SELL is silently capped at the holding, `PaperWalletImpl.java:114`), what the fee was, or that a gaining SELL accrued tax (`PaperWalletImpl.java:118,136-138`). All of that is in the `PaperFill` that `ExecutionService.java:166` gets back from the wallet and then drops (`:194` builds the result without it). As the operator I have to open `/portfolio` and do arithmetic to learn what my "yes" did.
+
+Add two nullable record components at the end, `PaperFill paperFill` and `BigDecimal askedQuantity`, and keep a
+5-argument constructor that passes `null` for both, so every existing `new ExecutionResult(...)` compiles. Leave
+`message()` exactly as it is (`ExecutionServiceTest:98` pins it). Add `operatorMessage()`: `message()`, and for
+FILLED with a non-null `paperFill` the lines in `expect` (qty `stripTrailingZeros().toPlainString()`; ` (asked <n>)`
+only when `askedQuantity` is non-null and differs from the booked quantity; KZT amounts two decimals HALF_UP, plain).
+In `applyFill` keep the `PaperFill` from the transaction (extend the private `Applied` record) and pass it and
+`row.quantity()` to the FILLED result. In `SignalBotTelegramBot` switch the two `sender.send(..., ….message())` calls
+of a fill (`:99`, `:109`) to `operatorMessage()`; nothing else in the bot. Do not touch the wallet or the price parsing.
+
+### AUTO-20261204-2 — A BUY rejected by its size shows the numbers behind it
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSizeRejectionTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*' :application:test --tests 'io.github.signalbot.application.risk.*'`
+- expect: green, existing tests unchanged; with total 1 000 000 KZT, USD/KZT 525, entry 190, stop 140 (one share risks 26 250 KZT, 1R budget 10 000 KZT) the notified text contains `REJECTED: risk budget too small for this stop distance: 1R budget 10000 KZT (1% of 1000000 KZT), one share risks 26250 KZT (entry 190 − stop 140, × 525)`; with free cash 50 000 KZT and entry 190 it contains `REJECTED: available cash buys less than one share: free cash 50000 KZT, one share costs 99750 KZT`; a concentration rejection contains `cap 300000 KZT (30% of total), already held <n> KZT`; nothing is submitted
+- source: docs/backlog/proposals/2026-12-04-user.md#2
+- added: 2026-12-04
+
+Why: `LiveDecisionHandler.java:238-240` passes `size.rejection()` through as-is, so the operator reads `REJECTED: risk budget too small for this stop distance` (`PositionSizer.java:25-28`) with no number at all. Is the stop too wide, the account too small, or the cash spent? The handler has every input at hand (`total`, `limits.riskPerTradePct()`, `size.riskPerShareKzt()`, `entry`, `stop.stop()`, `fx.rateOf(LIVE_CCY)`, `spendableKzt(ctx.cash())`, `heldKzt`) and throws them away. The risk-limit rejections get their numbers in AUTO-20261201-13; the size rejections are not covered by it.
+
+In `handleBuy` only, when `size.rejected()`: keep `size.rejection()` as the prefix (so any `contains` on the old
+text still matches) and append `: ` and the detail for `size.limitedBy()` — RISK, CASH, CONCENTRATION as in
+`expect`, CLAUDE as `Claude asked for <qty> shares`. Amounts: whole KZT, `setScale(0, HALF_UP).toPlainString()`;
+prices `stripTrailingZeros().toPlainString()`; percent as `riskPerTradePct × 100` stripped. Compute the values in a
+small private helper next to `size(...)`; do not change `PositionSizer`, `BuySizing` or `SizeDecision`. Build the
+handler in the new test as `LiveDecisionHandlerAtrTest` does (mocks, a context with a positive ATR so no bars are
+fetched) and capture `Notifier` text with Mockito.
+
+### AUTO-20261204-3 — /pnl shows the tax accrued so far
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/DailyPnlStore.java`, `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterTaxTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `PaperStateFormatterTest` and `PaperStateFormatterEdgeTest` unchanged (the two-argument `formatPnl` prints exactly as today); `formatPnl(snapshot, realizedToday, new BigDecimal("5250.0000"))` adds the line `Tax accrued (all time, not taken from cash): 5250.00 KZT`; with zero it prints `Tax accrued (all time, not taken from cash): 0.00 KZT`; with `null` the line is omitted
+- source: docs/backlog/proposals/2026-12-04-user.md#3
+- added: 2026-12-04
+
+Why: every gaining SELL writes a tax row (`PaperWalletImpl.java:118,136-138`, `LedgerStore.java:154-163`), but no message, command or summary ever shows it (`grep -rn -i tax adapters/src/main/java/io/github/signalbot/telegram` is empty). Cash is credited the full proceeds (`PaperWalletImpl.java:120`), so the `Total` in `/portfolio` and `/pnl` is before a liability the system itself computed. As the operator I would think the paper result is better than it is.
+
+Add `taxAccruedTotal()` to `DailyPnlStore`: `SELECT COALESCE(SUM(tax_amount), 0) FROM tax_ledger` (the table is in
+V1; no migration). Add an overload `formatPnl(AccountSnapshot, BigDecimal realizedToday, BigDecimal taxAccrued)`;
+the two-argument one delegates with `null`. The line goes after `Realized today`, money format as the class's
+`money(...)`. In `SignalBotTelegramBot`'s `/pnl` case call the three-argument overload with
+`dailyPnl.taxAccruedTotal()`; change nothing else in the bot. The new test covers the formatter only (the SQL is one
+line; the Testcontainers tests cover the table).
+
+### AUTO-20261204-4 — Say in README and in PaperWalletImpl what one paper fill books
+- status: todo
+- size: S
+- paths: `README.md`, `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java`
+- verify: `grep -n 'What a paper fill books' README.md && grep -n 'not deducted from cash' adapters/src/main/java/io/github/signalbot/persistence/PaperWalletImpl.java && ./gradlew :adapters:compileJava`
+- expect: both greps print a line; compile green; no code line changes (Javadoc and README only)
+- source: docs/backlog/proposals/2026-12-04-user.md#4
+- added: 2026-12-04
+
+Why: the class comment says "Cash, fees and tax settle in KZT" (`PaperWalletImpl.java:32`), but tax never touches cash: `:120` credits notional − fee, the tax goes only to `tax_ledger` (`:136-138`). README explains sizing (`README.md:106`) but nowhere says what a fill books: the fee formula and its defaults (`application.yml:21-22`: 0.005 USD/share + 1.00 USD/order, at the fixed `fx.usd-kzt`), that realized gain is before fees, that tax is 10 % of each gaining SELL on its own (`application.yml:23`, `PaperWalletImpl.java:118`: no netting with losses or fees), that amounts are stored to 4 decimals and shown to 2. `grep -n -i tax README.md DECISIONS.md` finds only the V1 table name. Decided without Aika: describe today's behaviour as it is, change none of it; undo by deleting the section.
+
+Add a short README section `### What a paper fill books` after the sizing bullets (near `README.md:106`): one line
+each for cash (KZT, at the configured FX rate, no live rate), fee (the formula with the defaults, converted to KZT),
+realized gain (fill − average entry × qty × FX, before fees, at today's configured rate for both legs), tax (10 % of a
+positive realized gain per SELL, accrued in `tax_ledger`, not deducted from cash, not netted with losses or fees),
+rounding (4 decimals stored, 2 shown). Fix the class Javadoc at `PaperWalletImpl.java:30-34` to say "Cash and fees
+settle in KZT; tax is accrued in the tax ledger and not deducted from cash". Read the code before writing each line;
+if the code says otherwise, write what the code does.
+
+### AUTO-20261204-5 — The BUY prompt says when the size is below Claude's quantity
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptClaudeQtyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `ExecutionPromptFormatterTest` unchanged; a BUY of quantity 12 whose `SizingInfo.claudeQuantity` is 50 has, after the `1R = …` line, the line `Claude asked for 50; lowered to 12 by the size rules (1R, concentration, cash)`; claudeQuantity 12 or 8 or `null` adds no line; a SELL is unchanged
+- source: docs/backlog/proposals/2026-12-04-user.md#5
+- added: 2026-12-04
+
+Why: when the risk rules cut Claude's 50 shares to 12, only the log says so (`LiveDecisionHandler.java:242-245`). The prompt shows `BUY AAPL x12` (`ExecutionPromptFormatter.java:42-43`), so as the operator I cannot tell whether Claude proposed 12 or the code cut it, although `SizingInfo.claudeQuantity` is stored with the execution (`SizingInfo.java:13`, filled at `LiveDecisionHandler.java:253-254`) and already reaches the formatter.
+
+In `format` only, for a BUY with sizing: when `sizing.claudeQuantity()` is non-null and greater than `quantity`
+(compareTo), append the line in `expect` (both numbers `stripTrailingZeros().toPlainString()`). Which bound cut it is
+not stored on the execution (no migration in an S task), so the line names the three rules instead of one. Place it
+before `Skipped = do not take the trade`. Nothing else changes.
