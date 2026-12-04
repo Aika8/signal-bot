@@ -85,3 +85,10 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261203-8 ← docs/backlog/proposals/2026-12-03-analyst.md#6 «The paper wallet reads the injected clock»
 - accepted: AUTO-20261203-9 ← docs/backlog/proposals/2026-12-03-analyst.md#7 «Pin that `portfolio.source=private` without the private module fails at startup»
 - accepted: AUTO-20261203-10 ← docs/backlog/proposals/2026-12-03-analyst.md#8 «A build-time check that no adapter can place an order»
+
+## 2026-12-04
+- accepted: AUTO-20261204-1 ← docs/backlog/proposals/2026-12-04-user.md#1 «The reply to Executed says what the paper wallet booked»
+- accepted: AUTO-20261204-2 ← docs/backlog/proposals/2026-12-04-user.md#2 «A BUY rejected by its size shows the numbers behind it»
+- accepted: AUTO-20261204-3 ← docs/backlog/proposals/2026-12-04-user.md#3 «/pnl shows the tax accrued so far»
+- accepted: AUTO-20261204-4 ← docs/backlog/proposals/2026-12-04-user.md#4 «Say in README and in PaperWalletImpl what one paper fill books»
+- accepted: AUTO-20261204-5 ← docs/backlog/proposals/2026-12-04-user.md#5 «The BUY prompt says when the size is below Claude's quantity»
