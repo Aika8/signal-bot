@@ -92,3 +92,14 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261204-3 ← docs/backlog/proposals/2026-12-04-user.md#3 «/pnl shows the tax accrued so far»
 - accepted: AUTO-20261204-4 ← docs/backlog/proposals/2026-12-04-user.md#4 «Say in README and in PaperWalletImpl what one paper fill books»
 - accepted: AUTO-20261204-5 ← docs/backlog/proposals/2026-12-04-user.md#5 «The BUY prompt says when the size is below Claude's quantity»
+
+## 2026-12-05
+- accepted: AUTO-20261205-1 ← docs/backlog/proposals/2026-12-05-user.md#1 «The nightly review's average slippage counts a SELL's slippage with the right sign»
+- accepted: AUTO-20261205-2 ← docs/backlog/proposals/2026-12-05-user.md#2 «An exit alert says in words which level was hit»
+- accepted: AUTO-20261205-3 ← docs/backlog/proposals/2026-12-05-user.md#3 «A REJECTED message names the trigger that woke the bot»
+- accepted: AUTO-20261205-4 ← docs/backlog/proposals/2026-12-05-user.md#4 «No rejection or alert ever says "(null)"»
+- accepted: AUTO-20261205-5 ← docs/backlog/proposals/2026-12-05-user.md#5 «A BUY rejected before sizing says what was missing»
+- accepted: AUTO-20261205-6 ← docs/backlog/proposals/2026-12-05-user.md#6 «ATR and stop rejections show the numbers behind them»
+- accepted: AUTO-20261205-7 ← docs/backlog/proposals/2026-12-05-user.md#7 «The earnings-blackout rejection says what it blocks and until when»
+- accepted: AUTO-20261205-8 ← docs/backlog/proposals/2026-12-05-user.md#8 «The BUY prompt says how the trade will exit»
+- accepted: AUTO-20261205-9 ← docs/backlog/proposals/2026-12-05-user.md#9 «README: how to read a signal message»
