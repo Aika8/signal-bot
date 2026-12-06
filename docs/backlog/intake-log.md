@@ -111,3 +111,12 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261205-15 ← docs/backlog/proposals/2026-12-05-analyst.md#6 «Autonomous mode refuses to start without the market data feed»
 - accepted: AUTO-20261205-16 ← docs/backlog/proposals/2026-12-05-analyst.md#7 «AUTO does not fill a BUY while the US market is closed»
 - accepted: AUTO-20261205-17 ← docs/backlog/proposals/2026-12-05-analyst.md#8 «A BUY filled at or below its stop is refused»
+
+## 2026-12-06
+- accepted: AUTO-20261206-1 ← docs/backlog/proposals/2026-12-06-user.md#1 «/portfolio shows each position's stop and since when it is held»
+- accepted: AUTO-20261206-2 ← docs/backlog/proposals/2026-12-06-user.md#2 «/pnl shows how much room is left today under the daily loss stop and the trade limit»
+- accepted: AUTO-20261206-3 ← docs/backlog/proposals/2026-12-06-user.md#3 «A typed fill price far from the prompt's reference price is refused»
+- accepted: AUTO-20261206-4 ← docs/backlog/proposals/2026-12-06-user.md#4 «A typed fill price with an exponent or more than six decimals is refused»
+- accepted: AUTO-20261206-5 ← docs/backlog/proposals/2026-12-06-user.md#5 «/pnl shows the change since the starting cash»
+- accepted: AUTO-20261206-6 ← docs/backlog/proposals/2026-12-06-user.md#6 «/portfolio still shows the cash when a price is unavailable»
+- accepted: AUTO-20261206-7 ← docs/backlog/proposals/2026-12-06-user.md#7 «/portfolio says when positions are valued at their entry price for lack of a market data feed»
