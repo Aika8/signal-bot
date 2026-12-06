@@ -3836,3 +3836,123 @@ Add a constructor that also takes `ObjectProvider<MarketClock>` (mark it `@Autow
 Why: the stop and size are computed at the snapshot price when the verdict arrives (LiveDecisionHandler.java:191–246), but the fill happens later at the operator's price or, in AUTO, at the last price after `auto-fill-delay` (ExecutionService.java:104–123). If the price has fallen through the stop meanwhile, `applyFill` still books the BUY and arms a stop that is already above the price (ExecutionService.java:166–173; `TrailingPolicy.forFill` then gives no trailing exit, :203–211), so the exit guard sells at once and the trade is a fee-only loss booked as a real trade in the R journal. D-002: the stop is defined before the entry and a BUY never runs without a stop; a stop above the entry is no stop. Decided without Aika: options (a) refuse the fill (FAILED), (b) book it and let the stop fire (today), (c) re-size at the fill price; chosen (a) because it books nothing and is one guard; undo by removing the guard.
 
 In `applyFill`, before the transaction, for `row.action() == Action.BUY && row.stop() != null && fillPrice.compareTo(row.stop()) <= 0`: call `store.markFailed(row.id(), "fill " + fillPrice + " at or below the stop " + row.stop(), now)` and return `Outcome.FAILED` (or `unchanged` if `markFailed` returns false), like `failed` does. Use the execution's own stop (`row.stop()`), not the add-on kept stop. Build the service in the test as `ExecutionServiceTest` does. Add a bullet under `## Backlog run (December 2026)`.
+
+### AUTO-20261206-1 — /portfolio shows each position's stop and since when it is held
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterStopLineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `PaperStateFormatterTest` and `PaperStateFormatterEdgeTest` unchanged (the one-argument `format` prints exactly as today); `format(snapshot, Map.of("AAPL", new BigDecimal("90.50")))` for AAPL opened at `2026-12-01T09:30:00Z` prints, right under AAPL's position line, `  stop 90.5 USD · held since 2026-12-01 14:30 (Almaty)`; a position with no entry in the map prints `  stop: none stored · held since …`; a null `openedAt` prints `held since: unknown`
+- source: docs/backlog/proposals/2026-12-06-user.md#1
+- added: 2026-12-06
+
+Why: after I confirm a BUY, the stop it armed (`ExecutionService.java:169-171`, `guardStore.upsert`) is never shown again — `/portfolio` prints `- AAPL x10 @ 150 -> 155 USD (3.33%) = … KZT` only (`PaperStateFormatter.java:24-32`). I cannot see where the bot will sell me out, nor how long I have held (the 24h rule for a gain-taking SELL, `RiskLimitEvaluator.java:38-41`, counts from `Position.openedAt`, which is never printed).
+
+Read `PaperStateFormatter.format`, `PositionGuardStore.findAllGuards` (`StoredGuard.stop()`), `TelegramConfig` (how the
+bot is built). Add an overload `format(AccountSnapshot, Map<String, BigDecimal> stopsBySymbol)`; the one-argument
+`format` delegates with an empty map but must print **no** extra line (keep it byte-identical). The extra line is
+indented by two spaces so it never starts with `- ` (the edge test finds position lines by that prefix). Prices
+`stripTrailingZeros().toPlainString()` in the position's currency; time `yyyy-MM-dd HH:mm` in Asia/Almaty. In the
+bot's `/portfolio` case build the map from `PositionGuardStore.findAllGuards()` (inject it through the constructor and
+`TelegramConfig`; a guard with a null stop is left out). New test file covers the formatter only.
+
+### AUTO-20261206-2 — /pnl shows how much room is left today under the daily loss stop and the trade limit
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterDailyRoomTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, existing formatter tests unchanged; new public method `dailyRoom(BigDecimal realizedTodayKzt, BigDecimal totalKzt, int tradesToday, RiskLimits limits)` with realized −5000, total 1 000 000, 1 trade and `RiskLimits.defaults()` returns `Daily loss stop: realized today -0.50% of total; new BUYs blocked at -3.00%\nTrades today: 1 of 2 (Almaty day)`; with total 0 the first line reads `Daily loss stop: total value is 0, not computed`; with −30000 / 1 000 000 the first line ends `-3.00%; new BUYs blocked now`
+- source: docs/backlog/proposals/2026-12-06-user.md#2
+- added: 2026-12-06
+
+Why: the two limits I hit most are invisible until a verdict is REJECTED. `RiskLimitEvaluator.java:28-35` blocks BUYs at realized-today/total ≤ −3 % and all trades at 2 per day; `LiveDecisionHandler.java:332-341` computes both (Almaty day, `tradeQuery.countBetween`), but `/pnl` (`PaperStateFormatter.java:43-49`) shows only `Realized today` in KZT — no percent, no limit, no count.
+
+Compute exactly as `LiveDecisionHandler.riskContext` does: percent = realized / total, 6 decimals HALF_UP, shown ×100
+with two decimals; "blocked now" when percent ≤ −limit (the evaluator's `<=`). Do not write a second rule anywhere
+else; this is display only. In the bot's `/pnl` case append `"\n" + formatter.dailyRoom(...)` to today's text, with
+`tradeQuery.countBetween` over the Almaty day and the `RiskLimits` bean (`TriggerConfig.riskLimits()`), both injected
+via `TelegramConfig`. New test covers `dailyRoom` only.
+
+### AUTO-20261206-3 — A typed fill price far from the prompt's reference price is refused
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/execution/ExecutionFillPlausibilityTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, `ExecutionServiceTest` and the other execution tests unchanged; new `implausibleFillPrice(long id, BigDecimal price)` returns, for a PENDING row with ref price 151.50 and price 1515, `Price 1515 is 900.0% above the reference 151.5 of execution 7; not filled. Reply with the correct price, 'ok' for last price, or press Skipped.`; for 50 (−67.0 %) the same with `below`; for 200 (+32.0 %) or a row with no ref price it returns empty; the paper wallet is never called by it
+- source: docs/backlog/proposals/2026-12-06-user.md#3
+- added: 2026-12-06
+
+Why: when I press Executed and type a price, any positive number is booked (`SignalBotTelegramBot.java:101-110` → `ExecutionService.fill`, `:105-111`). A slip of one digit (1515 instead of 151.5) books a BUY at ten times the price into cash, average entry, realized P&L and tax for good. The PENDING row already holds the reference price shown in the prompt (`ref_price`, `V4__executions.sql:12`).
+
+Decided without Aika: refuse when |price/ref − 1| > 50 % (an input guard, not a strategy parameter: a real move that
+large inside the confirmation timeout is rare, and Skipped stays available); undo by deleting the call in the bot.
+Add a `D-NNN` entry to `DECISIONS.md` first (it changes how a confirmed verdict becomes a fill). In `ExecutionService`
+add `Optional<String> implausibleFillPrice(long id, BigDecimal price)` reading `store.find(id)`; empty when the row is
+missing, not PENDING or has no ref price (then `fill` reports as today). Percent one decimal HALF_UP, prices
+`stripTrailingZeros().toPlainString()`. In the bot, call it before `awaitingPrice.remove`; if present, send the text
+and keep waiting. `fillAtLastPrice` and AUTO are not affected. Build the service in the new test as
+`ExecutionServiceTest` does.
+
+### AUTO-20261206-4 — A typed fill price with an exponent or more than six decimals is refused
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/FillPriceText.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/FillPriceTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.FillPriceTextTest'`
+- expect: green; `FillPriceText.parse("151.25")` gives 151.25; `"1e3"`, `"1E3"`, `"151.1234567"` (7 decimals), `"123456789012345"` (15 integer digits), `"+151"`, `"abc"`, `""` give an error text starting `Invalid price:` that names the rule (`digits and at most 6 decimals, e.g. 151.25`) and ends `Reply with a number, or 'ok' for last price.`; `"0"` and `"-5"` give `Price must be positive. Reply with a number, or 'ok' for last price.` (today's text)
+- source: docs/backlog/proposals/2026-12-06-user.md#4
+- added: 2026-12-06
+
+Why: `SignalBotTelegramBot.java:103` is `new BigDecimal(text)`, so `1e3` is booked as 1000 and `151.1234567` is accepted although `paper_trade.fill_price` and `executions.fill_price` are `NUMERIC(20, 6)` (`V1__baseline.sql:32`, `V4__executions.sql:14`): the database rounds the stored price while `PaperWalletImpl.java:94` computed cash and fees from the unrounded one, so the ledger's price × quantity no longer matches the booked notional.
+
+Create a small pure class `FillPriceText` with `static Result parse(String)` (a record: price or error text). Accept
+`^[0-9]{1,14}(\.[0-9]{1,6})?$` only. In the bot replace the `new BigDecimal` / `signum` / `NumberFormatException`
+block with a call to it; the messages for a positive check stay word for word. If AUTO-20261201-18 (decimal comma)
+merged first, keep its comma handling by normalising before the regex. New test file only.
+
+### AUTO-20261206-5 — /pnl shows the change since the starting cash
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterSinceStartTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, existing formatter tests unchanged; new public `sinceStart(BigDecimal totalKzt, BigDecimal seedKzt)` with 1 012 345.678 / 1 000 000 returns `Since start: +12345.68 KZT (+1.23%) against the starting cash 1000000.00 KZT (before accrued tax; FX at the configured rate)`; with 990 000 the amount and percent carry `-`; a null or zero seed returns `Since start: starting cash not configured`
+- source: docs/backlog/proposals/2026-12-06-user.md#5
+- added: 2026-12-06
+
+Why: `/pnl` (`PaperStateFormatter.java:43-49`) shows `Total` and today's realized only; to know whether the paper account is up or down overall I must remember the seed (`application.yml:19`, `PAPER_SEED_KZT`, default 1 000 000, booked once by `PaperWalletSeeder.java:31-33`). Without it no number on the screen answers "is this working?".
+
+Display only: amount = total − seed (two decimals HALF_UP, explicit `+` for gains), percent = amount / seed ×100 (two
+decimals). In the bot's `/pnl` case append `"\n" + formatter.sinceStart(snapshot total, props.seedKzt())`; inject
+`PaperWalletProperties` via `TelegramConfig`. Use the same snapshot for Total and this line (call `snapshot()` once).
+New test covers `sinceStart` only.
+
+### AUTO-20261206-6 — /portfolio still shows the cash when a price is unavailable
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/account/AccountQueryService.java`, `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterCashOnlyTest.java`
+- verify: `./gradlew :application:test :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, existing tests unchanged; `formatCashOnly(List.of(KZT 194769, USD 10 → 5250 KZT), "market-data: no last price for AAPL")` returns `Paper portfolio — positions unavailable (market-data: no last price for AAPL)\n\nCash:\n- KZT: 194769.00 (194769.00 KZT)\n- USD: 10.00 (5250.00 KZT)\n`; an empty list ends with `Cash:\n`
+- source: docs/backlog/proposals/2026-12-06-user.md#6
+- added: 2026-12-06
+
+Why: one symbol without a price makes `PaperPortfolioReader.read` throw (`PaperPortfolioReader.java:90-96`, by design) and the bot answers only `⚠️ /portfolio unavailable: …` (`SignalBotTelegramBot.java:87-90`): the cash, which needs no price at all, is hidden too, exactly when I want to know what I can still spend.
+
+Add `AccountQueryService.cash()` returning `cashReader.read()` (or an empty list). Add `formatCashOnly(List<CashBalance>,
+String reason)` to the formatter, reusing its private `money` and the same cash-line format as `format`. In the bot,
+only for `/portfolio` inside the `SourceFailureException` catch, send `formatCashOnly(accountQuery.cash(),
+e.getMessage())` instead of today's line; if reading cash also throws, fall back to today's text. `/pnl` unchanged.
+New test covers the formatter.
+
+### AUTO-20261206-7 — /portfolio says when positions are valued at their entry price for lack of a market data feed
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterAtCostTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, existing formatter tests unchanged; new public `pricedAtCostNote()` returns `Prices: no market data feed configured — positions are shown at their entry price, so their P&L reads 0.00% and Total is at cost.`; the bot puts it on the line after `Source: paper` only when the source is paper and no `MarketDataFeed` bean exists
+- source: docs/backlog/proposals/2026-12-06-user.md#7
+- added: 2026-12-06
+
+Why: with no feed `PaperPortfolioReader.java:83-86` silently values every position at cost (a `debug` log only); `/portfolio` then prints `(0.00%)` for every position and a Total at cost, which reads as real, flat prices.
+
+In `TelegramConfig` pass `ObjectProvider<MarketDataFeed>` (or a boolean computed from it) into the bot; in the
+`/portfolio` case insert the note when `getIfAvailable() == null` and `portfolio.source()` is paper. Do not change
+`PaperPortfolioReader`. New test covers the note text only.
