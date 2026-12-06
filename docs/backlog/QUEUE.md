@@ -3724,3 +3724,115 @@ sentence by Claude); exit alerts and the three `EXIT_*` codes (rule-based, not C
 built: a source or Claude failed; nothing was traded) and ⚠️. Then a short table of every REJECTED reason in
 `LiveDecisionHandler`, `PositionSizer` and `RiskLimitEvaluator` today, with "what to check" for each. Read the
 code for each line; write what the code does. Do not overlap PR #180's "how the operator confirms a trade".
+
+### AUTO-20261205-10 — A BUY without a market price is REJECTED, never priced at the model's entry
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionNoMarketPriceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing LiveDecision tests unchanged; a BUY verdict with `entry` 120 whose context has no snapshot (`DecisionContext.snapshot() == null`) is never submitted, `PriceHistory` and the earnings calendar are never asked, and the operator gets a message starting `REJECTED: no market price`; the same BUY with a snapshot (last 100) is sized and stopped from 100, as today; a SELL with no snapshot is submitted as today
+- source: docs/backlog/proposals/2026-12-05-analyst.md#1
+- added: 2026-12-05
+- priority: bug
+
+Why: `refPrice` (LiveDecisionHandler.java:319–324) falls back to `verdict.entry()`, the number the model wrote, when there is no snapshot. `ContextAssembler.strictSnapshot` returns `null` (not an error) when no `MarketDataFeed` bean exists (ContextAssembler.java:120–124, i.e. `alpaca.enabled=false`, the default). `handleBuy` then places the ATR stop below the model's price, sizes from it and submits it as the reference price (LiveDecisionHandler.java:191, :241–246). D-009 (DECISIONS.md:153–156): "the model's answer may only make a trade smaller or not happen … Code alone decides the size … the stop band"; D-001: a missing source is not data. Decided without Aika: what a BUY does without a market price; options (a) REJECT "no market price" like "no ATR", (b) keep the model's entry (today), (c) take the prior close from `PriceHistory`; chosen (a) because it is the D-001/D-002 pattern ("no ATR → REJECTED") and the smallest change; undo by removing the guard.
+
+Read `LiveDecisionHandler.handleBuy` and `LiveDecisionEarningsBlackoutTest` (how the handler is built with mocks and a fixed clock). At the top of `handleBuy`, before `refPrice`, when `ctx.snapshot() == null || ctx.snapshot().last() == null`, call the existing `reject(verdict, "no market price (no market data feed)")` and return. Leave `refPrice` itself and the SELL branch unchanged (a protective or loss-cutting SELL must not be blocked by a missing feed). The existing check `entry.signum() <= 0 → "no entry price"` stays. Add one bullet under `## Backlog run (December 2026)` in DECISIONS.md with the choice above.
+
+### AUTO-20261205-11 — A partial SELL keeps the stop on the shares still held
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/PartialSellGuardTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged; a SELL fill of 4 of 10 held shares leaves the stored guard (`PositionGuardStore.delete` never called) and the in-memory guard armed (`ExitGuard.disarm` never called); a SELL fill of all held shares deletes and disarms as before; a SELL with no position source wired (old constructor) behaves as today
+- source: docs/backlog/proposals/2026-12-05-analyst.md#2
+- added: 2026-12-05
+- priority: bug
+
+Why: first proposed in `2026-12-02-analyst.md`, which merged on 2026-12-04 (#175) after its intake day and was never read by intake (no 2026-12-02-analyst line in intake-log.md); still true on main. D-003 (DECISIONS.md, "SELL: size = Claude quantity capped at the held quantity") allows a partial SELL, and the paper wallet keeps the rest of the position (PaperWalletImpl.java:129). But every SELL fill deletes the stored guard and disarms the exit guard (ExecutionService.java:176 and :192), so the remaining shares run with no stop and no trailing exit, against D-002 and README ("a BUY never runs without a stop"). Decided without Aika: what a partial SELL does to the guard; options (a) keep it unchanged, (b) delete it (today), (c) re-arm with a recomputed stop; chosen (a) because the stop is defined at entry and never moved (D-002) and it is the smallest change; undo by reverting the commit.
+
+Read `ExecutionService.applyFill`, `PaperWalletImpl.sell` and `ExecutionServiceTest` (how the service is built with mocks; note the Mockito trap in QUEUE.md's header). Add a constructor that also takes `ObjectProvider<PositionStore>` (mark it `@Autowired`); the current constructor delegates with `null` (no check, old behaviour). Inside the fill transaction, after `paperWallet.applyAt`, for a SELL: when the position store still has the symbol with quantity > 0, skip `guardStore.delete` and return a marker so `exitGuard.disarm` is skipped too; log the kept guard at INFO. Add a bullet under `## Backlog run (December 2026)` in DECISIONS.md.
+
+### AUTO-20261205-12 — An AUTO execution that never gets a price expires at the timeout
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AutoNoPriceExpiryTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, `ExecutionSweeperTest` unchanged; in AUTO a PENDING row older than `timeout` whose fill returns NO_PRICE is marked EXPIRED in the same sweep; one younger than the timeout stays PENDING; a row past the timeout that has a price is still filled, not expired
+- source: docs/backlog/proposals/2026-12-05-analyst.md#3
+- added: 2026-12-05
+- priority: bug
+
+Why: first proposed in `2026-12-02-analyst.md`, never taken in (see the proposal above); still true on main. In AUTO, `sweep` takes the fill branch for every row past `auto-fill-delay` and never reaches the expiry `else if` (ExecutionService.java:136–145). With no snapshot `fillAtLastPrice` returns NO_PRICE (ExecutionService.java:119–122), so the row stays PENDING for ever, is retried every 15 s and is filled hours or days later at whatever price then comes back. README (V4: "PENDING → FILLED / SKIPPED / EXPIRED") and `execution.timeout` (application.yml: "PENDING older than this becomes EXPIRED") say otherwise. Decided without Aika: options (a) expire at the timeout, (b) keep retrying (today), (c) mark FAILED; chosen (a), what MANUAL already does; undo by reverting the commit.
+
+In `sweep`, when `fillAtLastPrice` returns `Outcome.NO_PRICE` and `age >= props.timeout()`, call `store.markExpired(row.id(), now)` and log at INFO "no price until the timeout". Do not change the order of the checks for a row that has a price. Build the service in the test as `ExecutionSweeperTest` does (mocked store, `assembler.snapshot` returning `null`). Add a bullet under `## Backlog run (December 2026)`.
+
+### AUTO-20261205-13 — A SELL of a symbol not held is REJECTED before it is submitted
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSellNotHeldTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing LiveDecision tests unchanged; a SELL verdict for a symbol absent from the context's portfolio is never submitted and the operator gets `REJECTED: nothing held to sell`; a SELL of a held symbol is submitted as before; HOLD and BUY unchanged
+- source: docs/backlog/proposals/2026-12-05-analyst.md#4
+- added: 2026-12-05
+- priority: bug
+
+Why: first proposed in `2026-12-02-analyst.md`, never taken in; still true on main. The SELL branch (LiveDecisionHandler.java:180–183) submits any SELL that passes the limits, and `RiskLimitEvaluator` does not check that a SELL's symbol is held. A SELL of nothing becomes a PENDING row and a Telegram prompt; the fill then throws "No position to sell" (PaperWalletImpl.java:113) and is parked FAILED — in AUTO (D-011) an error and a FAILED row per such verdict. D-001: a condition known before submitting is a rejection with a reason, not a later failure. Not the same as the pending "A SELL is submitted for no more than the quantity held" (that caps a held position).
+
+Before `allowedByLimits` in the SELL branch, find the position with the existing `findPosition(ctx.portfolio(), symbol)`; when it is null or its quantity is not above zero, call `reject(verdict, "nothing held to sell")` and return. Build the handler in the test as `LiveDecisionEarningsBlackoutTest` does.
+
+### AUTO-20261205-14 — A gain-taking SELL's holding check uses the market price, not the model's
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSellGainPriceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing LiveDecision tests unchanged; a SELL of a symbol held for 5 h at average entry 100, snapshot last 110 and model `entry` 95, is REJECTED with a message containing "holding period" and nothing is submitted; the same SELL with `openedAt` 25 h ago is submitted; with no snapshot the verdict's entry is still the fallback
+- source: docs/backlog/proposals/2026-12-05-analyst.md#5
+- added: 2026-12-05
+- priority: bug
+
+Why: first proposed in `2026-12-02-analyst.md`, never taken in; still true on main. `riskContext` decides `sellRealizesGain` from `verdict.entry()` first and the snapshot only as a fallback (LiveDecisionHandler.java:330–331, :339–340), while the SELL is submitted at `refPrice`, which prefers the snapshot (:183, :319–324). A model-written entry below the average entry lets a gain-taking SELL escape the 24 h holding period (RiskLimitEvaluator.java:102–106) — against D-009 (DECISIONS.md:153–156: nothing the model writes relaxes a limit).
+
+In `riskContext`, compute the price for `sellRealizesGain` with `refPrice(verdict, ctx)`; leave `orderNotionalKzt` and the BUY path (where `verdict.entry` is already the code's sizing price) unchanged. Build the handler as `LiveDecisionEarningsBlackoutTest` does; `openedAt` relative to `Instant.now()` (the handler still reads the wall clock for `now`).
+
+### AUTO-20261205-15 — Autonomous mode refuses to start without the market data feed
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/autonomous/AutonomousMode.java`, `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousFeedTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green, `AutonomousModeTest` unchanged; with the switch on, the three existing sub-flags set and `signalbot.alpaca.enabled=false`, `start()` throws `IllegalStateException` whose message contains `alpaca.enabled must be true`; with Alpaca enabled it starts; the 3-argument `violations` returns exactly what it returns today
+- source: docs/backlog/proposals/2026-12-05-analyst.md#6
+- added: 2026-12-05
+- priority: bug
+
+Why: first proposed in `2026-12-02-analyst.md`, never taken in; still true on main. D-011 (DECISIONS.md:26–32) makes the switch "fail fast, never half-on", but `violations` (AutonomousMode.java:67, :99) checks Claude, dry-run and AUTO only. With `alpaca.enabled=false` (the default) there is no `MarketDataFeed`, `PriceHistory` or `MarketClock`: no price triggers, every BUY rejected, stops and trailing exits never fire, AUTO fills return NO_PRICE — while news and earnings triggers still spend paid Claude calls. Decided without Aika: options (a) a fourth check on `alpaca.enabled`, (b) check that a `MarketDataFeed` bean exists, (c) leave it; chosen (a), it names the flag the operator sets like the other three; undo by removing the check.
+
+Add `AlpacaProperties` through a new `@Autowired` constructor; keep the current constructor delegating with `null` ("not checked"). Add a 4-argument `violations(claudeEnabled, dryRun, executionAuto, alpacaEnabled)` that appends `alpaca.enabled must be true (no prices: no triggers, no exits, no fills otherwise)`; the 3-argument one stays as is. Add a bullet under `## Backlog run (December 2026)`.
+
+### AUTO-20261205-16 — AUTO does not fill a BUY while the US market is closed
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AutoBuyMarketClosedTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged; in AUTO with a `MarketClock` whose `isOpen(Venue.US, now)` is false, a PENDING BUY past `auto-fill-delay` is not filled (`paperWallet.applyAt` never called) and is EXPIRED once past `timeout`; the same BUY with the clock open is filled; a SELL (EXIT or VERDICT) is filled whether the market is open or not; a clock that throws means "not filled now" for a BUY (logged at WARN); no `MarketClock` bean, or the old constructor, behaves as today
+- source: docs/backlog/proposals/2026-12-05-analyst.md#7
+- added: 2026-12-05
+- priority: bug
+
+Why: `MarketClock` (domain/port/MarketClock.java; README "Ports": "is-open / next-open / next-close") is implemented (`AlpacaMarketClock`) but has no caller anywhere in `adapters/src/main` or `application/src/main`. News polls run every 5 minutes around the clock (application.yml `news-poll-cron`), so in AUTO (D-011, the unattended loop) a night-time news trigger becomes a BUY that `sweep` fills 60 s later at the last snapshot price (ExecutionService.java:137–142, :118–123) — a stale after-hours price nobody could trade at. D-004's "Why" asks that paper P&L be no better than the real one, and D-011's journal is meant to show honestly whether there is an edge. Decided without Aika: options (a) AUTO never fills a BUY while the market is closed, (b) also gate SELLs, (c) leave it; chosen (a) because exits must keep working (a held position must not lose its stop overnight) and a BUY that waits only expires, as MANUAL does; undo by removing the check (or wiring no clock).
+
+Add a constructor that also takes `ObjectProvider<MarketClock>` (mark it `@Autowired`; the current constructor delegates with `null`). In `sweep`'s AUTO branch, before `fillAtLastPrice`, for a row with `action() == Action.BUY`: when a clock bean exists and `isOpen(Venue.US, now)` is false (or throws), do not fill; then let the row fall through to the existing timeout expiry. Ask the clock at most once per sweep. MANUAL is unchanged (the operator decides). Add a bullet under `## Backlog run (December 2026)` in DECISIONS.md.
+
+### AUTO-20261205-17 — A BUY filled at or below its stop is refused
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillBelowStopTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged; a PENDING BUY with stop 90 filled at 89.5 or at 90 (by `fill` or `fillAtLastPrice`) books nothing (`paperWallet.applyAt`, `guardStore.upsert`, `exitGuard.arm*` never called), the row is marked FAILED with a reason containing "at or below the stop", and the result is `Outcome.FAILED`; the same BUY filled at 90.01 is filled as today; SELLs unchanged
+- source: docs/backlog/proposals/2026-12-05-analyst.md#8
+- added: 2026-12-05
+- priority: bug
+
+Why: the stop and size are computed at the snapshot price when the verdict arrives (LiveDecisionHandler.java:191–246), but the fill happens later at the operator's price or, in AUTO, at the last price after `auto-fill-delay` (ExecutionService.java:104–123). If the price has fallen through the stop meanwhile, `applyFill` still books the BUY and arms a stop that is already above the price (ExecutionService.java:166–173; `TrailingPolicy.forFill` then gives no trailing exit, :203–211), so the exit guard sells at once and the trade is a fee-only loss booked as a real trade in the R journal. D-002: the stop is defined before the entry and a BUY never runs without a stop; a stop above the entry is no stop. Decided without Aika: options (a) refuse the fill (FAILED), (b) book it and let the stop fire (today), (c) re-size at the fill price; chosen (a) because it books nothing and is one guard; undo by removing the guard.
+
+In `applyFill`, before the transaction, for `row.action() == Action.BUY && row.stop() != null && fillPrice.compareTo(row.stop()) <= 0`: call `store.markFailed(row.id(), "fill " + fillPrice + " at or below the stop " + row.stop(), now)` and return `Outcome.FAILED` (or `unchanged` if `markFailed` returns false), like `failed` does. Use the execution's own stop (`row.stop()`), not the add-on kept stop. Build the service in the test as `ExecutionServiceTest` does. Add a bullet under `## Backlog run (December 2026)`.

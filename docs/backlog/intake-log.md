@@ -103,3 +103,11 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261205-7 ← docs/backlog/proposals/2026-12-05-user.md#7 «The earnings-blackout rejection says what it blocks and until when»
 - accepted: AUTO-20261205-8 ← docs/backlog/proposals/2026-12-05-user.md#8 «The BUY prompt says how the trade will exit»
 - accepted: AUTO-20261205-9 ← docs/backlog/proposals/2026-12-05-user.md#9 «README: how to read a signal message»
+- accepted: AUTO-20261205-10 ← docs/backlog/proposals/2026-12-05-analyst.md#1 «A BUY without a market price is REJECTED, never priced at the model's entry»
+- accepted: AUTO-20261205-11 ← docs/backlog/proposals/2026-12-05-analyst.md#2 «A partial SELL keeps the stop on the shares still held»
+- accepted: AUTO-20261205-12 ← docs/backlog/proposals/2026-12-05-analyst.md#3 «An AUTO execution that never gets a price expires at the timeout»
+- accepted: AUTO-20261205-13 ← docs/backlog/proposals/2026-12-05-analyst.md#4 «A SELL of a symbol not held is REJECTED before it is submitted»
+- accepted: AUTO-20261205-14 ← docs/backlog/proposals/2026-12-05-analyst.md#5 «A gain-taking SELL's holding check uses the market price, not the model's»
+- accepted: AUTO-20261205-15 ← docs/backlog/proposals/2026-12-05-analyst.md#6 «Autonomous mode refuses to start without the market data feed»
+- accepted: AUTO-20261205-16 ← docs/backlog/proposals/2026-12-05-analyst.md#7 «AUTO does not fill a BUY while the US market is closed»
+- accepted: AUTO-20261205-17 ← docs/backlog/proposals/2026-12-05-analyst.md#8 «A BUY filled at or below its stop is refused»
