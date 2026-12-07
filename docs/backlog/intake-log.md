@@ -130,3 +130,20 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261206-15 ← docs/backlog/proposals/2026-12-06-analyst.md#8 «A negative earnings blackout fails at startup instead of switching it off»
 - accepted: AUTO-20261206-16 ← docs/backlog/proposals/2026-12-06-analyst.md#9 «Pin README's "defaults are off" against application.yml»
 - accepted: AUTO-20261206-17 ← docs/backlog/proposals/2026-12-06-analyst.md#10 «A check that every external call has a retry and a circuit breaker»
+
+## 2026-12-07
+- accepted: AUTO-20261207-1 ← docs/backlog/proposals/2026-12-07-user.md#1 «The bot answers only the configured chat»
+- accepted: AUTO-20261207-2 ← docs/backlog/proposals/2026-12-07-user.md#2 «Commands still work while the bot waits for a fill price»
+- accepted: AUTO-20261207-3 ← docs/backlog/proposals/2026-12-07-user.md#3 «/portfolio and /pnl say so when they fail for any reason, not only a feed failure»
+- accepted: AUTO-20261207-4 ← docs/backlog/proposals/2026-12-07-user.md#4 «A nightly review that cannot be built is reported, not lost»
+- accepted: AUTO-20261207-5 ← docs/backlog/proposals/2026-12-07-user.md#5 «The operator hears when an execution expires or is auto-filled»
+- accepted: AUTO-20261207-6 ← docs/backlog/proposals/2026-12-07-user.md#6 «The prompt shows its execution number and when it expires»
+- accepted: AUTO-20261207-7 ← docs/backlog/proposals/2026-12-07-user.md#7 «/help and /start list the commands and how to confirm a trade»
+- accepted: AUTO-20261207-8 ← docs/backlog/proposals/2026-12-07-user.md#8 «Pressing Executed on a second prompt says the first one no longer waits for a price»
+- accepted: AUTO-20261207-9 ← docs/backlog/proposals/2026-12-07-user.md#9 «"Fill failed" never says "null"»
+- accepted: AUTO-20261207-10 ← docs/backlog/proposals/2026-12-07-user.md#10 «A HOLD message says there is nothing to confirm and what triggered it»
+- accepted: AUTO-20261207-11 ← docs/backlog/proposals/2026-12-07-user.md#11 «The nightly review's trade lines show the currency, the R result, and no "realized 0" on a BUY»
+- accepted: AUTO-20261207-12 ← docs/backlog/proposals/2026-12-07-user.md#12 «The nightly summary rounds its tenge amounts and says P&L is gross»
+- accepted: AUTO-20261207-13 ← docs/backlog/proposals/2026-12-07-user.md#13 «The nightly review's latency line says what it measures and shows nothing when there were no fills»
+- accepted: AUTO-20261207-14 ← docs/backlog/proposals/2026-12-07-user.md#14 «A model SELL's prompt says it is Claude's SELL and what Skipped means»
+- accepted: AUTO-20261207-15 ← docs/backlog/proposals/2026-12-07-user.md#15 «README: how the operator confirms a trade»
