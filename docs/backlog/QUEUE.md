@@ -3956,3 +3956,147 @@ Why: with no feed `PaperPortfolioReader.java:83-86` silently values every positi
 In `TelegramConfig` pass `ObjectProvider<MarketDataFeed>` (or a boolean computed from it) into the bot; in the
 `/portfolio` case insert the note when `getIfAvailable() == null` and `portfolio.source()` is paper. Do not change
 `PaperPortfolioReader`. New test covers the note text only.
+
+### AUTO-20261206-8 — A model number with a huge exponent is refused before it reaches the live path
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/decision/ClaudeVerdictParser.java`, `adapters/src/test/java/io/github/signalbot/decision/ClaudeVerdictParserExponentTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.decision.*'`
+- expect: green, existing decision tests unchanged; the new test failed (timed out) before the fix: a BUY reply with `"stop": "1e-100000000"`, with `"quantity": "1e100000000"` or with `"entry": "1E+400"` makes `parse` throw `DecisionFailedException` whose message names the field and contains `out of range`, within 1 s (`assertTimeoutPreemptively`); `"stop": "97.125"`, `"quantity": 12`, `"entry": "1.5E+2"` and `"takeProfit": 0.0001` parse as today
+- source: docs/backlog/proposals/2026-12-06-analyst.md#1
+- added: 2026-12-06
+- priority: bug
+
+Why: `ClaudeVerdictParser.decimalOrNull` (ClaudeVerdictParser.java:87) turns any JSON number or numeric string into a `BigDecimal` with no bound on its scale. Exact `BigDecimal` arithmetic then expands it: `StopPolicy.forBuy` computes `entry.subtract(claudeStop)` (StopPolicy.java:42, `withinBand`), and `BuySizing` floors Claude's quantity with `setScale(0, FLOOR)` (BuySizing.java:49, :72). Checked in this run on JDK 21: `new BigDecimal("100").subtract(new BigDecimal("1e-100000000"))` did not finish in 120 s with `-Xmx512m`. The model's answer is shaped by outside text (news headlines, D-009: "text from outside is data"), so one odd reply stalls the trigger thread (or ends in `OutOfMemoryError`) instead of failing as "no usable answer" (D-001). The same class of bug was fixed for the run log (AUTO-20261201-6).
+
+Decided without Aika: what range a model number may have; options (a) refuse a number whose `scale()` is above 12 or below −12, or whose `precision()` is above 30, (b) round every number to 6 decimals, (c) leave it; chosen (a) because a price or share count never needs more and refusing keeps D-001 (an unusable answer throws, never a substituted value); undo by removing the check in `decimalOrNull`.
+
+What to do: in `decimalOrNull`, after `new BigDecimal(t)` (parsing itself is fast), throw `new DecisionFailedException("'" + field + "' is out of range: " + abbreviate(t))` when the bounds above are broken. Keep `abbreviate` for the message (the text may be long). Do not touch confidence (parsed as `double`). Add one bullet at the end of `## Backlog run (December 2026)` in DECISIONS.md with the choice and the undo. New test file only.
+
+### AUTO-20261206-9 — A BUY fill that would risk more than the 2 % hard cap is refused
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillHardCapTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged; a PENDING BUY with stop 96 and sizing `riskPerShare` 4 (entry 100) filled at 104 (risk per share 8 = twice the sized one) is filled as today; filled at 104.01 (by `fill` or `fillAtLastPrice`) books nothing (`paperWallet.applyAt`, `guardStore.upsert`, `exitGuard.arm*` never called), the row is marked FAILED with a reason containing `hard cap`, and the result is `Outcome.FAILED`; a BUY without sizing facts (`row.sizing() == null` or `riskPerShare` null) and every SELL are filled as today
+- source: docs/backlog/proposals/2026-12-06-analyst.md#2
+- added: 2026-12-06
+- priority: bug
+
+Why: D-003 (DECISIONS.md:263–299) sizes the BUY so its risk is 1R = 1 % of total value, "hard cap 2%" (README.md:87), from the entry price at verdict time (LiveDecisionHandler.java:191, :237–256). The fill comes later, at the operator's typed price or, in AUTO, the last price after `auto-fill-delay` (ExecutionService.java:104–123), and `applyFill` books any price above zero with the quantity sized for the old entry (ExecutionService.java:155–173). The real risk of the trade is `(fill − stop) × qty`: once the fill is more than `riskPerShare × cap / risk` (= 2× with `RiskLimits.defaults()`, the live limits, TriggerConfig.java:32) above the stop, the trade risks more than the hard cap D-003 says code never exceeds. A price typed in tenge for a USD stock (the slip AUTO-20261201-17 describes) is booked the same way, at ~450× the entry. The journal's 1R stays the sized one (`executions.risk_kzt`), so such a trade's loss at the stop is recorded as −2R or worse. The 2026-12-05 analyst proposal "A BUY filled at or below its stop is refused" closes the other side; this one closes the top.
+
+Decided without Aika: what happens to a BUY fill above the hard cap; options (a) refuse it (FAILED, nothing booked), (b) re-size at the fill price, (c) book it (today); chosen (a) because it adds no new rule or parameter (the factor comes from `RiskLimits`), books nothing, and matches the sibling proposal's handling; undo by removing the guard.
+
+What to do: in `applyFill`, before the transaction, for `row.action() == Action.BUY` with `row.stop()`, `row.sizing()` and `row.sizing().riskPerShare()` all non-null: compute `max = riskPerShare × limits.riskPerTradeCapPct() ÷ limits.riskPerTradePct()` with `limits = RiskLimits.defaults()` (scale 10, HALF_UP); if `fillPrice − row.stop() > max`, call `store.markFailed(row.id(), "fill " + fillPrice + " risks more than the " + cap% + " hard cap (stop " + stop + ")", now)` and return `Outcome.FAILED` (or `unchanged` if `markFailed` returns false), like `failed` does. Use the execution's own stop, not the add-on kept stop. If the sibling proposal's guard has landed, put this check next to it. Build the service in the test as `ExecutionServiceTest` does. Add one bullet under `## Backlog run (December 2026)`.
+
+### AUTO-20261206-10 — A position sold in parts counts as one trade in the expectancy
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/review/ClosedPositions.java`, `application/src/test/java/io/github/signalbot/application/review/ClosedPositionsTest.java`, `adapters/src/main/java/io/github/signalbot/persistence/TradeQueryStore.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.review.*' && ./gradlew :adapters:test --tests 'io.github.signalbot.review.*' --tests 'io.github.signalbot.autonomous.*' --tests 'io.github.signalbot.persistence.*'`
+- expect: green, existing tests unchanged; `ClosedPositions.of(fills)` over BUY 10 → SELL 5 (R 1.0) → SELL 5 (R 1.0) of one symbol gives one closed result 2.0 and 0 without R; BUY 10 → SELL 4 (R 0.5) still open gives no result; BUY 10 → SELL 5 (R null) → SELL 5 (R 1.0) gives no result and 1 without R; two symbols interleaved are kept apart; a SELL with nothing tracked as held counts alone, as today; with only whole-position SELLs the results equal today's list
+- source: docs/backlog/proposals/2026-12-06-analyst.md#3
+- added: 2026-12-06
+- priority: bug
+
+Why: `PaperWalletImpl.resultR` (PaperWalletImpl.java:149–171) measures every SELL, also a partial one, against the whole position's 1R (`RMultiple`: "closed (or reduced) position"), so the R values of a position's SELLs add up to its result. But `TradeQueryStore.closedResultsR` (TradeQueryStore.java:86–94) returns one value per SELL and `Expectancy.of` treats each as a trade (NightlyReviewJob.java:135, AutonomousMode.java:88). A position sold in two halves at +1R each is shown as n = 2, E = 1R instead of one trade of +2R; win rate, n and E — the numbers D-011's journal exists to show — are all off as soon as a model SELL (or an add-on, then an exit) splits a position. Partial SELLs are allowed (SB-202, PaperWalletSellLimitsTest).
+
+Decided without Aika: what one "trade" is in the expectancy; options (a) one closed position (BUYs until the held quantity returns to 0), R = sum of its SELLs' R, (b) one SELL (today), (c) weight each SELL by its share; chosen (a) because it is what "closed trade" means in D-003/README ("each closed trade stores its realised result in R") and the per-SELL values already sum to it; undo by restoring the two query methods.
+
+What to do: add a pure `ClosedPositions` (record `Fill(String symbol, Action action, BigDecimal quantity, BigDecimal resultR)` in, `results()` and `withoutR()` out): walk the fills in order, per symbol add BUY quantities and subtract SELL quantities; when the held quantity reaches 0 or less, close the position: all its SELLs have R → add their sum (scale 4, HALF_UP) to `results`, otherwise count one in `withoutR`. Positions still open count in neither. In `TradeQueryStore`, make `closedResultsR()` and `closedWithoutRCount()` read `SELECT sec_code, action, quantity, result_r FROM paper_trade ORDER BY filled_at, id` and return `ClosedPositions`' two values; keep their signatures and Javadoc them (the existing tests mock them). Add one bullet under `## Backlog run (December 2026)`. New test file only.
+
+### AUTO-20261206-11 — Autonomous mode refuses to start unless the portfolio source is paper
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/autonomous/AutonomousMode.java`, `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousPortfolioSourceTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green; `AutonomousModeTest` unchanged; with the switch on, the three sub-flags coherent and `signalbot.portfolio.source` FILE or PRIVATE, `start()` throws `IllegalStateException` whose message contains `portfolio.source must be paper`; with PAPER it starts and reads the journal; with the switch off and source FILE it never throws
+- source: docs/backlog/proposals/2026-12-06-analyst.md#4
+- added: 2026-12-06
+- priority: bug
+
+Why: carried over unchanged from `2026-12-04-analyst.md`, which merged on 2026-12-06 and so is never read by intake (see For Aika). D-011 (DECISIONS.md:11–57) journals the **paper** wallet: every AUTO fill books only `PaperWalletImpl`. But the `PortfolioReader` the loop reads is picked by `portfolio.source` (`PaperPortfolioReader.java:35`, `FilePortfolioReader.java:23`, or the private module). `ExitGuardHandler.handle` looks the fired symbol up in that reader (`ExitGuardHandler.java:63`, `:72–75`): a paper position missing from the file/broker portfolio is "no position held; disarmed only" — the guard is already deleted, no SELL is submitted, and the paper position runs on with no stop. `LiveDecisionHandler` also sizes from that reader's total and cash (`LiveDecisionHandler.java:231–237`, `:326–351`) while the fill lands in the paper wallet. `AutonomousMode.violations` (`AutonomousMode.java:99–111`) checks Claude, dry-run and AUTO, not the source — a half-on state D-011 says must fail fast. Decided without Aika: may autonomous paper mode run with a file or private portfolio source? options (a) refuse to start unless the source is paper, (b) make the exit handler and the live path always read the paper wallet, (c) keep it; chosen (a) because it changes no trade path and only fails a start that would trade wrongly; undo by removing the one check.
+
+What to do: add `PortfolioProperties` through a new `@Autowired` constructor; keep the existing constructor (used by `AutonomousModeTest`) delegating with `null`, meaning "not checked". Add a pure `static Optional<String> portfolioViolation(PortfolioSource source)` returning `portfolio.source must be paper (fills book the paper wallet; exits and sizing read the portfolio source)` for FILE and PRIVATE, empty for PAPER and for `null`; in `start()`, append it to the existing violations before throwing. If another proposal has meanwhile added a constructor parameter (e.g. `AlpacaProperties`), add this one to that constructor instead of creating a third. Add one bullet at the end of `## Backlog run (December 2026)` in DECISIONS.md. New test file only (plain JUnit, records built directly as `AutonomousModeTest` does).
+
+### AUTO-20261206-12 — AUTO mode refuses an auto-fill delay longer than the confirmation timeout
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/ExecutionProperties.java`, `adapters/src/test/java/io/github/signalbot/config/ExecutionPropertiesValidationTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.ExecutionPropertiesValidationTest' --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.autonomous.*'`
+- expect: green; `new ExecutionProperties(AUTO, PT30S, PT60S, 15000)` throws `IllegalArgumentException` naming `signalbot.execution.auto-fill-delay` and `signalbot.execution.timeout`; the same values in MANUAL are accepted; AUTO with delay equal to the timeout is accepted; a `null` mode, a `null` or non-positive timeout, a `null` or negative delay and `sweepMs <= 0` each throw naming the property; `(MANUAL|AUTO, PT30M, PT60S, 15000)` — the values in application.yml and in every existing test — are accepted, and all listed suites stay green
+- source: docs/backlog/proposals/2026-12-06-analyst.md#5
+- added: 2026-12-06
+- priority: bug
+
+Why: carried over unchanged from `2026-12-04-analyst.md` (never read by intake, see For Aika). `ExecutionService.sweep` (`ExecutionService.java:136–145`) takes the AUTO branch only once `age ≥ autoFillDelay`; before that the `else if` expires the row at `timeout`. The timeout comes from the environment (`EXECUTION_TIMEOUT`, application.yml:62) while the delay is 60 s (:63), so `EXECUTION_TIMEOUT=PT30S` (or any timeout below the delay) makes every AUTO execution EXPIRE before it can fill: the autonomous loop asks Claude, logs "EXPIRED" and never trades — the silent half-on state D-011 forbids. `ExecutionProperties` is a bare record (`ExecutionProperties.java:17`). At equality the sweep fills (`ExecutionSweeperTest.autoPendingPastTheTimeoutIsFilledNotExpired`), so only a delay strictly longer than the timeout is refused.
+
+What to do: add a compact constructor that throws `IllegalArgumentException("signalbot.execution.<property> …: <value>")` for the cases in `expect`. Change no default and no other class. New test file only (plain JUnit, no Spring context).
+
+### AUTO-20261206-13 — A model SELL is whole shares
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSellWholeSharesTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecisionSellWholeSharesTest' --tests 'io.github.signalbot.trigger.*'`
+- expect: green; the new test failed before the fix: a SELL verdict of quantity 2.5 for a held symbol is submitted with quantity 2; a SELL of 0.4 is REJECTED with a message containing `below one share` and never submitted; a SELL of 7 is submitted with 7 as today; every existing test in `io.github.signalbot.trigger` unchanged and green
+- source: docs/backlog/proposals/2026-12-06-analyst.md#6
+- added: 2026-12-06
+- priority: bug
+
+Why: carried over unchanged from `2026-12-04-analyst.md` (never read by intake, see For Aika). D-003 (DECISIONS.md:283) says "Whole shares only". The parser accepts any positive decimal quantity (`ClaudeVerdictParser.java:45–47`); the BUY path floors it (`BuySizing.java:48–49`), but the SELL branch submits Claude's number unchanged (`LiveDecisionHandler.java:180–183`) and the paper wallet sells `min(quantity, held)`. A model SELL of 2.5 of a 10-share position leaves 7.5 shares in the paper wallet, and every later result in R, exit SELL and portfolio value carries the fraction. Decided without Aika: how is a fractional model SELL quantity made whole? options (a) floor, (b) reject the verdict, (c) round half up; chosen (a) because the model may only lower a trade (D-009) and flooring never sells more than it asked; undo by removing the floor (two lines).
+
+What to do: in the SELL branch of `handle`, before `allowedByLimits`, build the verdict with `quantity.setScale(0, RoundingMode.FLOOR)`; if that is below 1, `reject(verdict, "SELL quantity " + q + " is below one share")` and return; submit the floored verdict. Leave the BUY path, `ExitGuardHandler` and the wallet alone. If a proposal capping a SELL at the held quantity has landed, floor after its cap. Add one bullet at the end of `## Backlog run (December 2026)` in DECISIONS.md. New test file only, built like `LiveDecisionEarningsBlackoutTest` (mocks, real `RiskLimitEvaluator`).
+
+### AUTO-20261206-14 — The price-move trigger refuses a zero, negative or missing threshold or window
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/trigger/TriggerSettings.java`, `application/src/test/java/io/github/signalbot/application/trigger/TriggerSettingsValidationTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.trigger.*' && ./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.trigger.*'`
+- expect: green; `new TriggerSettings(0, 15m)`, `(-0.03, 15m)`, `(null, 15m)`, `(0.03, 0m)`, `(0.03, -1m)` and `(0.03, null)` each throw `IllegalArgumentException` (or `NullPointerException`) naming `priceMovePct` / `priceWindow` and the value; `(0.03, 15m)` — used by every existing test and by application.yml:53–54 — is accepted; all listed suites green
+- source: docs/backlog/proposals/2026-12-06-analyst.md#7
+- added: 2026-12-06
+- priority: bug
+
+Why: carried over unchanged from `2026-12-04-analyst.md` (never read by intake, see For Aika). `TriggerConfig.triggerEvaluator` (`TriggerConfig.java:20–21`) builds the settings straight from `TriggerProperties`, a bare record. With `price-move-pct: 0` the check `movePct ≥ priceMovePct` (`TriggerEvaluator.java:49–51`) is true on every tick, so every symbol becomes a T1 trigger and, past the 10-minute debounce, a paid Claude call per symbol every 10 minutes; with a window of 0 `expired` (`:73–75`) is true on every tick, the reference resets each time and T1 never fires, silently. `RiskLimits` already refuses impossible values in its constructor; the trigger settings do not. Nothing is tuned here, only impossible values are refused.
+
+What to do: add a compact constructor to `TriggerSettings` with `Objects.requireNonNull` and signum checks; change nothing in `TriggerEvaluator`, `TriggerProperties` or `TriggerConfig`. New test file only.
+
+### AUTO-20261206-15 — A negative earnings blackout fails at startup instead of switching it off
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/RiskProperties.java`, `adapters/src/test/java/io/github/signalbot/config/RiskPropertiesValidationTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.RiskPropertiesValidationTest' --tests 'io.github.signalbot.trigger.*'`
+- expect: green; `new RiskProperties(-1)` and `new RiskProperties(-2)` throw `IllegalArgumentException` whose message contains `signalbot.risk.earnings-blackout-trading-days` and the value; `0` (`RiskProperties.blackoutOff()`), `2` (application.yml:71) and `9` are accepted; `LiveDecisionEarningsBlackoutTest` unchanged and green
+- source: docs/backlog/proposals/2026-12-06-analyst.md#8
+- added: 2026-12-06
+- priority: bug
+
+Why: carried over unchanged from `2026-12-04-analyst.md` (never read by intake, see For Aika). D-006 (DECISIONS.md:196–216) says "N = 0 switches the blackout off (an explicit guard)". The live path treats every value `<= 0` as off (`LiveDecisionHandler.java:143`, `:264`) and so does `EarningsBlackout.blocks` (EarningsBlackout.java:26), so a typo such as `-2` silently removes the blackout while the config still looks like it sets one. D-001/D-011 ask for a loud failure instead of a silent half-on state.
+
+What to do: add a compact constructor to `RiskProperties` that refuses a negative value; change nothing else. New test file only (plain JUnit).
+
+### AUTO-20261206-16 — Pin README's "defaults are off" against application.yml
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/config/SafeDefaultsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.SafeDefaultsTest'`
+- expect: green; with no environment variables, binding `application.yml` gives `signalbot.trigger.dry-run=true`, `claude.enabled`, `alpaca.enabled`, `finnhub.enabled`, `telegram.enabled` and `autonomous.enabled` all `false`, `execution.mode=MANUAL`, `portfolio.source=PAPER` and `risk.earnings-blackout-trading-days=2`; a self-check shows the test fails when it is fed a copy of the YAML text with `${DRY_RUN:true}` replaced by `${DRY_RUN:false}`
+- source: docs/backlog/proposals/2026-12-06-analyst.md#9
+- added: 2026-12-06
+
+Why: carried over unchanged from `2026-12-04-analyst.md` (never read by intake, see For Aika). README.md:188–189 states "Defaults are **off** — the service starts in dry-run and never calls Claude or places paper trades", and D-011 says the autonomous switch defaults off. No test reads `application.yml` (grep of `adapters/src/test` for `application.yml` finds none), so a changed placeholder default — the one line between a dry run and an unattended paper loop calling a paid API — passes the build. The blackout's starting value (D-005) lives in the same file.
+
+What to do: one new test file. Load `classpath:application.yml` with `YamlPropertySourceLoader` into a `MockEnvironment` (it holds no system environment, so a CI or developer variable cannot leak in), then `new Binder(ConfigurationPropertySources.from(env.getPropertySources()), new PropertySourcesPlaceholdersResolver(env))` and bind each record (`TriggerProperties`, `ClaudeProperties`, `AlpacaProperties`, `FinnhubProperties`, `TelegramProperties`, `ExecutionProperties`, `AutonomousProperties`, `PortfolioProperties`, `RiskProperties`) by its prefix. For the self-check, load the same loader from a `ByteArrayResource` of the edited text. No main code changes; do not start a Spring context.
+
+### AUTO-20261206-17 — A check that every external call has a retry and a circuit breaker
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/ResilienceAnnotationsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.ResilienceAnnotationsTest'`
+- expect: green; for `ClaudeClient`, `TelegramSender`, `AlpacaMarketDataFeed`, `AlpacaPriceHistory`, `AlpacaMarketClock`, `FinnhubNewsFeed` and `FinnhubEarningsCalendar` every public instance method declared in the class carries `@Retry` and `@CircuitBreaker` with the same name (Finnhub's also `@RateLimiter("finnhub")`), except `AlpacaMarketDataFeed.subscribe` (a websocket, listed with its reason); each name has a `resilience4j.retry.instances.<name>` and `circuitbreaker.instances.<name>` entry in `application.yml`; every class under `adapters/src/main/java` with a constructor parameter of type `RestClient` is in that list or in an explicit exemption list (`ScreenRunner`, the one-off CLI); a self-test shows the check flags a method without `@Retry`
+- source: docs/backlog/proposals/2026-12-06-analyst.md#10
+- added: 2026-12-06
+
+Why: carried over unchanged from `2026-12-04-analyst.md` (never read by intake, see For Aika). README.md:69 promises "Resilience4j (retry + circuit breaker on every external call)". Today the annotations are there by hand (`ClaudeClient.java:28–29`, `AlpacaPriceHistory.java:46–47`, `FinnhubNewsFeed.java:35–37`, …), but no test checks them: a new adapter method or a new client (BT-020's assets list, BT-028's EDGAR client are queued) can call out with no retry, no breaker and, for Finnhub, no rate limit against the free plan's 60 calls/minute.
+
+What to do: one new test file, plain JUnit with reflection and `java.nio.file` (sources read relative to the module directory; fail if the directory is missing so the check cannot pass on nothing). No main code changes. If a method in the list lacks an annotation today, do not fix it here: record it in `docs/backlog/tech-debt/` and exempt it by name with that note's file name.
