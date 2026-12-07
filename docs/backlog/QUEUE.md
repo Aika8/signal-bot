@@ -4100,3 +4100,247 @@ What to do: one new test file. Load `classpath:application.yml` with `YamlProper
 Why: carried over unchanged from `2026-12-04-analyst.md` (never read by intake, see For Aika). README.md:69 promises "Resilience4j (retry + circuit breaker on every external call)". Today the annotations are there by hand (`ClaudeClient.java:28–29`, `AlpacaPriceHistory.java:46–47`, `FinnhubNewsFeed.java:35–37`, …), but no test checks them: a new adapter method or a new client (BT-020's assets list, BT-028's EDGAR client are queued) can call out with no retry, no breaker and, for Finnhub, no rate limit against the free plan's 60 calls/minute.
 
 What to do: one new test file, plain JUnit with reflection and `java.nio.file` (sources read relative to the module directory; fail if the directory is missing so the check cannot pass on nothing). No main code changes. If a method in the list lacks an annotation today, do not fix it here: record it in `docs/backlog/tech-debt/` and exempt it by name with that note's file name.
+
+### AUTO-20261207-1 — The bot answers only the configured chat
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotChatGuardTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, existing tests unchanged; with allowed chat `42`, `/portfolio` from chat `42` calls `accountQuery.snapshot()` and sends the text to `42`; `/portfolio` and `/pnl` from chat `999` send nothing and never call `accountQuery`; an `exec:FILL:7` or `exec:SKIP:7` callback from chat `999` never calls `executionService`; with a blank allowed chat every update is ignored
+- source: docs/backlog/proposals/2026-12-07-user.md#1
+- added: 2026-12-07
+- priority: bug
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; still true on main. `SignalBotTelegramBot.java:61-91` acts on every update from any chat: `handleText` answers `/portfolio` (holdings, cash, and with `portfolio.source=private` the real broker holdings, `:81-82`) and `/pnl` to whoever writes to the bot, and `handleCallback` (`:115-133`) acts for whoever presses a button. Outgoing messages are restricted to `signalbot.telegram.chat-id` (`TelegramNotifier.java:34`, `TelegramExecutionGateway.java:44`, `TelegramProperties.java:7`); incoming ones are not. A bot username is easy to find; as the operator I assumed the bot was mine only.
+
+Add a `String allowedChatId` constructor parameter (last), passed as `props.chatId()` in `TelegramConfig`. At the top
+of `onUpdateReceived`, take the chat id of the message or of the callback's message; if `allowedChatId` is blank or
+the id differs, log one WARN with the foreign chat id and return without replying (a reply would confirm the bot
+exists). Nothing else in the bot changes. Decided without Aika: silent ignore, blank chat id = nobody; undo by
+removing the check. Other tests only mock the bot (`TelegramNotifierSplitTest`, `TrailingExitHandlerTest`), so the
+constructor change does not affect them.
+
+### AUTO-20261207-2 — Commands still work while the bot waits for a fill price
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotCommandWhileAwaitingTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; after pressing Executed on PENDING execution 7, sending `/portfolio` replies with the portfolio text (not `Invalid price…`), calls neither `fill` nor `fillAtLastPrice`, and a following `151.5` still calls `executionService.fill(7, 151.5)`; `ok` and a number behave as today
+- source: docs/backlog/proposals/2026-12-07-user.md#2
+- added: 2026-12-07
+- priority: bug
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; still true. `SignalBotTelegramBot.java:74-77` sends every text to `resolveFillPrice` while an execution awaits a price, so `/portfolio` or `/pnl` — exactly what I check before typing a fill price ("do I have the cash?") — answers `Invalid price. Reply with a number, or 'ok' for last price.` (`:111`). The only way out is to give a price or press Skipped.
+
+In `handleText` only: when the text starts with `/`, handle it as a command (the existing `switch`) and keep the
+awaited execution in `awaitingPrice`; any other text goes to `resolveFillPrice` as today. Do not change the price
+parsing (AUTO-20261201-18 and AUTO-20261206-3/-4 do).
+
+### AUTO-20261207-3 — /portfolio and /pnl say so when they fail for any reason, not only a feed failure
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotCommandFailureTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; `accountQuery.snapshot()` throwing `new DataAccessResourceFailureException("db down")` makes `/portfolio` reply `⚠️ /portfolio unavailable: internal error (DataAccessResourceFailureException); see the log`; `dailyPnl.realizedOn` throwing `new IllegalStateException()` makes `/pnl` reply `⚠️ /pnl unavailable: internal error (IllegalStateException); see the log`; a `SourceFailureException("alpaca down")` gives today's text `⚠️ /portfolio unavailable: alpaca down`
+- source: docs/backlog/proposals/2026-12-07-user.md#3
+- added: 2026-12-07
+- priority: bug
+
+Why: `SignalBotTelegramBot.java:87` catches only `SourceFailureException`; anything else (the database down, a bug in a formatter, a missing FX rate) escapes to `onUpdateReceived` (`:68-70`), which only logs a WARN. I type `/portfolio` and get silence — I cannot tell a dead bot from a broken command.
+
+In `handleText`, after the existing `catch (SourceFailureException e)`, add `catch (RuntimeException e)`: log at
+ERROR with the exception and send the text from `expect` (class simple name only — no raw exception message, it may
+carry SQL or a URL). Keep the SourceFailure text as it is. Decided without Aika: simple name only; undo by deleting
+the catch.
+
+### AUTO-20261207-4 — A nightly review that cannot be built is reported, not lost
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewFailureTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, existing review tests unchanged; with a `PortfolioReader` whose `read()` throws `new SourceFailureException("alpaca down")`, `run()` does not throw, sends exactly one message `Daily review 2026-12-07 could not be built: alpaca down. Nothing stored; see the log.` (date = the Almaty day of the run) and does not call `reviewStore.upsert`; an exception with a blank message shows its simple class name instead
+- source: docs/backlog/proposals/2026-12-07-user.md#4
+- added: 2026-12-07
+- priority: bug
+
+Why: `NightlyReviewJob.java:95-96` builds the summary outside any `try`: `buildSummary` reads the portfolio (`:115`) and `heldWithoutStop` reads it again (`:151`); a feed or database failure throws out of the `@Scheduled` `run()`, so nothing is stored and nothing is pushed. My evening message simply does not come, and a missing message reads the same as "the bot is down".
+
+Wrap the two lines that build `computed` and `summary` in `try { … } catch (RuntimeException e)`: log at ERROR with
+the exception, push the text from `expect` through the existing `push` path (so the "no bot / no chat id" branch
+still only logs; `push` adds its `Daily review\n` header — build the failure text without it, or pass it so the
+header is not doubled) and return. Build the job as `NightlyReviewUnguardedTest` does. If AUTO-20261128-2 (one
+portfolio read) is merged first, wrap its single read the same way.
+
+### AUTO-20261207-5 — The operator hears when an execution expires or is auto-filled
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionGateway.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/execution/ExecutionSweepNoticeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `ExecutionSweeperTest` and `ExecutionServiceTest` unchanged; in MANUAL a PENDING row older than the timeout that `markExpired` accepts calls `gateway.expired(1, "AAPL", BUY, 2, PT30M)` once; when `markExpired` returns false nothing is called; in AUTO a successful sweep fill calls `gateway.autoFilled(1, "AAPL", BUY, 2, 151)`; a failed or NO_PRICE auto fill calls neither; the Telegram gateway turns them into `⌛ BUY AAPL x2 — not confirmed within 30 min; EXPIRED, nothing booked.` and `AUTO: BUY AAPL x2 filled at 151 (paper).`
+- source: docs/backlog/proposals/2026-12-07-user.md#5
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; still true. `ExecutionService.java:143-144` marks an unanswered prompt EXPIRED and only logs it; `:138-141` auto-fills in AUTO mode and logs only failures. I learn about an expiry only by pressing a button later and reading `Execution 42 is already EXPIRED; nothing changed.` (`ExecutionResult.java:33`), and about an AUTO fill only from `/portfolio`. A prompt that silently died is the one I most need to know about.
+
+Add two `default` no-op methods to `ExecutionGateway`: `expired(long id, String symbol, Action action, BigDecimal
+quantity, Duration timeout)` and `autoFilled(long id, String symbol, Action action, BigDecimal quantity, BigDecimal
+price)`; existing mocks are unaffected. In `sweep`, after `markExpired` returns true call `expired`, after an AUTO
+fill with outcome FILLED call `autoFilled` (the gateway from `gateway.getIfAvailable()`, skipped when null; a
+`RuntimeException` from it is logged and the sweep goes on). `TelegramExecutionGateway` overrides both with a plain
+`sender.send` to the chat id (minutes as whole minutes; quantity and price `stripTrailingZeros().toPlainString()`).
+No constructor changes. If AUTO-20261205-12 (AUTO expiry without a price) is merged first, call `expired` there too.
+
+### AUTO-20261207-6 — The prompt shows its execution number and when it expires
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptFooterTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, `TrailingExitHandlerTest` and `ExecutionPromptFormatterTest` unchanged; with `ExecutionProperties(MANUAL, PT30M, PT60S, 15000)` the prompt for execution 21 ends with the line `#21 · unanswered after 30 min it expires and nothing is booked`; with AUTO it ends `#21 · AUTO: fills at the last price in 60 s unless Skipped`; built with the existing 4-argument constructor the text is exactly today's
+- source: docs/backlog/proposals/2026-12-07-user.md#6
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; still true. Every reply about an execution names it by number — `Execution 42 is already SKIPPED; nothing changed.`, `Fill failed: … Execution 42 marked FAILED` (`ExecutionResult.java:33-37`, `SignalBotTelegramBot.java:123-124`) — but no prompt shows the number (`ExecutionPromptFormatter.java:42-43`). Nor does a prompt say it expires (`application.yml:62`, 30 min) or that in AUTO mode it fills by itself after 60 s (`:63`) — the AUTO prompt still ends `— confirm?`.
+
+Add a 5-argument constructor taking `ExecutionProperties` (annotate it `@Autowired`; the 4-argument one stays and
+passes `null`). In `promptExecution`, when the properties are present, append `\n` + the footer from `expect` to the
+formatter's text (durations as whole minutes / seconds). Do not change `ExecutionPromptFormatter` — its tests pin
+its exact output. Decided without Aika: English, relative times (no clock); undo by deleting the footer line.
+
+### AUTO-20261207-7 — /help and /start list the commands and how to confirm a trade
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotHelpTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; `/help` and `/start` each reply with one text that contains `/portfolio`, `/pnl`, `Executed`, `Skipped`, `'ok'` and `paper`; an unknown command such as `/foo` replies `Unknown command /foo. Try /help.`; plain text that is not a command, with no price awaited, still gets no reply
+- source: docs/backlog/proposals/2026-12-07-user.md#7
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; still true. `SignalBotTelegramBot.java:85` ignores every other text, including `/start` (what Telegram sends first when one opens a bot) and `/help`. A new operator gets silence and has to read the README to learn there are two commands, what the buttons do, that `ok` means "the market feed's last price", and that nothing ever reaches a broker.
+
+Add `/help` and `/start` cases to the `switch` with a short English text (five lines at most): the two commands;
+Executed → reply with the fill price in the stock's currency or `ok` for the last price; Skipped → nothing booked;
+an unanswered prompt expires; every fill is on the paper wallet only, no order is ever placed. `default` replies the
+unknown-command line only for text starting with `/`. Decided without Aika: English only; undo by removing the cases.
+
+### AUTO-20261207-8 — Pressing Executed on a second prompt says the first one no longer waits for a price
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotSecondExecutedTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; Executed on PENDING 7, then Executed on PENDING 8 sends `Reply with the fill price, or 'ok' for last price.` preceded in the same message by the line `Execution 7 no longer waits for a price (still PENDING; press Executed on it again).`; a following `151` fills 8 only; Executed on 7 twice gives today's single text; when 7 is no longer PENDING no extra line
+- source: docs/backlog/proposals/2026-12-07-user.md#8
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; still true. `awaitingPrice` keeps one execution per chat (`SignalBotTelegramBot.java:40`) and `:127` overwrites it silently. With two prompts open (a verdict and an exit alert at once), pressing Executed on both leaves the first PENDING with nobody waiting for its price; it then expires unbooked, and I believed I had answered it.
+
+In `handleCallback`, `exec:FILL` branch only: before `put`, read the previous id; if it is non-null, different, and
+`executionService.state(prev)` is PENDING, prefix the line from `expect`. If AUTO-20261201-17 is merged first (it
+names the trade in the price request), keep its text and only add the prefix line.
+
+### AUTO-20261207-9 — "Fill failed" never says "null"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/ExecutionFailedReasonTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged; a paper wallet throwing `new NullPointerException()` makes `fill(5, 151)` return FAILED with message `Fill failed: NullPointerException. Execution 5 marked FAILED; paper wallet unchanged.` and calls `markFailed(5, "NullPointerException", …)`; a wallet throwing `IllegalStateException("No position to sell for AAPL")` gives today's message
+- source: docs/backlog/proposals/2026-12-07-user.md#9
+- added: 2026-12-07
+- priority: bug
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; AUTO-20261205-4 fixes the same "(null)" only in `LiveDecisionHandler`. `ExecutionService.java:243` takes `e.getMessage()` as the reason; an exception without a message reaches me as `Fill failed: null. Execution 5 marked FAILED; paper wallet unchanged.` (`ExecutionResult.java:36`) and is stored as the FAILED reason `null`.
+
+In `failed` only: reason = the message when non-blank, otherwise `e.getClass().getSimpleName()`. The log line keeps
+the exception. New test file; build the service as `ExecutionServiceTest` does.
+
+### AUTO-20261207-10 — A HOLD message says there is nothing to confirm and what triggered it
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionHoldTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, existing tests unchanged; a HOLD verdict for a signal with reason `price moved +3.2% in 15m` notifies the summary `HOLD: no trade, nothing to confirm. Trigger: price moved +3.2% in 15m`; a signal with a null or blank reason gives `HOLD: no trade, nothing to confirm.`; nothing is submitted
+- source: docs/backlog/proposals/2026-12-07-user.md#10
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; still true. `LiveDecisionHandler.java:173` notifies a HOLD with the summary `"HOLD"`, so the message ends with a lone `HOLD` line under the rationale (`TelegramNotifierRejectedFirstTest.java:78`: `HOLD AAPL x50 @ 190.50 / confidence: 0.7 / Wait. / HOLD`). The trigger that woke the bot (`signal.reason()`) is never shown, so a HOLD arriving out of nowhere reads like noise.
+
+Change only the summary argument at `:173`, built from `signal.reason()` (`handle` has `signal`; pass it into the
+branch if needed). `TelegramNotifier` stays as it is. New test built as `LiveDecisionHandlerAtrTest` builds the
+handler, capturing `notifier.send(same(verdict), summary.capture())`.
+
+### AUTO-20261207-11 — The nightly review's trade lines show the currency, the R result, and no "realized 0" on a BUY
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/TradeQueryStore.java`, `adapters/src/main/java/io/github/signalbot/persistence/TradeSummaryLine.java`, `adapters/src/test/java/io/github/signalbot/persistence/TradeSummaryLineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.TradeSummaryLineTest'`
+- expect: green; `TradeSummaryLine.format("BUY","AAPL",5,190.5,0,"USD",null)` is `BUY AAPL x5 @ 190.5 USD`; `format("SELL","AAPL",5,120,21000,"USD",1.2)` is `SELL AAPL x5 @ 120 USD, realized +21000.00 KZT (before fees and tax), result +1.20R`; a SELL with null `result_r` has no `result` part; a losing SELL shows `-` on both
+- source: docs/backlog/proposals/2026-12-07-user.md#11
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-02-user.md`, never taken in; still true. `TradeQueryStore.java:48-52` formats every trade as `%s %s x%s @ %s (realized %s KZT)`: a BUY reads `BUY AAPL x5 @ 190.5 (realized 0 KZT)` — "realized 0" on an opening trade looks like a result; the fill price has no currency next to a KZT number; and the trade's result in R, stored on the row (`paper_trade.result_r`, `V7__atr_sizing_trailing.sql:23`; `paper_trade.currency`, `V1__baseline.sql:37`), is not shown.
+
+Move the formatting into a new pure `final class TradeSummaryLine` with one static `format(action, symbol, quantity,
+price, realizedKzt, currency, resultR)` (BigDecimals, strings); prices `stripTrailingZeros().toPlainString()` as today,
+KZT two decimals HALF_UP with a sign, R two decimals with a sign. In `summariesBetween` add `currency, result_r` to the
+SELECT and call it. Do not change any migration. The query is covered by the Testcontainers tests in CI; the new test
+covers the text without a database.
+
+### AUTO-20261207-12 — The nightly summary rounds its tenge amounts and says P&L is gross
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewAmountsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, existing NightlyReview tests unchanged; with total `5250000.0000` and realized `1234.5000` the summary has `Portfolio total: 5250000.00 KZT` and `Realized P&L today (Almaty day; before fees and tax): 1234.50 KZT`; the fee line shows two decimals per amount; null totals print `unknown`, not `null`
+- source: docs/backlog/proposals/2026-12-07-user.md#12
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-02-user.md`, never taken in; still true. `NightlyReviewJob.java:115-127` appends the raw `BigDecimal`s; the portfolio total and the fees carry scale 4 (`PaperPortfolioReader.java:75`, `FeeModel.java:40`), so I read `5250000.0000 KZT` — tiyn have two decimals, the extra digits look like precision that is not there. "Realized P&L today" is gross (`PaperWalletImpl`), the gap AUTO-20261201-14 labels in `/pnl`, here in the other place it is shown.
+
+Add one private `kzt(BigDecimal)` helper (null → `unknown`, else two decimals HALF_UP, plain string) and use it for
+those amounts; change the realized label as in `expect`. Nothing else in the summary changes (slippage and latency
+have their own tasks). New test file only.
+
+### AUTO-20261207-13 — The nightly review's latency line says what it measures and shows nothing when there were no fills
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewLatencyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing review and `LatencyStats` tests unchanged; with latencies `[12000, 95000, 30000]` the line is `Prompt-to-fill time median/max: 30 s / 1 min 35 s`; with no fills it is `Prompt-to-fill time median/max: no fills`; `LatencyStats` itself is not changed
+- source: docs/backlog/proposals/2026-12-07-user.md#13
+- added: 2026-12-07
+
+Why: `NightlyReviewJob.java:121-122` prints `Latency median/max (ms): 0 / 0` on a day without fills, because `LatencyStats.max/median` return `0` for an empty list (`LatencyStats.java:12`) — that reads as "answered instantly", not "nothing filled". "Latency" is never explained (it is the time from the prompt to the fill, `ExecutionService.applyFill`: `pushedAt` → now, i.e. how long I took to answer), and in milliseconds a 4-minute answer is `240000`.
+
+In `buildSummary` only: if the list is empty print `no fills`; otherwise format each value as whole seconds below a
+minute and `M min S s` above (a private helper). Label as in `expect`. Decided without Aika: seconds resolution;
+undo by restoring the line. Build the job as `NightlyReviewUnguardedTest` does.
+
+### AUTO-20261207-14 — A model SELL's prompt says it is Claude's SELL and what Skipped means
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptSellSourceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, `ExecutionPromptFormatterTest` and `TrailingExitHandlerTest` unchanged; a stored row with source VERDICT and action SELL prompts `SELL AAPL x5 (ref 120.00) — confirm?` followed by the line `Claude's SELL (no stop or trailing exit hit). Skipped = keep the position`; a row with source EXIT is byte-for-byte today's text; a BUY is unchanged; a row that cannot be read gives today's text
+- source: docs/backlog/proposals/2026-12-07-user.md#14
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-02-user.md`, never taken in; still true. The prompt for a SELL is one line, `SELL AAPL x7 (ref 190.00) — confirm?` (`ExecutionPromptFormatter.java:42-48`), whether it came from Claude's opinion or a protective exit (`ExecutionSource.EXIT`). For a BUY the prompt explains Skipped (`:60`); for a SELL it does not. The gateway already reads the row, which carries `source` (`TelegramExecutionGateway.java:48`, `ExecutionStore.java:21-24`).
+
+Add an overload `format(..., BigDecimal limitPrice, ExecutionSource source)`; the existing overloads delegate with
+`null` (no extra line), so existing tests stay green. Only `action == SELL && source == VERDICT` adds the line. In the
+gateway pass `row.map(ExecutionRow::source).orElse(null)`. Decided without Aika: English, one line, nothing for EXIT
+(the exit alert already precedes it); undo by deleting the condition.
+
+### AUTO-20261207-15 — README: how the operator confirms a trade
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `grep -n '^## Confirming a trade' README.md && grep -n 'EXECUTION_TIMEOUT' README.md`
+- expect: both found; the new section lists Executed, Skipped, the fill-price reply and `ok`, the states PENDING / FILLED / SKIPPED / EXPIRED / FAILED with one line each, and AUTO mode; no other README line changes
+- source: docs/backlog/proposals/2026-12-07-user.md#15
+- added: 2026-12-07
+
+Why: first proposed in `2026-12-03-user.md`, never taken in; still true. README names the flow only in passing (the V4 row "PENDING → FILLED / SKIPPED / EXPIRED" and the AUTO env row); nowhere does it say that Executed asks for the price I actually got, in the stock's currency, that `ok` takes the market feed's last price, that a prompt expires after `EXECUTION_TIMEOUT` (30 min, `application.yml:62`), that FAILED means the paper wallet refused and nothing was booked, or that a trade made at the broker after expiry cannot be booked any more.
+
+Add a short section `## Confirming a trade` after the risk section: the steps and states as in `expect`, each one
+sentence, citing `ExecutionService` and `application.yml` `signalbot.execution`. Docs only; describe today's
+behaviour, not the proposals above.
