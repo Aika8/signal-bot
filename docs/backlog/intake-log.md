@@ -120,3 +120,13 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261206-5 ← docs/backlog/proposals/2026-12-06-user.md#5 «/pnl shows the change since the starting cash»
 - accepted: AUTO-20261206-6 ← docs/backlog/proposals/2026-12-06-user.md#6 «/portfolio still shows the cash when a price is unavailable»
 - accepted: AUTO-20261206-7 ← docs/backlog/proposals/2026-12-06-user.md#7 «/portfolio says when positions are valued at their entry price for lack of a market data feed»
+- accepted: AUTO-20261206-8 ← docs/backlog/proposals/2026-12-06-analyst.md#1 «A model number with a huge exponent is refused before it reaches the live path»
+- accepted: AUTO-20261206-9 ← docs/backlog/proposals/2026-12-06-analyst.md#2 «A BUY fill that would risk more than the 2 % hard cap is refused»
+- accepted: AUTO-20261206-10 ← docs/backlog/proposals/2026-12-06-analyst.md#3 «A position sold in parts counts as one trade in the expectancy»
+- accepted: AUTO-20261206-11 ← docs/backlog/proposals/2026-12-06-analyst.md#4 «Autonomous mode refuses to start unless the portfolio source is paper»
+- accepted: AUTO-20261206-12 ← docs/backlog/proposals/2026-12-06-analyst.md#5 «AUTO mode refuses an auto-fill delay longer than the confirmation timeout»
+- accepted: AUTO-20261206-13 ← docs/backlog/proposals/2026-12-06-analyst.md#6 «A model SELL is whole shares»
+- accepted: AUTO-20261206-14 ← docs/backlog/proposals/2026-12-06-analyst.md#7 «The price-move trigger refuses a zero, negative or missing threshold or window»
+- accepted: AUTO-20261206-15 ← docs/backlog/proposals/2026-12-06-analyst.md#8 «A negative earnings blackout fails at startup instead of switching it off»
+- accepted: AUTO-20261206-16 ← docs/backlog/proposals/2026-12-06-analyst.md#9 «Pin README's "defaults are off" against application.yml»
+- accepted: AUTO-20261206-17 ← docs/backlog/proposals/2026-12-06-analyst.md#10 «A check that every external call has a retry and a circuit breaker»
