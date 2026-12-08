@@ -147,3 +147,9 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261207-13 ← docs/backlog/proposals/2026-12-07-user.md#13 «The nightly review's latency line says what it measures and shows nothing when there were no fills»
 - accepted: AUTO-20261207-14 ← docs/backlog/proposals/2026-12-07-user.md#14 «A model SELL's prompt says it is Claude's SELL and what Skipped means»
 - accepted: AUTO-20261207-15 ← docs/backlog/proposals/2026-12-07-user.md#15 «README: how the operator confirms a trade»
+
+## 2026-12-08
+- accepted: AUTO-20261208-1 ← docs/backlog/proposals/2026-12-08-user.md#1 «README's risk-limit list says what each limit counts»
+- accepted: AUTO-20261208-2 ← docs/backlog/proposals/2026-12-08-user.md#2 «/trades lists today's paper trades»
+- accepted: AUTO-20261208-3 ← docs/backlog/proposals/2026-12-08-user.md#3 «The paper wallet says at startup when the configured starting cash is not applied»
+- accepted: AUTO-20261208-4 ← docs/backlog/proposals/2026-12-08-user.md#4 «/portfolio shows a price with at most four decimals»
