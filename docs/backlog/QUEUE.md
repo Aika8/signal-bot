@@ -4344,3 +4344,82 @@ Why: first proposed in `2026-12-03-user.md`, never taken in; still true. README 
 Add a short section `## Confirming a trade` after the risk section: the steps and states as in `expect`, each one
 sentence, citing `ExecutionService` and `application.yml` `signalbot.execution`. Docs only; describe today's
 behaviour, not the proposals above.
+
+### AUTO-20261208-1 — README's risk-limit list says what each limit counts
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `grep -n 'gain-taking SELL' README.md && grep -n 'realised P&L of the Almaty day' README.md && grep -n 'every filled paper trade' README.md`
+- expect: each grep prints a line inside the "Risk limits (defaults)" list; no other section of README changes; no code changes
+- source: docs/backlog/proposals/2026-12-08-user.md#1
+- added: 2026-12-08
+- priority: bug
+
+Why: `README.md:88` says "Minimum holding period 24h before a sell", but the code applies it only to a SELL above the average entry (`RiskLimitEvaluator.java:38`, `ctx.sellRealizesGain()`; `LiveDecisionHandler.java:339-340`) — a loss-cutting SELL and an exit-guard SELL are never held back. `README.md:91` says "Daily loss stop at −3% (blocks new BUYs until next day)" — as the operator I read that as "my portfolio is down 3 %", but it counts only the realised P&L booked today, gross of fees, on the Asia/Almaty calendar day, divided by the total value now (`LiveDecisionHandler.java:333-338`, `PaperWalletImpl.java:117,139`); an open position down 10 % never trips it, and "next day" is 00:00 Almaty, in the middle of the US session. `README.md:87` "Max 2 executed trades per day" counts every row of `paper_trade` filled on the Almaty day (`TradeQueryStore.java:32-39`, `LiveDecisionHandler.java:342`), so a stop-loss or trailing exit counts as one of the two.
+
+Edit only the bullets under `## Risk limits (defaults)` (`README.md:84-91`); keep each limit and its number as it is
+(they are starting values, D-005 — do not change any). Rewrite three bullets so they say what the code does:
+- trades: "Max 2 executed trades per Almaty calendar day — every filled paper trade counts, BUY or SELL, including a
+  stop or trailing exit";
+- holding: "Minimum holding period 24h before a gain-taking SELL (a SELL above the average entry), counted from when
+  the position was opened; a SELL at or below the average entry and the exit guard's SELLs are not held back";
+- daily loss: "Daily loss stop at −3%: the realised P&L of the Almaty day (gross of fees and tax) ÷ total value now;
+  at −3% or below, new BUYs are REJECTED until 00:00 Almaty. Unrealised losses of open positions do not count."
+Read `RiskLimitEvaluator.evaluate` and `LiveDecisionHandler.riskContext` before writing; if the code says otherwise,
+write what the code does. Decided without Aika: describe today's behaviour, change none of it (whether the stop should
+also count unrealised losses is under For Aika); undo by reverting the commit.
+
+### AUTO-20261208-2 — /trades lists today's paper trades
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotTradesCommandTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, existing tests unchanged; with `tradeQuery.summariesBetween(from, to)` mocked to return `["BUY AAPL x10 @ 100 (realized 0 KZT)", "SELL AAPL x10 @ 110 (realized 52500 KZT)"]`, the text `/trades` sends `Paper trades today (Almaty day): 2\nBUY AAPL x10 @ 100 (realized 0 KZT)\nSELL AAPL x10 @ 110 (realized 52500 KZT)` to the chat, and `from`/`to` are 00:00 Almaty today and 00:00 Almaty tomorrow; an empty list sends `Paper trades today (Almaty day): none`
+- source: docs/backlog/proposals/2026-12-08-user.md#2
+- added: 2026-12-08
+
+Why: after a fill, nothing I can type shows the ledger. The bot knows only `/portfolio` and `/pnl` (`SignalBotTelegramBot.java:81-85`); `/pnl` gives one "Realized today" sum (`PaperStateFormatter.java:43-50`). When a stop or trailing exit fires overnight, or the AUTO sweeper fills a BUY, I cannot see which trades the number is made of until the nightly review — which already has the query (`TradeQueryStore.summariesBetween`, `TradeQueryStore.java:41-56`, used by `NightlyReviewJob`).
+
+Add a `TradeQueryStore tradeQuery` constructor parameter to `SignalBotTelegramBot`, after the existing ones (if
+AUTO-20261207-1 has added `allowedChatId` last, put `tradeQuery` before it), and pass the bean in `TelegramConfig`.
+Add `case "/trades"` to the `switch` in `handleText`: today = `LocalDate.now(ALMATY)` as `/pnl` does
+(`SignalBotTelegramBot.java:84`), window `[today 00:00 Almaty, tomorrow 00:00 Almaty)`, reuse `summariesBetween`
+as it is (do not write new SQL, do not change its line format — AUTO-20261207-11 may), and send the text from
+`expect`. Build the bot in the test as `2026-12-07-user.md` describes: `spy(new SignalBotTelegramBot("t", "bot", …mocks))`,
+a mocked `TelegramSender` whose `send(eq(bot), eq(chatId), captor.capture())` is checked, a telegrambots 6.9
+`Update`/`Message`/`Chat` filled with setters, then `bot.onUpdateReceived(update)`. Other tests only mock the bot, so
+the constructor change does not touch them. Decided without Aika: today only, no paging; undo by removing the case.
+
+### AUTO-20261208-3 — The paper wallet says at startup when the configured starting cash is not applied
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PaperWalletSeeder.java`, `adapters/src/test/java/io/github/signalbot/persistence/PaperWalletSeederLogTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.PaperWalletSeederLogTest'`
+- expect: green; with `trades.totalCount()` = 0 the seeder calls `cash.setBalance(KZT, 1000000)` and logs today's INFO line; with `totalCount()` = 3 it never calls `setBalance` and logs one INFO line containing `not applied`, `3 paper trades` and `1000000` (the configured seed)
+- source: docs/backlog/proposals/2026-12-08-user.md#3
+- added: 2026-12-08
+
+Why: `PaperWalletSeeder.java:97-100` sets the cash only while there are no trades and is silent otherwise. If I change `PAPER_SEED_KZT` (`application.yml:19`) after the first trade — to start over with more paper money — the new value is ignored without a word, and `/portfolio` keeps showing the old cash. I would think the setting is broken.
+
+In `run`, add an `else` branch that logs at INFO: `Paper wallet has {} paper trades; starting cash {} KZT not applied
+(it seeds only a wallet with no trades)`. Change nothing else (no reset, no comparison with the current cash). Test
+with Mockito mocks of `CashStore` and `TradeQueryStore` (both are plain classes; mocking needs no database) and a
+Logback `ListAppender` attached to the `PaperWalletSeeder` logger to read the line. Decided without Aika: INFO, not
+WARN (it is the normal state after the first trade); undo by deleting the branch.
+
+### AUTO-20261208-4 — /portfolio shows a price with at most four decimals
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterPriceDecimalsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `PaperStateFormatterTest` and `PaperStateFormatterEdgeTest` unchanged; a position with average entry `100.333333` and last `101.5` prints `- AAPL x3 @ 100.3333 -> 101.5 USD (…)`; an average of `0.123456` prints `@ 0.1235`; `400` and `378.52` print as today
+- source: docs/backlog/proposals/2026-12-08-user.md#4
+- added: 2026-12-08
+
+Why: the average entry is stored at scale 6 (`PaperWalletImpl.java:173-176`, `weightedAvg`), passed as it is to the snapshot (`PaperPortfolioReader.java:66-67`), and printed with `stripTrailingZeros` only (`PaperStateFormatter.java:27-28`). After two BUYs at 100 and one at 101 my position reads `@ 100.333333` — six decimals of a dollar price look like a bug in the wallet, not like an average.
+
+In `PaperStateFormatter`, add a `price(BigDecimal)` helper: `setScale(4, HALF_UP)`, then `stripTrailingZeros`,
+then `toPlainString` (null → `0`, as `stripZeros` does), and use it for the average entry and the last price on the
+position line only. Quantities keep `stripZeros`. Display only: the stored average and every amount stay as they are
+(`PaperWalletAverageTest` pins the scale-6 average). Decided without Aika: four decimals so sub-dollar prices keep
+their meaning; undo by switching the two calls back to `stripZeros`.
