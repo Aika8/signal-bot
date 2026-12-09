@@ -160,13 +160,13 @@ public class LiveDecisionHandler {
         try {
             ctx = assembler.assemble(symbol, signal.reason(), lastVerdict.get(symbol));
         } catch (RuntimeException e) {
-            fail(symbol, "context unavailable (" + e.getMessage() + ")", e);
+            fail(symbol, "context unavailable (" + describe(e) + ")", e);
             return;
         }
         try {
             verdict = engine.decide(ctx);
         } catch (DecisionFailedException e) {
-            fail(symbol, "decision failed (" + e.getMessage() + ")", e);
+            fail(symbol, "decision failed (" + describe(e) + ")", e);
             return;
         }
         lastVerdict.put(symbol, verdict);
@@ -219,7 +219,7 @@ public class LiveDecisionHandler {
                 atr = AtrWindow.atr(bars);
             } catch (SourceFailureException e) {
                 LOG.warn("Price history failed for {}: {}", symbol, e.getMessage());
-                reject(verdict, "no ATR: price history failed (" + e.getMessage() + ")");
+                reject(verdict, "no ATR: price history failed (" + describe(e) + ")");
                 return;
             }
         }
@@ -281,7 +281,7 @@ public class LiveDecisionHandler {
             events = calendar.upcoming(symbol, today, today.plusDays(EARNINGS_LOOKAHEAD_DAYS));
         } catch (RuntimeException e) {
             LOG.warn("Earnings calendar failed for {}: {}", symbol, e.getMessage());
-            return Optional.of("earnings calendar unavailable (" + e.getMessage() + ")");
+            return Optional.of("earnings calendar unavailable (" + describe(e) + ")");
         }
         return EarningsBlackout.blocks(today, events, blackoutTradingDays);
     }
@@ -395,6 +395,15 @@ public class LiveDecisionHandler {
     }
 
     /** No verdict is built: log at ERROR and tell the operator, never fall back to HOLD. */
+    /**
+     * The text an operator sees for a failure: the message when it has one, otherwise the exception's class name,
+     * so a message-less exception never reads as "(null)" (AUTO-20261205-4).
+     */
+    private static String describe(Throwable e) {
+        String message = e.getMessage();
+        return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
+    }
+
     private void fail(String symbol, String reason, Exception e) {
         LOG.error("NO VERDICT for {}: {}", symbol, reason, e);
         Notifier n = notifier.getIfAvailable();
