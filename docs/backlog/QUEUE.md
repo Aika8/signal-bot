@@ -4670,3 +4670,166 @@ Why: `adapters/src/main/java/io/github/signalbot/persistence/ExecutionStore.java
 Add a new Testcontainers test modelled on `ExecutionSizingIntegrationTest`: insert a PENDING execution of 50, `markFilled` it,
 call `setFillQuantity(id, 20)` and assert it returns true and the row's `fill_quantity` is 20; on a PENDING row it returns
 false and leaves `fill_quantity` null. Do not edit existing tests or migrations.
+
+### AUTO-20261209-18 — A BUY or model SELL is REJECTED while the same symbol has a PENDING execution of the same action
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSamePendingTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged (including `LiveDecisionPendingLimitsTest`); with a PENDING BUY of AAPL in `executionService.pending()`, a new BUY verdict for AAPL is REJECTED with a message containing `already PENDING` and the execution id, and `executionService.submit` is never called; the same holds for a model SELL of a held AAPL while a PENDING SELL of AAPL waits; a BUY of AAPL while only a PENDING SELL of AAPL waits, a BUY of MSFT while a BUY of AAPL waits, and a HOLD are handled as today
+- source: docs/backlog/proposals/2026-12-09-analyst.md#1
+- added: 2026-12-09
+- priority: bug
+
+Why: since AUTO-20261203-3 (PR #204) `LiveDecisionHandler` reads the PENDING rows (LiveDecisionHandler.java:179–180) but uses them only for the trade count, the open-position count and the cash (:290–340). The concentration cap is sized from the held position only (`size`, :292–299: `heldKzt = held.marketValueKzt()`), and a PENDING BUY is not held. The debounce is 10 minutes (application.yml:55) and a MANUAL execution waits up to 30 minutes (application.yml:62), so a second BUY verdict for the same symbol 10–30 minutes later is sized as if nothing were waiting: both prompts are 1R each and each may reach the 30 % cap, so filling both puts 2R and up to 60 % of the account into one symbol (README.md:87, :90; D-003). Two PENDING SELLs of one symbol count as two trades of today and the second fill fails "No position to sell" (PaperWalletImpl.java:117–118).
+
+Decided without Aika: what happens to a second verdict of the same action while one is PENDING? Options (a) REJECT it, (b) count the PENDING BUY's notional in the concentration cap and let 1R stack, (c) expire the older row and submit the new one. Chosen (a): one check, no new rule or parameter, books nothing, and the operator still has the first prompt; undo by deleting the check (one `if`).
+
+Read `LiveDecisionHandler.handle` and `LiveDecisionPendingLimitsTest` (how PENDING rows are stubbed: the test stubs the method by name because of the path gate's skip-marker regex, see `docs/backlog/tech-debt/2026-12-09-AUTO-20261203-3-1.md`; do the same). In `handle`, right after `pending` is read and before `handleBuy` / `allowedByLimits`, find the first PENDING row with the verdict's symbol and action; if one exists call the existing `reject(verdict, …)` with `"a " + action + " of " + symbol + " is already PENDING (execution " + id + ")"` and return. Exit SELLs (`ExitGuardHandler`) never pass through this method and stay unchanged: a protective exit is always submitted. Add one bullet under `## Backlog run (December 2026)` in DECISIONS.md with the choice and the undo. New test file only, built like `LiveDecisionPendingLimitsTest`.
+
+### AUTO-20261209-19 — An add-on BUY filled at or below the held position's kept stop is refused
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AddOnBuyBelowKeptStopTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged (`AddOnBuyStopTest`, `StopNeverLoweredTest` included); a held symbol with a stored guard stop 95 and a PENDING add-on BUY with its own stop 88: filled at 94 or at 95 (by `fill` or `fillAtLastPrice`) books nothing (`paperWallet.applyAt`, `guardStore.upsert`, `guardStore.saveTrailing`, `exitGuard.arm*` never called), the row is FAILED with a reason containing `kept stop`, the result is `Outcome.FAILED`; filled at 95.01 it is booked as today with the stop 95 armed; a first BUY (no stored guard) is filled as today
+- source: docs/backlog/proposals/2026-12-09-analyst.md#2
+- added: 2026-12-09
+- priority: bug
+
+Why: `applyFill` arms the higher of the new stop and the held position's stop (`stopNeverLowered`, ExecutionService.java:178, :225–234; `StopNeverLowered`, PR #202). The queued AUTO-20261205-17 refuses a fill at or below the execution's own stop and says explicitly "use `row.stop()`, not the add-on kept stop", so a fill between the two stops (88 < 94 ≤ 95 above) is booked: the add-on shares are bought, the whole position gets a stop of 95 that is already above the price, `TrailingPolicy.forFill` gives no trailing (fill below stop, :210–218), and the next tick fires the exit for the **whole** position (`ExitGuardHandler.handle` sells `held.quantity()`). The operator sees "Kept stop 95" in the prompt (PR #202) but nothing stops the fill. D-002: the exit is defined before the entry; a stop above the entry is no stop.
+
+Decided without Aika: options (a) refuse the fill (FAILED), (b) book it and let the stop fire (today), (c) arm the new lower stop for the add-on (breaks "never moved down", README.md:105); chosen (a), the same handling as AUTO-20261205-17 for the execution's own stop; undo by removing the guard.
+
+Read `ExecutionService.applyFill`, `StopNeverLowered` and `AddOnBuyStopTest` (how the service is built with a mocked `PositionGuardStore`). Before the transaction, for a BUY, compute `StopNeverLowered.keptStop(row.symbol(), row.stop(), guardStore.findAllGuards())`; when it is present and `fillPrice.compareTo(kept) <= 0`, call `store.markFailed(row.id(), "fill " + fillPrice + " at or below the kept stop " + kept + " of the held position", now)` and return `Outcome.FAILED` (or `unchanged` when `markFailed` returns false), like `failed` does. If AUTO-20261205-17 has merged, put this check next to its guard and keep its message for the execution's own stop. A failing guard read keeps today's behaviour (log and continue). Add a bullet under `## Backlog run (December 2026)`. New test file only.
+
+### AUTO-20261209-20 — Price and news triggers do not ask Claude about a symbol that is not held and is inside its earnings blackout
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionBlackoutSkipTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, existing trigger tests unchanged (`LiveDecisionEarningsBlackoutTest` included); blackout 2, a calendar with earnings for AAPL tomorrow (New York date of the fixed `Clock`) and AAPL not in the portfolio: `handle(signal)` never calls `DecisionEngine.decide` nor `executionService.submit`, and logs at INFO; the same with AAPL held calls `decide` once; blackout 0, no calendar bean, or a calendar that throws: `decide` is called as today (the throwing calendar still rejects a BUY later, D-001)
+- source: docs/backlog/proposals/2026-12-09-analyst.md#3
+- added: 2026-12-09
+
+Why: AUTO-20261203-5 (PR #208) stops the earnings trigger from asking Claude about a symbol it may not buy (EarningsPoller.java:89–99, "no paid Claude call"), but the same certainty holds for T1 and T2: for a symbol not held, the only trade verdict is a BUY, and `handleBuy` rejects it inside the blackout (LiveDecisionHandler.java:202–206, :268–288) after the Claude call (:167) was already paid. News is polled every 5 minutes (application.yml), so a symbol with earnings this week can cost a Claude call every 10 minutes (debounce) for two days, each ending in REJECTED. D-010 §5 counts every Claude call as a cost (the reason the watchlist is 5 symbols).
+
+Decided without Aika: skip the Claude call (a) or keep asking and reject (b, today)? Chosen (a), the same rule PR #208 applied to T3, extended to every trigger; a HOLD verdict is lost for such a symbol, which changes no trade. Undo by removing the one `if` in `handle`.
+
+Read `LiveDecisionHandler.handle`, its private `earningsBlackout` and `findPosition`, and `LiveDecisionEarningsBlackoutTest` (how the calendar and clock are injected). In `handle`, after `ctx` is assembled and before `engine.decide`, when `findPosition(ctx.portfolio(), symbol) == null` and the calendar answers with an event inside the blackout, log `"{} not asked: not held and inside the earnings blackout ({})"` at INFO and return. Reuse `EarningsBlackout.blocks` through the existing method, but do **not** skip when the calendar fails or is absent (only an answered event skips): factor the calendar read out of `earningsBlackout` so the BUY path keeps its D-001 rejection on failure. Add a bullet under `## Backlog run (December 2026)`. New test file only.
+
+### AUTO-20261209-21 — Pin the backtest's earnings blackout to the live setting
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/backtest/EarningsBlackoutSameValueTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.backtest.EarningsBlackoutSameValueTest'`
+- expect: green; the test loads `application.yml` from the classpath with Spring's `YamlPropertiesFactoryBean`, reads `signalbot.risk.earnings-blackout-trading-days` (2 today) and asserts it equals `SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS`; the failure message names both places and D-005
+- source: docs/backlog/proposals/2026-12-09-analyst.md#4
+- added: 2026-12-09
+
+Why: the D-006 blackout length lives twice: `signalbot.risk.earnings-blackout-trading-days: 2` (application.yml:71, read by `RiskProperties` for `LiveDecisionHandler` and, since PR #208, `EarningsPoller`) and `SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS = 2` (SimulationConfig.java:39, used by `Simulation` at :333 and in the report text at :109). D-010 §2 says the engine "calls the production rules, never copies them", and CLAUDE.md "one business rule lives in one place". Nothing ties the two numbers: if a backtest decision (D-005) changes the live value, every backtest keeps measuring 2 and every test stays green. `RiskLimits` avoids this by being one object for both (`SimulationRulesTest`); the blackout does not.
+
+One new test, no production code (moving the constant into `RiskProperties` or `application` is a larger change: the class comment of `SimulationConfig` says making it a run parameter is a later decision). Build the factory with `new ClassPathResource("application.yml")`, call `getObject()`, `Integer.parseInt` the value. If the YAML value ever becomes a `${…}` placeholder, the test should fail with a message saying so rather than parse a default.
+
+### AUTO-20261209-22 — Pin that the earnings trigger skips only symbols the blackout would reject
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/risk/BlackoutCoversTriggerWindowTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.BlackoutCoversTriggerWindowTest'`
+- expect: green; for every `today` from 2026-01-01 to 2026-12-31, every event date from `today − 1` to `today + 16`, every trigger window `w` in 0..5 and every blackout `n` in 1..5 with `n ≥ w`: when `TradingDays.withinTradingDays(today, date, w)` is true, `EarningsBlackout.blocks(today, List.of(new EarningsEvent(...date...)), n)` is present; one named case (today a Friday, earnings the next Monday, `w = n = 1`) is asserted on its own so a failure is readable
+- source: docs/backlog/proposals/2026-12-09-analyst.md#5
+- added: 2026-12-09
+
+Why: PR #208 skips T3 for a symbol not held when `blackout ≥ window` (EarningsPoller.java:89–99), on the claim that a BUY "is certain to be rejected". That holds only if "within w trading days" implies "within n trading days" for every n ≥ w under the one trading-day rule (`TradingDays.withinTradingDays`, weekends, the 14-day horizon and "today counts even on a weekend"). `EarningsPollerBlackoutTest` checks six hand-picked cases with mocks; nothing pins the implication itself, so a later change to `TradingDays` or `EarningsBlackout` (e.g. holidays, which its comment says are "ignored for now") could make the poller drop triggers for BUYs that would be allowed, silently.
+
+One new test, no production code. Build `EarningsEvent` as existing tests in `application/.../risk` do (look at `EarningsBlackoutTest` for the constructor). Loop in plain JUnit; it runs in well under a second.
+
+### AUTO-20261209-23 — Before a trade's confirm prompt, the operator gets Claude's reason
+- status: todo
+- size: S
+- paths: `domain/src/main/java/io/github/signalbot/domain/port/Notifier.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramNotifier.java`, `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/telegram/TelegramNotifierExplainTest.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionExplainTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing test unchanged (incl. the `verify(notifier, never()).send(any(), any())` lines in `LiveDecisionHandlerAtrTest` and `LiveDecisionEarningsBlackoutTest`); the new notifier test shows `explain(BUY AAPL x5 @ 190.12, confidence 0.7, rationale "Breakout above resistance.", trigger "price +3.1 % in 15 min")` sends exactly `Why BUY AAPL x5 (Claude, confidence 70 %):\nBreakout above resistance.\nTrigger: price +3.1 % in 15 min\nConfirm or skip in the next message.`; the new handler test shows, with an `InOrder`, that `notifier.explain(...)` is called before `executionService.submit(...)` for an accepted BUY and for an accepted model SELL, and is never called for HOLD or a REJECTED verdict
+- source: docs/backlog/proposals/2026-12-09-user.md#1
+- added: 2026-12-09
+
+Why: an accepted BUY/SELL goes straight to `executionService.submit` (`LiveDecisionHandler.java:188`, `:262`); `notify` is called only for HOLD (`:176`) and REJECTED (`:346`). The confirm prompt (`TelegramExecutionGateway.java:65-67`, `ExecutionPromptFormatter.java:52-79`) has symbol, quantity, ref, stop, ATR and 1R — no rationale, no confidence, no trigger. So the only verdicts whose "why" I never see are the ones I am asked to confirm, although README.md:3-4 says the verdict is pushed to Telegram. Raised under "For Aika" on 2026-12-03 and 2026-12-05 as size M because tests pin `never().send` on accepted BUYs; a new Notifier method avoids those tests.
+
+Decided without Aika: send the reason as its own message, through a new method, right before the prompt; nothing
+about how a verdict becomes a trade changes. Undo by reverting the commit.
+
+1. In `Notifier` add `default void explain(Verdict verdict, String trigger) { }` with a one-line Javadoc ("the reason
+   for a trade the operator is about to be asked to confirm; default: nothing"). A default keeps every mock and
+   implementation compiling.
+2. In `TelegramNotifier` implement it: same chat-id guard and same split-and-send loop as `send` (reuse it; extract a
+   private `push(String text, String symbol)` if that keeps it one place). Text as in `expect`: confidence as a whole
+   percent (`Math.round(confidence * 100)`), the quantity with `stripTrailingZeros().toPlainString()`; omit the
+   `Trigger:` line when `trigger` is null or blank; a null rationale prints `(no rationale)`.
+3. In `LiveDecisionHandler.handle` keep `signal.reason()` and pass it down to `handleBuy`. Call a private
+   `explain(Verdict, String trigger)` (notifier absent → log at INFO only) immediately before each of the two
+   `executionService.submit` calls — with `sized` for the BUY, with `verdict` for the model SELL. Not for HOLD, not
+   for a rejection, not in `ExitGuardHandler` (exit alerts already carry their own text).
+Do not change `send`, `alert`, `ExecutionPromptFormatter` or any existing test.
+
+### AUTO-20261209-24 — A BUY rejected after sizing says it was sized and what Claude proposed
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSizedRejectTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, existing tests unchanged; with Claude's BUY AAPL x50 @ 189.00 and a market price of 190.12 sized to 5 shares and then refused by the open-positions limit, the summary passed to `Notifier.send` is `REJECTED: Max 5 open positions reached (sized to x5 at the market price 190.12 USD; Claude proposed x50 @ 189.00)` (the evaluator's message is whatever `RiskLimitEvaluator` returns — assert with `contains` on the part in parentheses); a rejection before sizing (e.g. `no ATR`) has no such parenthesis
+- source: docs/backlog/proposals/2026-12-09-user.md#2
+- added: 2026-12-09
+
+Why: a rejection before sizing notifies Claude's own verdict (`LiveDecisionHandler.java:346` via `reject(verdict, …)`), so the message line is `BUY AAPL x50 @ 189.00` — Claude's quantity and entry. A rejection by the limits after sizing notifies `sized` (`:255-258`), whose quantity is the computed size and whose `@` price is the market reference price (`entry = refPrice(...)`, `:196`). Both print as the same `BUY AAPL xQ @ P` line (`TelegramNotifier.java:81-83`), so I cannot tell which quantity and which price I am reading, and the queued README section (AUTO-20261205-9) will call that price "Claude's entry", which is wrong for this case.
+
+In `handleBuy`, replace the `allowedByLimits(sized, …)` call at `:257` with a variant that, when the evaluator refuses,
+appends ` (sized to x<qty> at the market price <entry> USD; Claude proposed x<claude qty> @ <claude entry>)` to the
+reason (`stripTrailingZeros().toPlainString()` for numbers; `none` for a null Claude quantity or entry). Keep the
+model-SELL call at `:185` exactly as it is. USD is the live path's only currency (`LIVE_CCY`); use that constant.
+Do not touch `TelegramNotifier` or `RiskLimitEvaluator` (AUTO-20261201-13 changes its messages; this only appends).
+
+### AUTO-20261209-25 — /portfolio lists the executions still waiting for confirmation
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotPortfolioPendingTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, existing tests unchanged; with `executionService.pending()` mocked to two rows (id 12 BUY AAPL x5 ref 190.12, id 13 SELL MSFT x3 ref 401.5), the `/portfolio` text ends with `\nWaiting for confirmation (not in the numbers above):\n- #12 BUY AAPL x5 (ref 190.12 USD)\n- #13 SELL MSFT x3 (ref 401.5 USD)\n`; with no PENDING rows the text is exactly what it is today
+- source: docs/backlog/proposals/2026-12-09-user.md#3
+- added: 2026-12-09
+
+Why: `/portfolio` prints positions and cash only (`SignalBotTelegramBot.java:81-82`, `PaperStateFormatter.java:14-40`), while sizing and the limits already count every PENDING execution against the cash, the open positions and the trades of the day (`LiveDecisionHandler.java:180`, `:305-317`, `:324-333`, `:374`; AUTO-20261203-3). After two prompts I have not answered, `/portfolio` shows cash that looks free, and the next BUY is REJECTED for cash or for the position limit with nothing on screen explaining why.
+
+In the `/portfolio` case, after the formatter's text, append the block from `expect` when `executionService.pending()`
+is not empty (oldest first, as it returns them). Show only id, action, symbol, quantity and ref price
+(`stripTrailingZeros().toPlainString()`, `USD`); do not compute a reserved-cash amount here — that rule lives in
+`LiveDecisionHandler.spendableKzt` and must not get a second copy. If `pending()` throws, send the portfolio text
+without the block and log a WARN. `PaperStateFormatter` is not changed.
+
+### AUTO-20261209-26 — /portfolio says what the numbers in a position line are
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterLegendTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `PaperStateFormatterTest` and `PaperStateFormatterEdgeTest` unchanged; a snapshot with one position prints `\nPositions (qty @ average entry -> last price, unrealized % before fees, value in KZT):\n` before the position lines; a snapshot without positions still prints `No open positions.` and no legend
+- source: docs/backlog/proposals/2026-12-09-user.md#4
+- added: 2026-12-09
+
+Why: a position line is `- MSFT x3 @ 400 -> 378.52 USD (-5.37%) = 567780.00 KZT` (`PaperStateFormatter.java:25-31`, pinned in `PaperStateFormatterEdgeTest.java:68`). Nothing says that `@ 400` is the average entry of all my BUYs (`PaperWalletImpl.java:177-180`), that `->` is the last trade price, that the percent ignores the fees I paid (`PaperPortfolioReader.java:64-65`), or that `=` is the value converted at the configured rate. As the operator I first read `@ 400` as a limit price.
+
+Change only the header line `"\nPositions:\n"` (`PaperStateFormatter.java:23`) to the text in `expect`; the position
+lines stay byte-for-byte as they are (they are pinned). New test file only.
+
+### AUTO-20261209-27 — The nightly "Trades in R" block says what R and E are
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/ExpectancySection.java`, `adapters/src/test/java/io/github/signalbot/review/ExpectancySectionLegendTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, `NightlyReviewExpectancyTest` unchanged; `ExpectancySection.format(e, 0)` ends with the line `  R = a closed trade's result after fees ÷ the tenge it risked at entry (1R); avg loss is shown without its minus sign; E = average R per trade\n`, after the existing lines (also after `too few trades to judge` and `left out (no 1R)` when present)
+- source: docs/backlog/proposals/2026-12-09-user.md#5
+- added: 2026-12-09
+
+Why: the block prints `n=4, win rate 50 %, avg win 1.75R, avg loss 1.00R, E = +0.38R` (`ExpectancySection.java:28-33`, pinned in `NightlyReviewExpectancyTest.java:37`) and nothing in the message or in README defines R, 1R or E; "avg loss 1.00R" is positive while E is signed, so I first read the losses as gains. The same block goes into the autonomous heartbeat (D-011, Javadoc at `:21-22`), so it is the one place to explain it.
+
+Append the one legend line at the end of `format` (always, whatever `n`). Read `RMultiple.netResultKzt` and
+`PaperWalletImpl.resultR` (`PaperWalletImpl.java:153-175`) first and, if "after fees" or "risked at entry" does not
+match what they compute, write what they compute. Do not change any number or existing line.
