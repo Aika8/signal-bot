@@ -201,3 +201,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#2 «Commands still work while the bot waits for a fill price»: same title as a queued task
 - left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#4 «The operator hears when an execution expires or is auto-filled»: same title as a queued task
 - left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#5 «Pin the 10-symbol watchlist cap»: same title as a queued task
+- accepted: AUTO-20261209-17 ← issue#203#1 «Pin ExecutionStore.setFillQuantity's SQL with a Testcontainers test»
