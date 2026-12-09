@@ -799,3 +799,7 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   is well-formed but inactive, non-tradable or on another exchange is simply dropped. Not taken: (a) a `List` in
   response order (BT-021 chunks by 100 and a stable order makes runs reproducible); (b) skipping malformed entries
   silently (D-001: errors are not data). Undo: change the return type in one class.
+- AUTO-20261201-22 / #161: the stop-never-lowered rule lives in `StopNeverLowered`, used by the fill and by the BUY
+  prompt (решено без Aika, summary 2026-12-02); undo: revert the commit. Also decided in AUTO-20261203-2: the
+  `Kept stop X (held position; new stop Y)` line shows for any BUY with a higher held stop, also one without sizing
+  facts; if the stored guards cannot be read, the prompt goes out without the line (the fill still applies the rule).

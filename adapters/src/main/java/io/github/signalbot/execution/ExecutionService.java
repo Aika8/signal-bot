@@ -211,15 +211,10 @@ public class ExecutionService {
 
     /**
      * The stop of a BUY fill: the execution's stop, unless the symbol already has a stored guard with a higher stop
-     * (an add-on BUY of a held position). The stop is never moved down after entry (D-002, README); a missing new
-     * stop counts as lower than a stored one.
+     * (an add-on BUY of a held position). The rule itself is {@link StopNeverLowered}.
      */
     private BigDecimal stopNeverLowered(ExecutionRow row) {
-        BigDecimal kept = guardStore.findAllGuards().stream()
-                .filter(g -> row.symbol().equals(g.secCode()))
-                .map(PositionGuardStore.StoredGuard::stop)
-                .filter(stored -> stored != null && (row.stop() == null || stored.compareTo(row.stop()) > 0))
-                .findFirst()
+        BigDecimal kept = StopNeverLowered.keptStop(row.symbol(), row.stop(), guardStore.findAllGuards())
                 .orElse(null);
         if (kept == null) {
             return row.stop();

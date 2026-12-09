@@ -38,16 +38,35 @@ public final class ExecutionPromptFormatter {
      */
     public static String format(String symbol, Action action, BigDecimal quantity, BigDecimal refPrice,
                                 BigDecimal stop, SizingInfo sizing, BigDecimal limitPrice) {
+        return format(symbol, action, quantity, refPrice, stop, sizing, limitPrice, null);
+    }
+
+    /**
+     * @param keptStop the held position's higher stop that the fill will keep instead of {@code stop}
+     *                 ({@code StopNeverLowered}), or {@code null}; for a BUY it adds the line
+     *                 {@code Kept stop 190.00 (held position; new stop 182.40)}
+     */
+    public static String format(String symbol, Action action, BigDecimal quantity, BigDecimal refPrice,
+                                BigDecimal stop, SizingInfo sizing, BigDecimal limitPrice, BigDecimal keptStop) {
         StringBuilder sb = new StringBuilder();
         sb.append(action).append(' ').append(symbol).append(" x").append(quantity)
                 .append(" (ref ").append(refPrice).append(") — confirm?");
         if (limitPrice != null) {
             sb.append('\n').append("Suggested limit ").append(price(limitPrice));
         }
-        if (action != Action.BUY || sizing == null) {
+        if (action != Action.BUY) {
             return sb.toString();
         }
-        sb.append('\n').append(stopLine(stop, sizing));
+        if (sizing != null) {
+            sb.append('\n').append(stopLine(stop, sizing));
+        }
+        if (keptStop != null) {
+            sb.append('\n').append("Kept stop ").append(price(keptStop)).append(" (held position; new stop ")
+                    .append(stop == null ? "none" : price(stop)).append(')');
+        }
+        if (sizing == null) {
+            return sb.toString();
+        }
         if (sizing.atr() != null) {
             sb.append('\n').append("ATR(14) ").append(price(sizing.atr()));
         }

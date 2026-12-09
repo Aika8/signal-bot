@@ -3,10 +3,13 @@ package io.github.signalbot.telegram;
 import io.github.signalbot.config.TelegramProperties;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.execution.ExecutionGateway;
+import io.github.signalbot.execution.StopNeverLowered;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
+import io.github.signalbot.persistence.PositionGuardStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
@@ -19,6 +22,8 @@ import java.util.Optional;
 /**
  * Sends an execution prompt with Executed / Skipped inline buttons. The stop and the sizing facts of a BUY
  * (D-002, D-003) are read from the execution row by id; the text is built by {@link ExecutionPromptFormatter}.
+ * For a BUY of a held symbol whose stored guard stop is higher, the prompt also shows the stop the fill will keep
+ * ({@link StopNeverLowered}).
  */
 @Component
 @ConditionalOnProperty(prefix = "signalbot.telegram", name = "enabled", havingValue = "true")
@@ -30,13 +35,22 @@ public class TelegramExecutionGateway implements ExecutionGateway {
     private final TelegramSender sender;
     private final TelegramProperties props;
     private final ExecutionStore store;
+    private final PositionGuardStore guardStore;
 
+    /** Without a guard store: no held stop is known, so a BUY prompt never shows a kept stop. */
     public TelegramExecutionGateway(SignalBotTelegramBot bot, TelegramSender sender, TelegramProperties props,
                                     ExecutionStore store) {
+        this(bot, sender, props, store, null);
+    }
+
+    @Autowired
+    public TelegramExecutionGateway(SignalBotTelegramBot bot, TelegramSender sender, TelegramProperties props,
+                                    ExecutionStore store, PositionGuardStore guardStore) {
         this.bot = bot;
         this.sender = sender;
         this.props = props;
         this.store = store;
+        this.guardStore = guardStore;
     }
 
     @Override
@@ -46,9 +60,11 @@ public class TelegramExecutionGateway implements ExecutionGateway {
             return;
         }
         Optional<ExecutionRow> row = row(executionId);
+        BigDecimal stop = row.map(ExecutionRow::stop).orElse(null);
+        BigDecimal keptStop = action == Action.BUY && row.isPresent() ? keptStop(executionId, symbol, stop) : null;
         String text = ExecutionPromptFormatter.format(symbol, action, quantity, refPrice,
-                row.map(ExecutionRow::stop).orElse(null), row.map(ExecutionRow::sizing).orElse(null),
-                row.map(ExecutionRow::limitPrice).orElse(null));
+                stop, row.map(ExecutionRow::sizing).orElse(null),
+                row.map(ExecutionRow::limitPrice).orElse(null), keptStop);
         InlineKeyboardButton executed = InlineKeyboardButton.builder()
                 .text("Executed").callbackData("exec:FILL:" + executionId).build();
         InlineKeyboardButton skipped = InlineKeyboardButton.builder()
@@ -60,6 +76,23 @@ public class TelegramExecutionGateway implements ExecutionGateway {
             sender.sendMarkup(bot, props.chatId(), text, markup);
         } catch (Exception e) {
             LOG.warn("Failed to send execution prompt {}: {}", executionId, e.getMessage());
+        }
+    }
+
+    /**
+     * The held position's higher stop the fill will keep instead of {@code stop}, or {@code null}. If the guards
+     * cannot be read, the prompt still goes out, without the kept-stop line.
+     */
+    private BigDecimal keptStop(long executionId, String symbol, BigDecimal stop) {
+        if (guardStore == null) {
+            return null;
+        }
+        try {
+            return StopNeverLowered.keptStop(symbol, stop, guardStore.findAllGuards()).orElse(null);
+        } catch (RuntimeException e) {
+            LOG.warn("Cannot read the stored guards for execution {}; prompting without the kept stop: {}",
+                    executionId, e.getMessage());
+            return null;
         }
     }
 
