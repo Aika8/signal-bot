@@ -4423,3 +4423,235 @@ then `toPlainString` (null → `0`, as `stripZeros` does), and use it for the av
 position line only. Quantities keep `stripZeros`. Display only: the stored average and every amount stay as they are
 (`PaperWalletAverageTest` pins the scale-6 average). Decided without Aika: four decimals so sub-dollar prices keep
 their meaning; undo by switching the two calls back to `stripZeros`.
+
+### AUTO-20261209-1 — README states the holding period and the trade count as the code applies them
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `grep -n 'gain-taking' README.md && grep -n 'exits included' README.md`
+- expect: both lines found in the "Risk limits (defaults)" list; no other README line changes
+- source: docs/backlog/proposals/2026-12-02-analyst.md#6
+- added: 2026-12-09
+
+Why: README.md:89 says "Minimum holding period 24h before a sell", but the code blocks only a gain-taking sell (RiskLimitEvaluator.java:35–39, pinned by `RiskLimitEvaluatorTest.lossCuttingSellWithinHoldingPeriodIsAllowed`). README.md:88 says "Max 2 executed trades per day", but the count is every `paper_trade` row of the Almaty day (TradeQueryStore.java:32–39), so protective exit fills count too, and the limit also blocks a model SELL (RiskLimitEvaluator.java:30–33). The operator reads the README to know which verdicts can be refused; it should match the code.
+
+Change the two bullets to: "Max 2 executed trades per day (Almaty calendar day; every paper fill counts, exits included; it also blocks a model SELL, never a protective exit)" and "Minimum holding period 24h before a gain-taking sell (a loss-cutting sell is never blocked)". Docs only; no code.
+
+### AUTO-20261209-2 — "NO VERDICT" never says "(null)"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionNoVerdictTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing LiveDecision tests unchanged; an assembler throwing `new NullPointerException()` (no message) alerts `NO VERDICT: context unavailable (NullPointerException)`; an engine throwing `DecisionFailedException` with a message alerts exactly as today; a `SourceFailureException` with a message alerts exactly as today
+- source: docs/backlog/proposals/2026-12-02-user.md#3
+- added: 2026-12-09
+- priority: bug
+
+Why: `LiveDecisionHandler.java:160` and `:166` build the alert with `"(" + e.getMessage() + ")"`; any `RuntimeException` without a message from the context assembly (an NPE in a reader is the usual one) reaches the operator as `NO VERDICT: context unavailable (null)` (`:369`). "null" tells a person nothing; the class name at least says it is a bug, not a feed outage.
+
+Add a small private helper `describe(Throwable e)`: the message when it is non-blank, otherwise
+`e.getClass().getSimpleName()`. Use it at both call sites. The log line keeps the exception. New test file only;
+capture `Notifier.alert` with Mockito as `LiveDecisionHandlerAtrTest.contextFailureNeverSubmitsWithSizing` does.
+
+### AUTO-20261209-3 — README says that the 1R shown and used for results is the risk actually taken
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `grep -n 'risk budget' README.md && grep -n 'risk actually taken' README.md`
+- expect: both found in the "Stop and position size (risk in R)" section; no other README line changes
+- source: docs/backlog/proposals/2026-12-02-user.md#7
+- added: 2026-12-09
+
+Why: README.md:106 defines `1R = total value × 1%`, but the 1R stored, shown in the prompt (`1R = 12 500 ₸ (qty 7)`, `ExecutionPromptFormatter.java:55`) and used for every result in R is `quantity × (entry − stop) × FX` (`PositionSizer.java:157`, DECISIONS.md SB-006 (3): "the 1R actually taken … not the budget"). When the size is cut by Claude's quantity, the 30% cap or cash, the prompt's 1R is smaller than 1% of the total, and an operator who read the README thinks the number is wrong.
+
+Rewrite only the "Size from the stop" bullet: "the risk budget is total value × 1%; `qty = floor((budget − estimated
+round-trip fees) / (entry − stop))` …; 1R is then the risk actually taken, `qty × (entry − stop)` in KZT (fees not
+included), which is at most the budget". Keep the rest of the bullet and the links. Docs only; no code.
+
+### AUTO-20261209-4 — A SELL is submitted for no more than the quantity held
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionHandlerAtrTest.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSellCapTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green; a SELL verdict of 7 with 5 held is submitted with quantity 5 (all other verdict fields equal) and the prompt therefore says `x5`; a SELL of 5 with 5 held, or of 3 with 5 held, is submitted as the very same verdict object (`same(...)`, as `LiveDecisionEarningsBlackoutTest.sellIsNeverChecked` pins); a SELL of a symbol not in the portfolio is not changed by this task
+- source: docs/backlog/proposals/2026-12-02-user.md#8
+- added: 2026-12-09
+- priority: bug
+
+Why: D-003 (DECISIONS.md:289) sizes a SELL as "Claude quantity capped at the held quantity", but the cap is applied only inside the paper wallet at fill time (`PaperWalletImpl.java:110`). Until then the whole path carries Claude's number: the risk context's order notional (`LiveDecisionHandler.java:332`), the PENDING row, and the prompt the operator confirms — `SELL AAPL x7 … — confirm?` while holding 5 (`LiveDecisionHandler.java:183`, `ExecutionService.java:93`). The operator confirms 7 and 5 are booked.
+
+In the SELL branch of `handle`, before `allowedByLimits`, when `findPosition(ctx.portfolio(), symbol)` is non-null
+with a positive quantity below the verdict's quantity, replace the verdict by a copy with the held quantity (same
+pattern as `sized` in `handleBuy`); otherwise leave the verdict object as it is. Rewrite in `LiveDecisionHandlerAtrTest`
+only `sellIsUnchanged`'s `verify(...submit(same(claude)...))` to capture the verdict and assert quantity 5 (the
+rest of that test unchanged). Decided without Aika: this applies D-003 earlier, it adds no rule; undo by deleting the
+`if`. If the analyst's "SELL of a symbol not held is REJECTED" is merged first, keep its check before this one.
+
+### AUTO-20261209-5 — Replies about an execution start with its number
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotReplyIdTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green, `ExecutionServiceTest` unchanged (it pins `ExecutionResult.message()`, which does not change); after a fill of execution 7 at 151 the bot sends `#7 Filled at 151.`; after Skipped on 7 it sends `#7 Skipped.`; NOT_PENDING / NOT_FOUND / FAILED texts, which already name the execution, are sent unchanged
+- source: docs/backlog/proposals/2026-12-03-user.md#9
+- added: 2026-12-09
+
+Why: the bot sends `result.message()` as is (`SignalBotTelegramBot.java:99,109,131`): `Filled at 151.` and `Skipped.` say neither which execution nor which trade. With two prompts open I cannot tell which one was booked. The number matches the footer proposed above ("The prompt shows its execution number…").
+
+Add one private `reply(ExecutionResult r)` in the bot: `"#" + r.executionId() + " " + r.message()` for FILLED,
+SKIPPED and NO_PRICE, `r.message()` otherwise; use it at the three call sites. Do not change `ExecutionResult`.
+
+### AUTO-20261209-6 — Pin the 10-symbol watchlist cap
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/config/WatchlistCapTest.java`, `adapters/src/main/java/io/github/signalbot/config/WatchlistProperties.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.WatchlistCapTest' --tests 'io.github.signalbot.trigger.*'`
+- expect: green; an `ApplicationContextRunner` with `ValidationAutoConfiguration` and `@EnableConfigurationProperties(WatchlistProperties.class)` fails to start with 11 symbols, with a cause whose message contains `watchlist is limited to 10 symbols`; it starts with 10 symbols, with none, and with the default `AAPL,MSFT,NVDA,AMZN,GOOGL` (application.yml:36)
+- source: docs/backlog/proposals/2026-12-04-analyst.md#7
+- added: 2026-12-09
+
+Why: `WatchlistProperties` (`WatchlistProperties.java:9–13`) and application.yml:35 ("max 10 US symbols") cap the watchlist, and every symbol costs paid Claude calls (D-010 §5, DECISIONS.md:103–106). The cap works only through `@Validated` plus `spring-boot-starter-validation`; no test checks it (the only test that names the class, `PriceStreamTickFailureTest`, constructs it directly, which bypasses validation). Dropping the annotation or the starter silently lifts the cap.
+
+What to do: one new test file. Only if the 11-symbol case starts (the cap is not enforced today), add a compact-constructor check in `WatchlistProperties` that throws `IllegalArgumentException("watchlist is limited to 10 symbols: " + n)`, and say so in the PR; otherwise change no main code.
+
+### AUTO-20261209-7 — A debounced earnings trigger is tried again on the next poll
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/trigger/TriggerEvaluator.java`, `adapters/src/main/java/io/github/signalbot/trigger/SignalDispatcher.java`, `adapters/src/main/java/io/github/signalbot/trigger/EarningsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/EarningsPollerDebouncedTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.trigger.*' && ./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `TriggerEvaluatorTest` and `EarningsPollerTest` unchanged; with a real `TriggerEvaluator`, a calendar returning AAPL earnings tomorrow and a mocked `SignalDispatcher` whose `dispatch` returns `false` on the first poll and `true` on the second, `dispatch` is called on both polls with an EARNINGS signal for AAPL; when the first call returns `true`, the second poll does not call `dispatch`
+- source: docs/backlog/proposals/2026-12-07-analyst.md#3
+- added: 2026-12-09
+- priority: bug
+
+Why: `TriggerEvaluator.onEarnings` records `symbol|date` as fired before the signal is dispatched (`TriggerEvaluator.java`, `firedEarnings.add(key)`), and `EarningsPoller.poll` hands it to `SignalDispatcher.dispatch`, which drops it silently when the symbol had any dispatch within the debounce window (`SignalDispatcher.java:30-32`, key = symbol only, DECISIONS.md "Debounce key"). The T3 trigger is then never raised again for that date until a restart. The debounce exists to save Claude calls, not to lose a once-per-date event. Decided without Aika: options (a) forget the fired key when the dispatch was debounced, (b) let earnings bypass the debounce, (c) leave it; chosen (a) because it keeps the debounce rule (no extra Claude call inside the window) and retries on the next daily poll; undo by removing the `forgetEarnings` call.
+
+Make `SignalDispatcher.dispatch` return `boolean`: `false` when debounced, `true` otherwise (dry-run included; no
+test calls `dispatch` today, so no test breaks). Add `TriggerEvaluator.forgetEarnings(String symbol, LocalDate date)`
+that removes the key. In `EarningsPoller.poll`, replace `.ifPresent(dispatcher::dispatch)` by: when a signal is
+present and `dispatch` returns `false`, call `forgetEarnings(symbol, event.date())`. Other callers of `dispatch`
+(`NewsPoller`, `PriceStreamRunner`) keep ignoring the result. The new test constructs `EarningsPoller` with an
+`ObjectProvider` mock returning a calendar stub, a `WatchlistProperties` of `AAPL`, and `TriggerProperties` with
+`earningsWithinTradingDays` 2 (see `TriggerProperties` for the record's order).
+
+### AUTO-20261209-8 — The earnings poll runs at a stated New York time
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/EarningsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/EarningsPollerScheduleTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.EarningsPoller*'`
+- expect: green, `EarningsPollerTest` unchanged; the new test reads the `@Scheduled` annotation of `EarningsPoller.poll` by reflection and finds `zone = "America/New_York"` and the cron placeholder `${signalbot.trigger.earnings-poll-cron}` unchanged
+- source: docs/backlog/proposals/2026-12-07-analyst.md#6
+- added: 2026-12-09
+
+Why: every other cron names its zone (`NightlyReviewJob.java:89` and `AutonomousMode.java:79`, both `Asia/Almaty`), but `EarningsPoller.poll` (`EarningsPoller.java:43`) runs `0 0 6 * * *` in the JVM's default zone. In a UTC container that is 01:00 New York; on an Almaty machine 06:00 Almaty = 20:00/21:00 New York of the previous day, after the close. Earnings dates are New York exchange dates (D-006), and AUTO-20261203-5 moves the poll's "today" to New York; the poll time should be in the same zone. Decided without Aika: which zone does the earnings poll run in? options (a) America/New_York, (b) Asia/Almaty, (c) leave the JVM default; chosen (a) so 06:00 is before the US open whatever machine runs it and agrees with the date rule; undo by deleting `zone = …`.
+
+Add `zone = "America/New_York"` to the `@Scheduled` of `EarningsPoller.poll`; nothing else changes (the cron value
+in application.yml stays `0 0 6 * * *`). The test needs no Spring context.
+
+### AUTO-20261209-9 — README says the earnings blackout is on and the price stream is IEX
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `grep -n "SB-020\|IEX\|SIP\|earnings-blackout" README.md`
+- expect: no line says the blackout is "active only once task SB-020 is merged"; the D-006 bullet says the blackout is on by default (`signalbot.risk.earnings-blackout-trading-days: 2`, 0 = off); increment 3 says live ticks come from Alpaca's IEX stream and daily bars from the SIP feed, split-adjusted (D-008)
+- source: docs/backlog/proposals/2026-12-07-analyst.md#7
+- added: 2026-12-09
+
+Why: README.md:173 says D-006 is "active only once task SB-020 is merged", but the blackout is wired in the live path (`LiveDecisionHandler.java`, `earningsBlackout`) and on by default (application.yml:71, `earnings-blackout-trading-days: 2`). README.md:182 says "Alpaca (IEX)" for all market data, while D-008 requests daily bars with `feed=sip` and `adjustment=split` (`AlpacaBarsQuery.java:17-32`) and only the tick stream is IEX (application.yml:45, `…/v2/iex`). The stop and trailing exit (README "Exits") therefore watch IEX prints only; the reader should know that.
+
+Edit those two places in README.md only; link D-006 and D-008 as the surrounding bullets do. No code changes. Do
+not describe any behaviour that is not on main.
+
+### AUTO-20261209-10 — Say that `signalbot.paper.fill-delay-seconds` is not read
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/PaperWalletProperties.java`, `adapters/src/main/resources/application.yml`
+- verify: `./gradlew :adapters:compileJava && grep -rn "fillDelaySeconds()\|fill-delay-seconds" adapters/src/main`
+- expect: compiles; no main code calls `fillDelaySeconds()`; the record's Javadoc for `fillDelaySeconds` says it is not read and that AUTO uses `signalbot.execution.auto-fill-delay`; the application.yml line carries the same comment
+- source: docs/backlog/proposals/2026-12-07-analyst.md#8
+- added: 2026-12-09
+
+Why: `PaperWalletProperties.java:15` documents `fillDelaySeconds` as the "delay used by the execution scheduler before taking the fill quote", and application.yml:24 sets `fill-delay-seconds: 60`, but nothing reads it: AUTO fills wait `execution.auto-fill-delay` (`ExecutionService.java:138`, application.yml:63, README.md:198). Two settings for one delay, one of them dead, invites someone to change the wrong one. Decided without Aika: options (a) document it as unused and deprecate the accessor, (b) delete the component (five test files construct the record with six arguments, so it cannot go without rewriting tests), (c) leave it; chosen (a), the same treatment as SYMBOL_CONCENTRATION (SB-958); undo by reverting the comment.
+
+Change only the Javadoc of the record component and add a trailing `# not read; AUTO uses execution.auto-fill-delay`
+comment to the YAML line. Do not remove the component or the property (tests construct the record).
+
+### AUTO-20261209-11 — An earnings trigger swallowed by the debouncer fires again on the next poll
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/SignalDispatcher.java`, `adapters/src/main/java/io/github/signalbot/trigger/EarningsPoller.java`, `application/src/main/java/io/github/signalbot/application/trigger/TriggerEvaluator.java`, `adapters/src/test/java/io/github/signalbot/trigger/EarningsPollerDebounceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' && ./gradlew :application:test --tests 'io.github.signalbot.application.trigger.*'`
+- expect: green, existing trigger tests unchanged; with a real `Debouncer` (10 min) that already let a NEWS signal for AAPL through 2 minutes earlier, an `EarningsPoller.poll()` with earnings for AAPL tomorrow does not reach `LiveDecisionHandler.handle`, and a second `poll()` 11 minutes later does reach it exactly once; a third `poll()` after that does not (fired once per symbol and date, as before); an earnings trigger that is not debounced reaches the handler on the first poll
+- source: docs/backlog/proposals/2026-12-08-analyst.md#1
+- added: 2026-12-09
+- priority: bug
+
+Why: `TriggerEvaluator.onEarnings` (TriggerEvaluator.java:65–71) adds `symbol|date` to `firedEarnings` before the signal is dispatched, and `SignalDispatcher.dispatch` (SignalDispatcher.java:30–33) drops it when the symbol had any dispatch in the last `debounce-minutes` (10, application.yml). The key is the symbol only (SB-229), news is polled every 5 minutes and earnings once a day (application.yml `news-poll-cron`, `earnings-poll-cron`), so a headline just before the earnings poll makes T3 for that date disappear for good: the next day's poll finds the key already fired. README "Flow" and D-011 list T3 as one of the three triggers of the loop.
+
+Read `SignalDispatcher`, `EarningsPoller.poll`, `TriggerEvaluator` and `SignalDispatcher`'s tests in the queue (SB-229) first. Add to `SignalDispatcher` a public `boolean tryDispatch(TriggerSignal signal)` that holds today's body and returns `false` only when the debouncer refused (dry run and the live path return `true`); keep `void dispatch(TriggerSignal)` delegating to it, so `PriceStreamRunner` and `NewsPoller` (`ifPresent(dispatcher::dispatch)`) are unchanged. Add `TriggerEvaluator.forgetEarnings(String symbol, LocalDate date)` that removes the key. In `EarningsPoller.poll`, when `tryDispatch` returns `false`, call `forgetEarnings(symbol, event.date())` and log at INFO "earnings trigger for X debounced; retried on the next poll". Do not change the debounce key, the window or the cron. The test builds the poller with a fake `EarningsCalendar`, a real `TriggerEvaluator` and `Debouncer`, a `SignalDispatcher` over a Mockito `LiveDecisionHandler`, and drives time through the signals' `at` (the poller reads `Instant.now()`; if that blocks the test, inject a `Clock` through a new constructor and keep the old one delegating with `Clock.systemUTC()`).
+
+### AUTO-20261209-12 — Autonomous mode refuses to start when the earnings blackout is on but there is no earnings calendar
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/autonomous/AutonomousMode.java`, `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousEarningsCalendarTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green, `AutonomousModeTest` unchanged; with the switch on, the three existing sub-flags coherent, `signalbot.risk.earnings-blackout-trading-days=2` and `signalbot.finnhub.enabled=false`, `start()` throws `IllegalStateException` whose message contains `finnhub.enabled must be true` and `earnings-blackout-trading-days=0`; with Finnhub enabled, or with the blackout set to 0, it starts; with the switch off nothing is checked
+- source: docs/backlog/proposals/2026-12-08-analyst.md#2
+- added: 2026-12-09
+- priority: bug
+
+Why: D-006 (DECISIONS.md:196–216) rejects a BUY within 2 trading days of earnings, but "no calendar bean → no blackout, logged" (`LiveDecisionHandler.earningsBlackout`, LiveDecisionHandler.java:267–270, logged at INFO once per BUY). `FinnhubEarningsCalendar` exists only with `signalbot.finnhub.enabled=true` (FinnhubEarningsCalendar.java:19), and `FINNHUB_ENABLED` defaults to false (application.yml). D-011 (DECISIONS.md:26–32) makes the autonomous switch "fail fast, never half-on", yet `AutonomousMode.violations` (AutonomousMode.java:67, :99–110) checks only Claude, dry-run and AUTO, so an unattended paper run can trade straight into earnings with the D-006 rule silently off. Decided without Aika: what autonomous mode does when the blackout is configured but no calendar exists; options (a) refuse to start, (b) a WARN line in the startup banner, (c) nothing; chosen (a) because D-011 already chose fail-fast for every other half-on state and the message names the explicit opt-out (`earnings-blackout-trading-days: 0`), so nothing is lost; undo by removing the new check from `violations`.
+
+Read `AutonomousMode`, `AutonomousModeTest`, `RiskProperties` and `FinnhubProperties`. Queued tasks AUTO-20261205-15 (Alpaca) and AUTO-20261206-11 (portfolio source) add their own checks the same way; if one of them has merged, extend its `@Autowired` constructor and its `violations` overload instead of adding a parallel one. Otherwise add a new `@Autowired` constructor that also takes `RiskProperties` and `FinnhubProperties`, keep the current constructor delegating with `null` ("not checked"), and add a static pure check that appends `finnhub.enabled must be true (the earnings blackout of D-006 has no calendar), or set signalbot.risk.earnings-blackout-trading-days=0` when the blackout is above 0 and Finnhub is off. Record the choice as one bullet under `## Backlog run (December 2026)` in DECISIONS.md; never edit a `D-NNN` entry.
+
+### AUTO-20261209-13 — Pin what a BUY stopped out exactly at its stop records in R
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/review/StopOutResultRTest.java`, `README.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.review.StopOutResultRTest' && grep -n 'stop-out at the stop' README.md`
+- expect: green; with total 1 000 000 KZT, entry 100, stop 95, FX 500, a flat fee of 1 000 KZT per leg and `RiskLimits.defaults()`, `BuySizing` gives 3 shares and `riskKzt` 7 500.0000; selling those 3 at 95 gives `RMultiple.netResultKzt(−7500, 1000, 1000, 3, 3)` = −9 500 and `RMultiple.of` = −1.2667 (comments show the arithmetic); README's "Results in R" bullet gains one sentence containing "stop-out at the stop" saying that such a trade records below −1R because 1R on the execution is quantity × risk per share and the fees are charged on top
+- source: docs/backlog/proposals/2026-12-08-analyst.md#3
+- added: 2026-12-09
+
+Why: README.md:106 and D-003 (DECISIONS.md:270–286) count the estimated round-trip fees "inside the 1R budget", and README.md:113 says "1R … stored on the execution". But the stored `risk_kzt` is the final quantity × risk per share without fees (PositionSizer.java:93; SB-006 choice 3, DECISIONS.md "Backlog run"), while `RMultiple.netResultKzt` subtracts both fees (RMultiple.java, `netResultKzt`; PaperWalletImpl.java:151–171). So a textbook stop-out reads −1.27R in this example, although the capital lost (9 500 KZT) is under the 10 000 KZT budget; the expectancy D-011 relies on is biased down by fees and by the floor of the share count. Nothing pins this, so it reads like a bug to whoever meets it next. Decided without Aika: whether to change the denominator now; options (a) keep SB-006's definition, pin it and say it in README, (b) store the budget as 1R, (c) store quantity × risk per share + estimated fees; chosen (a) because it changes no stored number and no past result, and (b)/(c) are listed under For Aika; undo by deleting the test and the sentence.
+
+One new test in `application` with a lambda `FeeFunction` `(qty, notionalKzt) -> new BigDecimal("1000")`; build `new BuySizing(new PositionSizer(RiskLimits.defaults()))` and call `size(total, entry, stop, fx, null, ZERO, new BigDecimal("0.30"), new BigDecimal("10000000"), fees)` as `BuySizingTest` does. Assert the quantity, `riskKzt`, the net result and R; write the hand computation in comments (budget 10 000; risk per share 5 × 500 = 2 500; pass 1 → 4 shares; fees 2 000; pass 2 → floor(8 000 / 2 500) = 3). In README change only that bullet. No production code.
+
+### AUTO-20261209-14 — README's risk limits say how the code applies them, and that the earnings blackout is on
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `grep -n 'gain-taking' README.md && grep -n 'exits included' README.md && grep -n 'within 2 trading days of' README.md && ! grep -n 'active only once task SB-020 is merged' README.md`
+- expect: the three greps find their lines in the "Risk limits (defaults)" list or the D-006 bullet; the phrase "active only once task SB-020 is merged" is gone; no other README section changes
+- source: docs/backlog/proposals/2026-12-08-analyst.md#4
+- added: 2026-12-09
+
+Why: README.md:88 "Max 2 executed trades per day" — the count is every paper fill of the Almaty day (TradeQueryStore.java:32–39), so protective exits count, and it also blocks a model SELL (RiskLimitEvaluator.java:33–36); README.md:89 "Minimum holding period 24h before a sell" — only a gain-taking SELL is blocked (RiskLimitEvaluator.java:38–42). Both first proposed in `2026-12-02-analyst.md`, which intake never read. New: README.md:173 still says the D-006 blackout is "active only once task SB-020 is merged", but it is live (`LiveDecisionHandler.earningsBlackout`, LiveDecisionHandler.java:196–200, 263–281; `signalbot.risk.earnings-blackout-trading-days: 2` in application.yml), and the "Risk limits (defaults)" list (README.md:85–92), which the operator reads to know why a verdict can be REJECTED, does not mention it.
+
+Docs only. Change the two bullets to "Max 2 executed trades per day (Almaty calendar day; every paper fill counts, exits included; it also blocks a model SELL, never a protective exit)" and "Minimum holding period 24h before a gain-taking sell (a loss-cutting sell is never blocked)". Add a bullet "No new BUY within 2 trading days of the company's earnings, today included (D-006; needs the Finnhub calendar — without it the blackout is skipped and logged)". In the D-006 line of "Decisions" drop "**active only once task SB-020 is merged**". If AUTO-20261203-7 (loss-cutting SELL not blocked by the trade count) has merged by then, write the trade-count bullet as the code then reads instead, and say so in the PR.
+
+### AUTO-20261209-15 — Pin the risk limits' defaults to the numbers README promises
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/risk/RiskLimitsDefaultsTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.RiskLimitsDefaultsTest'`
+- expect: green; `RiskLimits.defaults()` has `maxExecutedTradesPerDay` 2, `minHoldingPeriod` PT24H, `maxSingleSymbolPct` 0.30, `maxOpenPositions` 5, `dailyLossStopPct` 0.03, `riskPerTradePct` 0.01 and `riskPerTradeCapPct` 0.02 (compared with `compareTo`); the test also reads `README.md` from the repository root (`Path.of("..", "README.md")`: Gradle runs the tests in the module directory; no test reads a repo file yet) and finds `Max 2 executed trades per day`, `24h`, `Max 30%`, `Max 5 open positions`, `−3%`, `1% of total value` and `hard cap 2%`
+- source: docs/backlog/proposals/2026-12-08-analyst.md#5
+- added: 2026-12-09
+
+Why: README.md:85–92 lists the limits "enforced in code"; they are hard-coded in `RiskLimits.defaults()` (RiskLimits.java:54–63) and served as the one bean (`TriggerConfig.riskLimits`, TriggerConfig.java:31–32). No test asserts those values: `RiskLimitEvaluatorTest`, `PositionSizerTest` and `BuySizingTest` only use `defaults()`, so an edit of a number (D-005: starting values change only through a backtest) would keep every test green and silently change trading. `SimulationRulesTest` checks only that the backtest uses the same object.
+
+One new test file, no production code. If the README wording differs slightly from the strings above when the task runs, match README as it is and list the strings in the PR; never edit `RiskLimits` to make the test pass.
+
+### AUTO-20261209-16 — RiskLimits refuses impossible values for the other five limits
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/RiskLimits.java`, `application/src/test/java/io/github/signalbot/application/risk/RiskLimitsValidationTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.*' --tests 'io.github.signalbot.application.backtest.*'`
+- expect: green, existing tests unchanged; the constructor throws `IllegalArgumentException` naming the field for `maxExecutedTradesPerDay` < 1, `maxOpenPositions` < 1, a null or negative `minHoldingPeriod`, `maxSingleSymbolPct` null, ≤ 0 or > 1, and `dailyLossStopPct` null, ≤ 0 or ≥ 1; `RiskLimits.defaults()` and every value used in existing tests (e.g. `maxOpenPositions` 1 in `SimulationRulesTest`) still construct; `minHoldingPeriod` of zero is allowed
+- source: docs/backlog/proposals/2026-12-08-analyst.md#6
+- added: 2026-12-09
+
+Why: the compact constructor (RiskLimits.java:33–44) validates only the two risk-per-trade fields (SB-006 choice 5). `RiskLimitEvaluator.breachesDailyLossStop` (RiskLimitEvaluator.java:53–55) negates `dailyLossStopPct`: a negative value turns the stop into "block every BUY unless today is up by that much", and 0 blocks every BUY on a flat day; `maxOpenPositions` 0 rejects every new BUY; `maxSingleSymbolPct` ≤ 0 makes `BuySizing` cap every size at 0 (REJECTED "below one share"), above 1 lets one symbol exceed the portfolio. The backtest builds its own `RiskLimits` per variant (`SimulationConfig`, D-010), so a mistyped variant would measure a different strategy without any error.
+
+Read `RiskLimits` and `PositionSizerTest` lines 140–175 (how the existing checks are tested). Add the checks in the compact constructor before the existing ones, with messages like `"maxOpenPositions must be at least 1: " + maxOpenPositions`. Do not change any default or the existing messages.
