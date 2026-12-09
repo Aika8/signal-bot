@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionOperations;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -96,6 +97,11 @@ public class ExecutionService {
                     verdict.action(), verdict.symbol(), verdict.quantity());
         }
         return id;
+    }
+
+    /** The executions still waiting for the operator or the AUTO fill, oldest first. */
+    public List<ExecutionRow> pending() {
+        return store.findPending();
     }
 
     public Optional<ExecutionState> state(long id) {
