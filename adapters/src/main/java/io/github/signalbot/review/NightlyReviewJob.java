@@ -3,6 +3,7 @@ package io.github.signalbot.review;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.signalbot.application.review.Expectancy;
 import io.github.signalbot.config.TelegramProperties;
+import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.port.PortfolioReader;
 import io.github.signalbot.execution.ExecutionState;
 import io.github.signalbot.execution.LatencyStats;
@@ -120,7 +121,7 @@ public class NightlyReviewJob {
                 .append('\n');
         sb.append("Latency median/max (ms): ").append(LatencyStats.median(latencies))
                 .append(" / ").append(LatencyStats.max(latencies)).append('\n');
-        sb.append("Avg slippage (fill - ref): ").append(avgSlippage(slippage)).append('\n');
+        sb.append("Avg slippage against you (BUY fill − ref, SELL ref − fill, price currency): ").append(avgSlippage(slippage)).append('\n');
         ExecutionStore.FeeTotals fees = executionStore.feeTotalsBetween(dayStart, dayEnd);
         sb.append("Fees KZT (per-share / per-order / percentage / total): ")
                 .append(fees.perShare()).append(" / ").append(fees.perOrder())
@@ -156,15 +157,22 @@ public class NightlyReviewJob {
         return prefix + (unguarded.isEmpty() ? "none" : unguarded) + "\n";
     }
 
-    private static BigDecimal avgSlippage(List<SlippageRow> rows) {
+    /**
+     * The average adverse slippage per fill, in the price currency: BUY {@code fill − ref}, SELL {@code ref − fill},
+     * so a positive number always cost money. Two decimals; {@code none (no fills)} when there were no fills.
+     */
+    private static String avgSlippage(List<SlippageRow> rows) {
         if (rows.isEmpty()) {
-            return BigDecimal.ZERO;
+            return "none (no fills)";
         }
         BigDecimal sum = BigDecimal.ZERO;
         for (SlippageRow r : rows) {
-            sum = sum.add(r.fillPrice().subtract(r.refPrice()));
+            BigDecimal adverse = r.action() == Action.SELL
+                    ? r.refPrice().subtract(r.fillPrice())
+                    : r.fillPrice().subtract(r.refPrice());
+            sum = sum.add(adverse);
         }
-        return sum.divide(BigDecimal.valueOf(rows.size()), 6, RoundingMode.HALF_UP);
+        return sum.divide(BigDecimal.valueOf(rows.size()), 2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private void persist(LocalDate day, String review, String summary) {

@@ -85,7 +85,7 @@ All secrets are read from environment variables. Never commit `.env`.
 Enforced in code (`application/.../risk`), not in the prompt:
 
 - Risk per trade 1% of total value (1R), hard cap 2% ([D-003](DECISIONS.md#d-003--position-size-is-computed-by-code-from-the-stop-2026-11-14))
-- Max 2 executed trades per day
+- Max 2 executed trades per day — a loss-cutting SELL of a held position is not limited (it still counts)
 - Minimum holding period 24h before a sell
 - Max 30% of total value in one symbol — this now **caps the size** instead of rejecting the verdict
 - Max 5 open positions
