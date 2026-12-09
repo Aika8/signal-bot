@@ -4655,3 +4655,18 @@ One new test file, no production code. If the README wording differs slightly fr
 Why: the compact constructor (RiskLimits.java:33–44) validates only the two risk-per-trade fields (SB-006 choice 5). `RiskLimitEvaluator.breachesDailyLossStop` (RiskLimitEvaluator.java:53–55) negates `dailyLossStopPct`: a negative value turns the stop into "block every BUY unless today is up by that much", and 0 blocks every BUY on a flat day; `maxOpenPositions` 0 rejects every new BUY; `maxSingleSymbolPct` ≤ 0 makes `BuySizing` cap every size at 0 (REJECTED "below one share"), above 1 lets one symbol exceed the portfolio. The backtest builds its own `RiskLimits` per variant (`SimulationConfig`, D-010), so a mistyped variant would measure a different strategy without any error.
 
 Read `RiskLimits` and `PositionSizerTest` lines 140–175 (how the existing checks are tested). Add the checks in the compact constructor before the existing ones, with messages like `"maxOpenPositions must be at least 1: " + maxOpenPositions`. Do not change any default or the existing messages.
+
+### AUTO-20261209-17 — Pin ExecutionStore.setFillQuantity's SQL with a Testcontainers test
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/persistence/ExecutionFillQuantityIntegrationTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.ExecutionFillQuantityIntegrationTest'`
+- expect: green in CI (Docker); the test fails if the `state = 'FILLED'` condition or the `fill_quantity` column in the statement is changed
+- source: issue#203#1
+- added: 2026-12-09
+
+Why: `adapters/src/main/java/io/github/signalbot/persistence/ExecutionStore.java:118` — `setFillQuantity` is only exercised through mocks (`ExecutionFillQuantityTest`), so a wrong statement would surface only at runtime and `executions.fill_quantity` would again disagree with `paper_trade.quantity`; found by AUTO-20261203-1, reviewer, 2026-12-09
+
+Add a new Testcontainers test modelled on `ExecutionSizingIntegrationTest`: insert a PENDING execution of 50, `markFilled` it,
+call `setFillQuantity(id, 20)` and assert it returns true and the row's `fill_quantity` is 20; on a PENDING row it returns
+false and leaves `fill_quantity` null. Do not edit existing tests or migrations.
