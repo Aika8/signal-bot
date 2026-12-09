@@ -6,22 +6,22 @@
 #     backlog's own rules, adapter-broker-private), no edit of an existing test or an applied migration;
 #   • a task PR carries the label review:pass from the independent reviewer run, and none of
 #     parked / hold / needs-fix / blocked-paths;
-#   • CI (`test`) is green on the head commit, and the branch is up to date with main
-#     (if not, this workflow updates it and re-runs CI; a conflict gets the label needs-rebase for the executor).
+#   • no AI attribution left: a footer in the PR body is removed by the sweep itself; one in a commit message
+#     stops the merge (CLAUDE.md);
+#   • CI (`test`) is green on the head commit, and the branch is up to date with main.
+# A sweep merges at most one PR and brings at most one other up to date with main (then runs CI on it): a merge train
+# of one, so no CI run is wasted on branches the next merge puts behind again.
+# When it runs: at the end of every CI run (ci.yml, job `wake-automerge` — a CI run that automerge itself dispatched
+# with GITHUB_TOKEN would not start a `workflow_run`), when `review:pass` is added (automerge-wake.yml), and hourly
+# as a safety net. `pull_request_target` is not used: GitHub restricts it on public repositories by default (every
+# such run ended in startup_failure from 2026-12-02).
 # The rules are scripts/backlog/backlog.py (unit-tested in CI, step "Backlog rules"); this file only calls them.
 name: automerge
 
 on:
-  workflow_run:
-    workflows: [ci]
-    types: [completed]
-  # pull_request_target runs this file as it is on main (an agent branch cannot rewrite the job that holds a write
-  # token); the job never checks out the PR's code.
-  pull_request_target:
-    types: [synchronize, labeled]   # labeled: a review:pass merges at once, not at the next sweep
   schedule:
     - cron: '41 * * * *'   # hourly safety net (UTC)
-  workflow_dispatch:
+  workflow_dispatch:       # ci.yml and automerge-wake.yml start it, always on main
 
 permissions:
   contents: write
@@ -31,25 +31,7 @@ permissions:
   checks: read
 
 jobs:
-  # A new commit pushed by an agent invalidates the review: the reviewer looks again.
-  reset-review:
-    if: github.event_name == 'pull_request_target' && github.event.action == 'synchronize' && startsWith(github.head_ref, 'claude/')
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    steps:
-      - name: Remove review:pass and needs-rebase
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          for l in review:pass review:task needs-rebase; do
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${PR}/labels/${l}" >/dev/null 2>&1 || true
-          done
-
   merge:
-    if: >-
-      github.event_name != 'pull_request_target' ||
-      (github.event.action == 'labeled' && github.event.label.name == 'review:pass')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:   # one sweep at a time; a sweep looks at every open PR, so a dropped pending run loses nothing

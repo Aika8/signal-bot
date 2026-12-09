@@ -49,7 +49,7 @@ scheduled task is one line — the file holds the rest, so changing a prompt is 
 | Executor | `prompts/executor.md` | hourly at :17 | branch `claude/<task id>`, a PR |
 | Reviewer | `prompts/reviewer.md` | hourly at :47 | one stage (task, then deep) of review on one PR |
 | Intake | `.github/workflows/intake.yml` (code) | after each automerge sweep that merged, on a `tech-debt` issue, every 3 hours | commit to `main`: QUEUE.md, intake-log.md; closes `tech-debt` issues that became tasks |
-| Automerge | `.github/workflows/automerge.yml` (code) | after every CI run and hourly at :41 | merges |
+| Automerge | `.github/workflows/automerge.yml` (code) | at the end of every CI run (`ci.yml` job `wake-automerge`), when `review:pass` is added (`automerge-wake.yml`), hourly at :41 | merges |
 
 No analyst or user run is set up for signal-bot; the daily summary run (`prompts/summary.md`) also decides parked
 questions — nothing waits for Aika. The queue (161 tasks on 2026-11-27, behaviour bugs from the tech-debt register
@@ -74,7 +74,8 @@ A run that has nothing to do stops in its first minute (`backlog.py plan` / `rev
    pass for runtime breakage), each by a different run. Task stage pass → label `review:task`; the deep stage that
    follows → label `review:pass`. Any fail → label `needs-fix` and the questions.
 5. Executor of a later hour answers `needs-fix` or a red CI: at most 2 fix rounds, then the PR gets `parked` and
-   waits for Aika. A pushed fix removes `review:task` and `review:pass` (automerge.yml), so both stages run again.
+   waits for Aika. After a pushed fix the review markers no longer cover the head, so the automerge sweep removes
+   `review:task` and `review:pass` and both stages run again.
 6. Automerge: PAUSE absent, branch and paths allowed, CI green on the head, branch up to date, and for a task:
    `review:pass` plus reviewer markers `dim=task verdict=pass` and `dim=deep verdict=pass`, both on `sha=<that very
    head>` → squash merge, then CI on `main`.

@@ -1,5 +1,6 @@
 # Intake for the cloud backlog run (docs/backlog/README.md): code — not an agent — moves small, checkable items into
-# docs/backlog/QUEUE.md: the day's proposals (docs/backlog/proposals/), tech-debt notes (docs/backlog/tech-debt/) and
+# docs/backlog/QUEUE.md: every proposal the intake log has not decided on yet, whatever day its file is from
+# (docs/backlog/proposals/), tech-debt notes (docs/backlog/tech-debt/) and
 # open `tech-debt` issues, all in the proposal format; `kind: bug` is picked first. No daily cap (signal-bot). What is not a small
 # checkable task is logged in docs/backlog/intake-log.md. Started after every automerge sweep that merged something,
 # when a tech-debt issue is opened or edited, and by cron as a fallback. Rules: scripts/backlog/backlog.py, `intake`.
@@ -11,10 +12,6 @@ on:
   schedule:
     - cron: '50 */3 * * *'  # every 3 hours at :50 UTC; a run with nothing new commits nothing
   workflow_dispatch:
-    inputs:
-      date:
-        description: 'Day of the proposals (YYYY-MM-DD, UTC); empty = today'
-        required: false
 
 permissions:
   contents: write
@@ -40,17 +37,9 @@ jobs:
       - name: Move proposals into the queue
         if: steps.pause.outputs.paused != 'true'
         env:
-          DAY: ${{ inputs.date }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Yesterday too: a proposals PR merged after this time yesterday is not lost.
-          : > /tmp/accepted.txt
-          if [ -n "$DAY" ]; then
-            python3 scripts/backlog/backlog.py intake --date "$DAY" --issues --accepted-out /tmp/accepted.txt
-          else  # tech debt (files, issues) is read once, on today's pass, so its tasks carry today's date
-            python3 scripts/backlog/backlog.py intake --date "$(date -u -d yesterday +%F)" --proposals-only --accepted-out /tmp/accepted.txt
-            python3 scripts/backlog/backlog.py intake --date "$(date -u +%F)" --issues --accepted-out /tmp/accepted.txt
-          fi
+          python3 scripts/backlog/backlog.py intake --date "$(date -u +%F)" --issues
           python3 scripts/backlog/backlog.py lint
       - name: Commit to main
         if: steps.pause.outputs.paused != 'true'
