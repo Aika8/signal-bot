@@ -205,3 +205,13 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: issue#207#1 «Read PENDING executions before assembling the decision context»: description empty or longer than ~1500 tokens
 - left for Aika: issue#206#1 «AUTO sweeper expires a PENDING row whose fill keeps returning NO_PRICE»: description empty or longer than ~1500 tokens
 - left for Aika: docs/backlog/tech-debt/2026-12-09-AUTO-20261203-3-1.md#1 «Stop the path gate reading a method call named pending as a skipped test»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_backlog_skip_markers.py is protected, visual, or build/test/contract configuration
+- accepted: AUTO-20261209-18 ← docs/backlog/proposals/2026-12-09-analyst.md#1 «A BUY or model SELL is REJECTED while the same symbol has a PENDING execution of the same action»
+- accepted: AUTO-20261209-19 ← docs/backlog/proposals/2026-12-09-analyst.md#2 «An add-on BUY filled at or below the held position's kept stop is refused»
+- accepted: AUTO-20261209-20 ← docs/backlog/proposals/2026-12-09-analyst.md#3 «Price and news triggers do not ask Claude about a symbol that is not held and is inside its earnings blackout»
+- accepted: AUTO-20261209-21 ← docs/backlog/proposals/2026-12-09-analyst.md#4 «Pin the backtest's earnings blackout to the live setting»
+- accepted: AUTO-20261209-22 ← docs/backlog/proposals/2026-12-09-analyst.md#5 «Pin that the earnings trigger skips only symbols the blackout would reject»
+- accepted: AUTO-20261209-23 ← docs/backlog/proposals/2026-12-09-user.md#1 «Before a trade's confirm prompt, the operator gets Claude's reason»
+- accepted: AUTO-20261209-24 ← docs/backlog/proposals/2026-12-09-user.md#2 «A BUY rejected after sizing says it was sized and what Claude proposed»
+- accepted: AUTO-20261209-25 ← docs/backlog/proposals/2026-12-09-user.md#3 «/portfolio lists the executions still waiting for confirmation»
+- accepted: AUTO-20261209-26 ← docs/backlog/proposals/2026-12-09-user.md#4 «/portfolio says what the numbers in a position line are»
+- accepted: AUTO-20261209-27 ← docs/backlog/proposals/2026-12-09-user.md#5 «The nightly "Trades in R" block says what R and E are»

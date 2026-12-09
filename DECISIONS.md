@@ -820,3 +820,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   (the losing position stays open until the stop); (c) exempt every SELL (gain-taking churn would be unlimited).
   Written here, not as a `D-NNN` as the task asked, because `docs/backlog/README.md` reserves `D-NNN` entries for
   Aika. Undo: remove the `&& !(action == SELL …)` condition in `RiskLimitEvaluator.evaluate` (one line).
+- AUTO-20261203-5: T3 is not raised for a symbol that is not held when `earnings-blackout-trading-days` is on
+  (> 0) and ≥ `earnings-within-trading-days` (its BUY is certain to be REJECTED by D-006, so the Claude call is wasted); a held
+  symbol still gets T3, and an absent or failing portfolio reader dispatches every symbol (logged). The poller's
+  "today" is now the `America/New_York` date of the injected `Clock`, as D-006 counts it (decided without Aika).
+  Not taken: (a) keep calling Claude for every symbol (paid calls with no possible trade); (c) narrow the trigger
+  window (a starting value, only by backtest, D-005). No parameter and no trade changes. Undo: remove the one `if` in
+  `EarningsPoller.poll`.
