@@ -201,3 +201,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#2 «Commands still work while the bot waits for a fill price»: same title as a queued task
 - left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#4 «The operator hears when an execution expires or is auto-filled»: same title as a queued task
 - left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#5 «Pin the 10-symbol watchlist cap»: same title as a queued task
+- accepted: AUTO-20261209-17 ← issue#203#1 «Pin ExecutionStore.setFillQuantity's SQL with a Testcontainers test»
+- left for Aika: issue#207#1 «Read PENDING executions before assembling the decision context»: description empty or longer than ~1500 tokens
+- left for Aika: issue#206#1 «AUTO sweeper expires a PENDING row whose fill keeps returning NO_PRICE»: description empty or longer than ~1500 tokens
+- left for Aika: docs/backlog/tech-debt/2026-12-09-AUTO-20261203-3-1.md#1 «Stop the path gate reading a method call named pending as a skipped test»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_backlog_skip_markers.py is protected, visual, or build/test/contract configuration

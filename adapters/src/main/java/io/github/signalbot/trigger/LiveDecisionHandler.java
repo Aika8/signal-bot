@@ -35,6 +35,7 @@ import io.github.signalbot.execution.ExecutionService;
 import io.github.signalbot.execution.ExecutionSource;
 import io.github.signalbot.execution.SizingInfo;
 import io.github.signalbot.persistence.DailyPnlStore;
+import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
 import io.github.signalbot.persistence.FeeModel;
 import io.github.signalbot.persistence.TradeQueryStore;
 import org.slf4j.Logger;
@@ -49,9 +50,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -173,11 +176,13 @@ public class LiveDecisionHandler {
             notify(verdict, "HOLD");
             return;
         }
+        // Read once per verdict: PENDING executions count against the limits and the cash (AUTO-20261203-3).
+        List<ExecutionRow> pending = executionService.pending();
         if (verdict.action() == Action.BUY) {
-            handleBuy(symbol, verdict, ctx, now);
+            handleBuy(symbol, verdict, ctx, now, pending);
             return;
         }
-        if (!allowedByLimits(verdict, ctx, now)) {
+        if (!allowedByLimits(verdict, ctx, now, pending)) {
             return;
         }
         executionService.submit(verdict, ExecutionSource.VERDICT, refPrice(verdict, ctx));
@@ -187,7 +192,8 @@ public class LiveDecisionHandler {
      * ATR -> stop -> size -> count limits -> submit with the sizing facts (D-002, D-003). The ATR is the context's
      * (the one Claude saw) when it carries a positive one; otherwise the daily bars are fetched as the fallback.
      */
-    private void handleBuy(String symbol, Verdict verdict, DecisionContext ctx, Instant now) {
+    private void handleBuy(String symbol, Verdict verdict, DecisionContext ctx, Instant now,
+                           List<ExecutionRow> pending) {
         BigDecimal entry = refPrice(verdict, ctx);
         if (entry.signum() <= 0) {
             reject(verdict, "no entry price");
@@ -234,7 +240,7 @@ public class LiveDecisionHandler {
             reject(verdict, "no portfolio value to size from");
             return;
         }
-        SizeDecision size = size(symbol, verdict, ctx, entry, stop.stop(), total);
+        SizeDecision size = size(symbol, verdict, ctx, entry, stop.stop(), total, pending);
         if (size.rejected()) {
             reject(verdict, size.rejection());
             return;
@@ -248,7 +254,7 @@ public class LiveDecisionHandler {
         // the cap was sized for (the size never exceeds the cap, D-003).
         Verdict sized = new Verdict(verdict.symbol(), verdict.action(), quantity, entry, stop.stop(),
                 verdict.takeProfit(), verdict.confidence(), verdict.rationale(), verdict.expiresAt());
-        if (!allowedByLimits(sized, ctx, now)) {
+        if (!allowedByLimits(sized, ctx, now, pending)) {
             return;
         }
         SizingInfo sizing = new SizingInfo(stop.source(), stop.claudeStop(), stop.atr(), entry.subtract(stop.stop()),
@@ -284,26 +290,50 @@ public class LiveDecisionHandler {
      * D-003 through {@link BuySizing} (D-010 §2), with one-leg fees from {@link FeeModel} for the US venue.
      */
     private SizeDecision size(String symbol, Verdict verdict, DecisionContext ctx, BigDecimal entry, BigDecimal stop,
-                              BigDecimal total) {
+                              BigDecimal total, List<ExecutionRow> pending) {
         Position held = findPosition(ctx.portfolio(), symbol);
         BigDecimal heldKzt = held == null || held.marketValueKzt() == null ? BigDecimal.ZERO : held.marketValueKzt();
         FeeFunction fees = (qty, notionalKzt) -> feeModel.compute(LIVE_VENUE, qty, notionalKzt).totalKzt();
         return buySizing.size(total, entry, stop, fx.rateOf(LIVE_CCY), verdict.quantity(), heldKzt,
-                limits.maxSingleSymbolPct(), spendableKzt(ctx.cash()), fees);
+                limits.maxSingleSymbolPct(), spendableKzt(ctx.cash(), pending), fees);
     }
 
-    /** Free cash in KZT across currencies, net of amounts reserved by open BUY orders. */
-    private BigDecimal spendableKzt(List<CashBalance> cash) {
+    /**
+     * Free cash in KZT across currencies, net of amounts reserved by open BUY orders and of every PENDING BUY
+     * ({@code quantity × refPrice} in USD, the live currency), which would spend the same cash once filled.
+     */
+    private BigDecimal spendableKzt(List<CashBalance> cash, List<ExecutionRow> pending) {
         BigDecimal sum = BigDecimal.ZERO;
         for (CashBalance c : cash) {
             BigDecimal balanceKzt = c.balanceKzt() != null ? c.balanceKzt() : fx.toKzt(c.balance(), c.currency());
             sum = sum.add(balanceKzt).subtract(fx.toKzt(c.reservedByOpenBuyOrders(), c.currency()));
         }
+        for (ExecutionRow row : pending) {
+            if (row.action() == Action.BUY && row.quantity() != null && row.refPrice() != null) {
+                sum = sum.subtract(fx.toKzt(row.quantity().multiply(row.refPrice()), LIVE_CCY));
+            }
+        }
         return sum;
     }
 
-    private boolean allowedByLimits(Verdict verdict, DecisionContext ctx, Instant now) {
-        RiskDecision risk = riskEvaluator.evaluate(verdict, riskContext(verdict.symbol(), verdict, ctx, now));
+    /**
+     * Symbols that a PENDING BUY would open as a new position: not held now and not the verdict's own symbol (the
+     * evaluator already counts that one as the position this BUY opens). Distinct, so two PENDING BUYs of one symbol
+     * are one position.
+     */
+    private static int pendingNewPositions(Portfolio portfolio, String symbol, List<ExecutionRow> pending) {
+        Set<String> symbols = new HashSet<>();
+        for (ExecutionRow row : pending) {
+            if (row.action() == Action.BUY && !symbol.equals(row.symbol())
+                    && findPosition(portfolio, row.symbol()) == null) {
+                symbols.add(row.symbol());
+            }
+        }
+        return symbols.size();
+    }
+
+    private boolean allowedByLimits(Verdict verdict, DecisionContext ctx, Instant now, List<ExecutionRow> pending) {
+        RiskDecision risk = riskEvaluator.evaluate(verdict, riskContext(verdict.symbol(), verdict, ctx, now, pending));
         if (!risk.allowed()) {
             reject(verdict, risk.message());
             return false;
@@ -323,7 +353,8 @@ public class LiveDecisionHandler {
         return verdict.entry() != null ? verdict.entry() : BigDecimal.ZERO;
     }
 
-    private RiskContext riskContext(String symbol, Verdict verdict, DecisionContext ctx, Instant now) {
+    private RiskContext riskContext(String symbol, Verdict verdict, DecisionContext ctx, Instant now,
+                                    List<ExecutionRow> pending) {
         Portfolio portfolio = ctx.portfolio();
         BigDecimal total = portfolio == null ? BigDecimal.ZERO : portfolio.totalValueKzt();
         Position held = findPosition(portfolio, symbol);
@@ -339,8 +370,10 @@ public class LiveDecisionHandler {
         boolean sellRealizesGain = verdict.action() == Action.SELL
                 && held != null && unitPrice.compareTo(held.avgEntryPrice()) > 0;
         return new RiskContext(
-                tradeQuery.countBetween(dayStart, dayEnd),
-                portfolio == null ? 0 : portfolio.positions().size(),
+                // Every PENDING row is a trade of today once filled (AUTO-20261203-3).
+                tradeQuery.countBetween(dayStart, dayEnd) + pending.size(),
+                (portfolio == null ? 0 : portfolio.positions().size())
+                        + pendingNewPositions(portfolio, symbol, pending),
                 held != null,
                 held != null ? held.openedAt() : null,
                 total,

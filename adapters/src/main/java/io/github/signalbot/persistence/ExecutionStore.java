@@ -111,6 +111,16 @@ public class ExecutionStore {
                 .update() == 1;
     }
 
+    /**
+     * Sets the filled quantity of a FILLED row: what the paper wallet actually booked, which for a SELL can be less
+     * than the requested quantity (capped at the held position, D-003). Returns false if the row is not FILLED.
+     */
+    public boolean setFillQuantity(long id, BigDecimal fillQuantity) {
+        return db.sql("UPDATE executions SET fill_quantity = :qty WHERE id = :id AND state = 'FILLED'")
+                .param("qty", fillQuantity).param("id", id)
+                .update() == 1;
+    }
+
     /** PENDING -> SKIPPED. Returns false if the row was not PENDING. */
     public boolean markSkipped(long id, String reason, Instant resolvedAt) {
         return db.sql("UPDATE executions SET state = 'SKIPPED', skip_reason = :reason, resolved_at = :resolved "

@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionOperations;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -98,6 +99,11 @@ public class ExecutionService {
         return id;
     }
 
+    /** The executions still waiting for the operator or the AUTO fill, oldest first. */
+    public List<ExecutionRow> pending() {
+        return store.findPending();
+    }
+
     public Optional<ExecutionState> state(long id) {
         return store.find(id).map(ExecutionRow::state);
     }
@@ -164,6 +170,9 @@ public class ExecutionService {
                     return null;
                 }
                 PaperFill f = paperWallet.applyAt(verdict, fillPrice, row.id());
+                // markFilled above is the race guard; the wallet decides the booked quantity (a SELL is capped at
+                // the held position, D-003), so the row gets that quantity, not the requested one.
+                store.setFillQuantity(row.id(), f.quantity());
                 store.recordFee(row.id(), f.feeBreakdown());
                 if (row.action() == Action.BUY) {
                     BigDecimal stop = stopNeverLowered(row);

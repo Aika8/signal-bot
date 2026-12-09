@@ -803,3 +803,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   prompt (решено без Aika, summary 2026-12-02); undo: revert the commit. Also decided in AUTO-20261203-2: the
   `Kept stop X (held position; new stop Y)` line shows for any BUY with a higher held stop, also one without sizing
   facts; if the stored guards cannot be read, the prompt goes out without the line (the fill still applies the rule).
+- AUTO-20261202-2 / #169: the filled quantity is written by `ExecutionStore.setFillQuantity` after `applyAt`;
+  `markFilled` stays the race guard (решено без Aika, summary 2026-12-02); undo: revert the commit.
+- AUTO-20261203-3 / replaces AUTO-20261202-3 (#171): PENDING executions count against the limits (decided without
+  Aika). Every PENDING row is one trade of today; each distinct symbol of a PENDING BUY that is neither held nor the
+  verdict's own symbol is one open position; each PENDING BUY's `quantity × refPrice` (USD → KZT via `FxConverter`)
+  is not spendable for the BUY size. Read once per verdict (`ExecutionService.pending()`) in `LiveDecisionHandler`.
+  "May a paper BUY take cash below zero?": (c) prevent it where the size is decided; not taken (a) the wallet refuses
+  such a BUY or (b) caps it, since a fill the operator confirmed is a fact the journal must hold. The wallet,
+  `RiskLimitEvaluator`, `BuySizing` and every starting value are unchanged. Written here, not as a `D-NNN` as the
+  task asked, because `docs/backlog/README.md` reserves `D-NNN` entries for Aika. Undo: revert the commit.
