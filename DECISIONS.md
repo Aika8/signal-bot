@@ -799,3 +799,5 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   is well-formed but inactive, non-tradable or on another exchange is simply dropped. Not taken: (a) a `List` in
   response order (BT-021 chunks by 100 and a stable order makes runs reproducible); (b) skipping malformed entries
   silently (D-001: errors are not data). Undo: change the return type in one class.
+- AUTO-20261202-2 / #169: the filled quantity is written by `ExecutionStore.setFillQuantity` after `applyAt`;
+  `markFilled` stays the race guard (решено без Aika, summary 2026-12-02); undo: revert the commit.
