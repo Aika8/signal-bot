@@ -80,6 +80,10 @@ public class PaperWalletImpl implements PaperWallet {
             throw new IllegalArgumentException("Quantity must be positive, was " + verdict.quantity()
                     + " for " + verdict.action() + " " + verdict.symbol());
         }
+        if (fillPrice == null || fillPrice.signum() <= 0) {
+            throw new IllegalArgumentException("Fill price must be positive, was " + fillPrice
+                    + " for " + verdict.action() + " " + verdict.symbol());
+        }
         Optional<PaperPositionRow> existing = positions.find(verdict.symbol());
         Ccy ccy = existing.map(PaperPositionRow::priceCurrency).orElse(Ccy.USD);
         Venue venue = existing.map(PaperPositionRow::venue).orElse(Venue.US);
