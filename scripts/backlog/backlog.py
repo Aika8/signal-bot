@@ -586,12 +586,30 @@ TECH_DEBT_DIR = Path("docs/backlog/tech-debt")
 PRIORITIES = {"bug", "normal"}
 
 
-def intake_candidates(day: str, root: Path, issues: list[dict], debt: bool = True):
+PROPOSAL_FILE = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.md"
+LOGGED_PROPOSAL = re.compile(r"(docs/backlog/proposals/\S+#\d+) «.*»(?:: (.*))?$")
+
+
+def logged_proposals(log_text: str) -> set[str]:
+    """Proposal sources the intake log already decided on (taken or not). One held back only by the daily cap is
+    not decided: it is looked at again."""
+    out = set()
+    for line in log_text.splitlines():
+        m = LOGGED_PROPOSAL.search(line)
+        if m and "daily cap" not in (m.group(2) or ""):
+            out.add(m.group(1))
+    return out
+
+
+def intake_candidates(day: str, root: Path, issues: list[dict], debt: bool = True, logged: set[str] | None = None):
     """Everything that may become a task, in one format (a proposal: `### title` + fields):
-    the day's proposals (analyst/user/summary), every tech-debt file, every open `tech-debt` issue."""
-    for f in sorted((root / PROPOSALS_DIR).glob(f"{day}-*.md")):
+    every analyst/user/summary proposal the intake log has not decided on yet — whatever day its file is from, so a
+    proposals PR merged days later is not lost —, every tech-debt file, every open `tech-debt` issue."""
+    for f in sorted((root / PROPOSALS_DIR).glob(PROPOSAL_FILE)):
         for p in parse_proposals(f.read_text(encoding="utf-8")):
-            yield f"{f.relative_to(root)}#{p.id.split('-')[1]}", p
+            src = f"{f.relative_to(root)}#{p.id.split('-')[1]}"
+            if src not in (logged or set()):
+                yield src, p
     if not debt:  # signal-bot: tech debt is not tied to a day; the workflow reads it on today's pass only
         return
     for f in sorted((root / TECH_DEBT_DIR).glob("*.md")):
@@ -608,8 +626,10 @@ def intake(day: str, root: Path = ROOT, issues: list[dict] | None = None,
     tasks = parse_tasks(queue_file.read_text(encoding="utf-8"))
     taken_sources = {t.fields.get("source") for t in tasks}
     already_today = sum(1 for t in tasks if t.fields.get("added") == day and t.fields.get("source"))
+    log = root / INTAKE_LOG
     accepted, rejected, new_text = [], [], ""
-    for src, p in intake_candidates(day, root, issues or [], debt):
+    logged = logged_proposals(log.read_text(encoding="utf-8")) if log.exists() else set()
+    for src, p in intake_candidates(day, root, issues or [], debt, logged=logged):
         if src in taken_sources:
             continue
         probs = proposal_problems(p, tasks)
@@ -638,7 +658,6 @@ def intake(day: str, root: Path = ROOT, issues: list[dict] | None = None,
             body += "\n## Added by intake\n\nAppended by `scripts/backlog/backlog.py intake` (signal-bot: no daily cap).\n"
         queue_file.write_text(body + new_text, encoding="utf-8")
     if accepted or rejected:
-        log = root / INTAKE_LOG
         prev = log.read_text(encoding="utf-8") if log.exists() else "# Intake log\n"
         # signal-bot: intake runs several times a day; log only lines the log does not hold yet (a rejected
         # proposal is seen again by every run and must not be logged — or committed — again).
@@ -688,7 +707,9 @@ def close_taken_issues(repo: str, root: Path = ROOT) -> None:
 
 # ---------------------------------------------------------------- attribution
 
-ATTRIBUTION_LINE = re.compile(r"^\s*_?Generated (by|with) \[?Claude Code.*$|^\s*Co-Authored-By:\s*Claude\b.*$", re.I)
+ATTRIBUTION_LINE = re.compile(r"^[\W_]*Generated (by|with) \[?Claude Code.*$|^\s*Co-Authored-By:\s*Claude\b.*$", re.I)
+# What the merge gate refuses (CLAUDE.md: no AI attribution in commits or PR descriptions).
+ATTRIBUTION_ANY = re.compile(r"Generated (?:by|with) \[?Claude Code|Co-authored-by:\s*Claude\b", re.I)
 
 
 def scrub_attribution(text: str) -> str:
@@ -729,7 +750,8 @@ def scrub_event(event_path: str, dry_run: bool = False) -> int:
 
 # ---------------------------------------------------------------- automerge (GitHub Actions)
 
-AUX_CHECKS = {"merge", "reset-review", "intake", "guard", "scrub", "close-issues"}
+# Jobs that are not CI: the automerge, wake, intake, guard and scrub jobs report check runs on the same commits.
+AUX_CHECKS = {"merge", "reset-review", "wake-automerge", "intake", "guard", "scrub", "close-issues"}
 
 
 def ci_state(runs: list[dict]) -> str:
@@ -807,15 +829,42 @@ def wait_new_head(repo: str, n: int, old_sha: str) -> str | None:
     return None
 
 
-def automerge_one(repo: str, pr: dict, tasks: list[Task], dry_run: bool, say) -> bool:
-    """Look at one PR; True when it was merged."""
+def attribution_left(repo: str, pr: dict, dry_run: bool, say) -> str | None:
+    """Where AI attribution is still left in the PR (None: nowhere). A footer in the body is removed here first, so
+    the gate refuses only what cannot be cleaned without the author: attribution in a commit message."""
+    n, body = pr["number"], pr.get("body") or ""
+    if ATTRIBUTION_ANY.search(body):
+        clean = scrub_attribution(body)
+        if not dry_run and not ATTRIBUTION_ANY.search(clean):
+            gh(f"repos/{repo}/pulls/{n}", method="PATCH", fields={"body": clean})
+            pr["body"] = clean
+            say("removed the attribution footer from the PR body")
+        if ATTRIBUTION_ANY.search(pr.get("body") or ""):
+            return "in the PR body"
+    commits = gh(f"repos/{repo}/pulls/{n}/commits?per_page=100", paginate=True) or []
+    bad = [c["sha"][:7] for c in commits if ATTRIBUTION_ANY.search((c.get("commit") or {}).get("message") or "")]
+    return f"in commit message(s) {', '.join(bad)}" if bad else None
+
+
+SKIP = ("skip", 9)
+
+
+def assess(repo: str, pr: dict, tasks: list[Task], dry_run: bool, say) -> tuple[str, int]:
+    """Check every gate of one PR. Returns (verdict, rank):
+    ready  — up to date with main, CI green, every gate holds: merge it;
+    wait   — passes the gates, up to date, CI still running (or just dispatched): its result comes soon;
+    behind — behind main and worth updating; rank orders the candidates (0 green and gated, 1 CI pending,
+             2 red — a red PR behind main is usually red only because its branch predates a fix on main);
+    skip   — nothing to do for automerge (with the reason said)."""
     n, branch, sha = pr["number"], pr["head"]["ref"], pr["head"]["sha"]
     labels = {l["name"] for l in pr.get("labels", [])}
     kind, task = branch_kind(branch, tasks)
     if kind == "unknown" or pr.get("draft"):
-        say("not an agent PR, left alone"); return False
+        say("not an agent PR, left alone"); return SKIP
+    if ((pr["head"].get("repo") or {}).get("full_name") or repo) != repo:
+        say("from a fork: never merged automatically"); return SKIP
     if labels & {"parked", "hold", "needs-fix", "blocked-paths", "needs-rebase"}:
-        say(f"skipped: labels {sorted(labels)}"); return False
+        say(f"skipped: labels {sorted(labels)}"); return SKIP
     files = gh(f"repos/{repo}/pulls/{n}/files?per_page=100", paginate=True) or []
     problems = check_paths(branch, changes_from_api(files), tasks)
     if problems:
@@ -825,45 +874,78 @@ def automerge_one(repo: str, pr: dict, tasks: list[Task], dry_run: bool, say) ->
                          "Not merged automatically, the PR touches paths it may not:\n" +
                          "\n".join(f"- {p}" for p in problems))
             add_label(repo, n, "blocked-paths")
-        return False
+        return SKIP
+    where = attribution_left(repo, pr, dry_run, say)
+    if where:
+        say(f"AI attribution {where}: not merged")
+        if not dry_run:
+            comment_once(repo, n, "<!-- backlog-attribution -->",
+                         f"Not merged automatically: AI attribution {where} (CLAUDE.md: no AI attribution in commits "
+                         "or PR descriptions). Reword those commits and push again.")
+        return SKIP
     cmp = gh(f"repos/{repo}/compare/main...{sha}")
     behind = cmp.get("behind_by", 0) > 0
     ci = ci_green(repo, sha)
-    if behind:
-        # Behind main — bring the branch up to date before anything else, whatever CI says. A PR that is behind AND
-        # red is usually red only because its branch predates a fix already on main, so rebasing (not a fix round) is
-        # the cure; this must run even when ci != "green", or such a PR is "fixed" fruitlessly and parked forever.
-        say(f"behind main by {cmp['behind_by']}: updating the branch and running CI on it")
-        if not dry_run:
-            try:
-                gh(f"repos/{repo}/pulls/{n}/update-branch", method="PUT", fields={"expected_head_sha": sha})
-            except RuntimeError as e:
-                say(f"update failed ({e}); the executor merges main into it")
-                add_label(repo, n, "needs-rebase")
-                return False
-            # The update is asynchronous and starts no workflow: wait for the new head, then run CI on it.
-            if wait_new_head(repo, n, sha):
-                gh(f"repos/{repo}/actions/workflows/ci.yml/dispatches", method="POST", fields={"ref": branch})
-        return False
+    if behind and ci == "red":
+        if is_main_update(gh(f"repos/{repo}/commits/{sha}") or {}):
+            say("CI red on a branch already brought up to date with main: left for the executor"); return SKIP
+        say(f"behind main by {cmp['behind_by']} and CI red: an update from main may cure it")
+        return ("behind", 2)
+    reviewed = True
+    if kind == "task":
+        if "review:pass" not in labels:
+            reviewed = False
+        else:
+            comments = gh(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True) or []
+            bodies = [c.get("body", "") for c in comments]
+            if not (review_covers_head(repo, bodies, sha, "task") and review_covers_head(repo, bodies, sha, "deep")):
+                say("a review stage does not cover this commit: asking for a new review")
+                if not dry_run:
+                    for lab in ("review:pass", "review:task"):
+                        gh(f"repos/{repo}/issues/{n}/labels/{lab}", method="DELETE")
+                return SKIP
     if ci == "none":
-        say("no CI on the head commit: dispatching CI")
+        if behind and reviewed:
+            say(f"behind main by {cmp['behind_by']}, no CI yet: the update runs it"); return ("behind", 1)
+        say("no CI on the head commit: dispatching CI")   # the reviewer needs it too
         if not dry_run:
             gh(f"repos/{repo}/actions/workflows/ci.yml/dispatches", method="POST", fields={"ref": branch})
-        return False
+        return ("wait", 0) if reviewed and not behind else SKIP
+    if not reviewed:
+        say("waits for the independent review"); return SKIP
+    if behind:
+        say(f"behind main by {cmp['behind_by']}, CI {ci}: to be brought up to date")
+        return ("behind", 0 if ci == "green" else 1)
+    if ci == "pending":
+        say("CI running on a branch up to date with main"); return ("wait", 0)
     if ci != "green":
-        say(f"CI {ci}"); return False
-    if kind == "task":
-        comments = gh(f"repos/{repo}/issues/{n}/comments?per_page=100", paginate=True) or []
-        bodies = [c.get("body", "") for c in comments]
-        if "review:pass" not in labels:
-            say("waits for the independent review"); return False
-        if not (review_covers_head(repo, bodies, sha, "task") and review_covers_head(repo, bodies, sha, "deep")):
-            say("a review stage does not cover this commit: asking for a new review")
-            if not dry_run:
-                for lab in ("review:pass", "review:task"):
-                    gh(f"repos/{repo}/issues/{n}/labels/{lab}", method="DELETE")
-            return False
-    say("all gates passed: merging")
+        say(f"CI {ci}"); return SKIP
+    say("all gates passed")
+    return ("ready", 0)
+
+
+def update_branch(repo: str, pr: dict, dry_run: bool, say) -> bool:
+    """Bring the branch up to date with main and run CI on the new head. False on a conflict (then the label
+    needs-rebase hands it to the executor)."""
+    n, branch, sha = pr["number"], pr["head"]["ref"], pr["head"]["sha"]
+    say("updating the branch from main and running CI on it")
+    if dry_run:
+        return True
+    try:
+        gh(f"repos/{repo}/pulls/{n}/update-branch", method="PUT", fields={"expected_head_sha": sha})
+    except RuntimeError as e:
+        say(f"update failed ({e}); the executor merges main into it")
+        add_label(repo, n, "needs-rebase")
+        return False
+    # The update is asynchronous and starts no workflow: wait for the new head, then run CI on it.
+    if wait_new_head(repo, n, sha):
+        gh(f"repos/{repo}/actions/workflows/ci.yml/dispatches", method="POST", fields={"ref": branch})
+    return True
+
+
+def merge(repo: str, pr: dict, dry_run: bool, say) -> bool:
+    n, sha = pr["number"], pr["head"]["sha"]
+    say("merging")
     if dry_run:
         return False
     # The squash message is set here, so GitHub adds no Co-authored-by trailers of its own.
@@ -875,23 +957,57 @@ def automerge_one(repo: str, pr: dict, tasks: list[Task], dry_run: bool, say) ->
     return True
 
 
+def automerge_one(repo: str, pr: dict, tasks: list[Task], dry_run: bool, say) -> bool:
+    """One PR on its own: merge it when ready, update it when behind. True when it was merged."""
+    verdict, _ = assess(repo, pr, tasks, dry_run, say)
+    if verdict == "ready":
+        return merge(repo, pr, dry_run, say)
+    if verdict == "behind":
+        update_branch(repo, pr, dry_run, say)
+    return False
+
+
 def automerge(dry_run: bool = False) -> int:
+    """One sweep. Pattern: merge train of one — at most one PR is merged and at most one is brought up to date with
+    main per sweep. Updating every behind PR at once wastes all their CI runs but one: each merge puts the rest
+    behind again. CI's last job starts the next sweep (ci.yml, `wake-automerge`), so the train moves every CI run."""
     repo = repo_slug()
     if (ROOT / PAUSE).exists():
         print("automerge: docs/backlog/PAUSE exists on main — nothing is merged")
         return 0
     tasks = load_tasks()
     prs = gh(f"repos/{repo}/pulls?state=open&base=main&per_page=100", paginate=True) or []
-    merged_one = False
+    looked = []
     for pr in sorted(prs, key=lambda p: p["number"]):
         say = lambda msg, pr=pr: print(f"#{pr['number']} {pr['head']['ref']}: {msg}")
-        if merged_one:
-            say("main moved in this sweep; looked at again next sweep"); continue
         try:
-            merged_one = automerge_one(repo, pr, tasks, dry_run, say)
+            verdict, rank = assess(repo, pr, tasks, dry_run, say)
         except Exception as e:  # one bad PR never blocks the others
-            say(f"error, skipped: {e}")
-    if merged_one and os.environ.get("GITHUB_OUTPUT"):
+            say(f"error, skipped: {e}"); continue
+        looked.append((pr, verdict, rank, say))
+    merged = None
+    for pr, verdict, _, say in looked:
+        if verdict == "ready":
+            try:
+                if merge(repo, pr, dry_run, say):
+                    merged = pr; break
+            except Exception as e:
+                say(f"merge failed, skipped: {e}")
+    if merged:   # main moved: every other PR that was ready or being tested is behind now
+        candidates = [(0 if v == "ready" else 1 if v == "wait" else r, pr, say)
+                      for pr, v, r, say in looked if pr is not merged and v in ("ready", "wait", "behind")]
+    elif any(v == "wait" for _, v, _, _ in looked):
+        candidates = []
+        print("a PR up to date with main is being tested: no other branch is updated until its CI ends")
+    else:
+        candidates = [(r, pr, say) for pr, v, r, say in looked if v == "behind"]
+    for _, pr, say in sorted(candidates, key=lambda c: (c[0], c[1]["number"])):
+        try:
+            if update_branch(repo, pr, dry_run, say):
+                break
+        except Exception as e:   # the update may have gone through: no second one in this sweep
+            say(f"error: {e}"); break
+    if merged and os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
             fh.write("merged=true\n")   # the workflow then runs intake: a merged proposal or note enters the queue now
     return 0
