@@ -54,9 +54,10 @@ class EarningsPollerBlackoutTest {
             dispatched.add(signal);
         }
     };
+    private LocalDate eventDate = THU;
     private final EarningsCalendar calendar = (symbol, from, to) -> {
         askedFrom.add(from);
-        return List.of(new EarningsEvent(symbol, THU));
+        return List.of(new EarningsEvent(symbol, eventDate));
     };
     private ListAppender<ILoggingEvent> logs;
     private Logger logger;
@@ -86,6 +87,15 @@ class EarningsPollerBlackoutTest {
     @Test
     void blackoutOffDispatchesBoth() {
         poller(2, 0, provider(() -> portfolio("AAPL")), WED).poll();
+
+        assertEquals(List.of("AAPL", "MSFT"), symbols());
+    }
+
+    @Test
+    void blackoutOffAndTriggerWindowZeroDispatchesBothForEarningsToday() {
+        eventDate = LocalDate.of(2026, 12, 2);
+
+        poller(0, 0, provider(() -> portfolio("AAPL")), WED).poll();
 
         assertEquals(List.of("AAPL", "MSFT"), symbols());
     }

@@ -84,7 +84,9 @@ public class EarningsPoller {
         LocalDate today = LocalDate.now(clock.withZone(NEW_YORK));
         LocalDate horizon = today.plusDays(14);
         Instant now = clock.instant();
-        boolean blackoutCoversWindow = risk.earningsBlackoutTradingDays() >= props.earningsWithinTradingDays();
+        int blackout = risk.earningsBlackoutTradingDays();
+        // 0 = blackout off (EarningsBlackout.blocks), so nothing is certain to be rejected and nothing is skipped.
+        boolean blackoutCoversWindow = blackout > 0 && blackout >= props.earningsWithinTradingDays();
         Set<String> held = blackoutCoversWindow ? heldSymbols() : null;
         for (String symbol : watchlist.symbols()) {
             try {

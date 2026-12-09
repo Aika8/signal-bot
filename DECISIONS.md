@@ -809,8 +809,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   such a BUY or (b) caps it, since a fill the operator confirmed is a fact the journal must hold. The wallet,
   `RiskLimitEvaluator`, `BuySizing` and every starting value are unchanged. Written here, not as a `D-NNN` as the
   task asked, because `docs/backlog/README.md` reserves `D-NNN` entries for Aika. Undo: revert the commit.
-- AUTO-20261203-5: T3 is not raised for a symbol that is not held when `earnings-blackout-trading-days` ≥
-  `earnings-within-trading-days` (its BUY is certain to be REJECTED by D-006, so the Claude call is wasted); a held
+- AUTO-20261203-5: T3 is not raised for a symbol that is not held when `earnings-blackout-trading-days` is on
+  (> 0) and ≥ `earnings-within-trading-days` (its BUY is certain to be REJECTED by D-006, so the Claude call is wasted); a held
   symbol still gets T3, and an absent or failing portfolio reader dispatches every symbol (logged). The poller's
   "today" is now the `America/New_York` date of the injected `Clock`, as D-006 counts it (decided without Aika).
   Not taken: (a) keep calling Claude for every symbol (paid calls with no possible trade); (c) narrow the trigger
