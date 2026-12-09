@@ -813,3 +813,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   such a BUY or (b) caps it, since a fill the operator confirmed is a fact the journal must hold. The wallet,
   `RiskLimitEvaluator`, `BuySizing` and every starting value are unchanged. Written here, not as a `D-NNN` as the
   task asked, because `docs/backlog/README.md` reserves `D-NNN` entries for Aika. Undo: revert the commit.
+- AUTO-20261203-7: does a loss-cutting SELL count against "Max 2 executed trades per day"? Choice: (b) a SELL of a
+  held symbol with `sellRealizesGain=false` skips the `MAX_TRADES_PER_DAY` check in `RiskLimitEvaluator` (the same
+  split the 24h holding rule uses; it only lowers risk, D-009); a gain-taking SELL, a SELL of a symbol not held and
+  every BUY stay limited, and an executed loss cut still counts toward later trades. Not taken: (a) keep blocking it
+  (the losing position stays open until the stop); (c) exempt every SELL (gain-taking churn would be unlimited).
+  Written here, not as a `D-NNN` as the task asked, because `docs/backlog/README.md` reserves `D-NNN` entries for
+  Aika. Undo: remove the `&& !(action == SELL …)` condition in `RiskLimitEvaluator.evaluate` (one line).

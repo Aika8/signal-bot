@@ -30,7 +30,10 @@ public final class RiskLimitEvaluator {
                     "Daily loss stop hit: new BUYs blocked until next day");
         }
 
-        if (ctx.executedTradesToday() >= limits.maxExecutedTradesPerDay()) {
+        // A SELL of a held symbol that does not realise a gain only lowers risk: not limited
+        // by the daily trade count (Backlog run, AUTO-20261203-7). It still counts once executed.
+        if (ctx.executedTradesToday() >= limits.maxExecutedTradesPerDay()
+                && !(action == Action.SELL && ctx.symbolHeld() && !ctx.sellRealizesGain())) {
             return RiskDecision.reject(RejectionReason.MAX_TRADES_PER_DAY,
                     "Max " + limits.maxExecutedTradesPerDay() + " executed trades per day reached");
         }
