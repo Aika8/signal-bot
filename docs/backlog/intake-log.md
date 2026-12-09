@@ -153,3 +153,51 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261208-2 ← docs/backlog/proposals/2026-12-08-user.md#2 «/trades lists today's paper trades»
 - accepted: AUTO-20261208-3 ← docs/backlog/proposals/2026-12-08-user.md#3 «The paper wallet says at startup when the configured starting cash is not applied»
 - accepted: AUTO-20261208-4 ← docs/backlog/proposals/2026-12-08-user.md#4 «/portfolio shows a price with at most four decimals»
+
+## 2026-12-09
+- accepted: AUTO-20261209-1 ← docs/backlog/proposals/2026-12-02-analyst.md#6 «README states the holding period and the trade count as the code applies them»
+- accepted: AUTO-20261209-2 ← docs/backlog/proposals/2026-12-02-user.md#3 «"NO VERDICT" never says "(null)"»
+- accepted: AUTO-20261209-3 ← docs/backlog/proposals/2026-12-02-user.md#7 «README says that the 1R shown and used for results is the risk actually taken»
+- accepted: AUTO-20261209-4 ← docs/backlog/proposals/2026-12-02-user.md#8 «A SELL is submitted for no more than the quantity held»
+- accepted: AUTO-20261209-5 ← docs/backlog/proposals/2026-12-03-user.md#9 «Replies about an execution start with its number»
+- accepted: AUTO-20261209-6 ← docs/backlog/proposals/2026-12-04-analyst.md#7 «Pin the 10-symbol watchlist cap»
+- accepted: AUTO-20261209-7 ← docs/backlog/proposals/2026-12-07-analyst.md#3 «A debounced earnings trigger is tried again on the next poll»
+- accepted: AUTO-20261209-8 ← docs/backlog/proposals/2026-12-07-analyst.md#6 «The earnings poll runs at a stated New York time»
+- accepted: AUTO-20261209-9 ← docs/backlog/proposals/2026-12-07-analyst.md#7 «README says the earnings blackout is on and the price stream is IEX»
+- accepted: AUTO-20261209-10 ← docs/backlog/proposals/2026-12-07-analyst.md#8 «Say that `signalbot.paper.fill-delay-seconds` is not read»
+- accepted: AUTO-20261209-11 ← docs/backlog/proposals/2026-12-08-analyst.md#1 «An earnings trigger swallowed by the debouncer fires again on the next poll»
+- accepted: AUTO-20261209-12 ← docs/backlog/proposals/2026-12-08-analyst.md#2 «Autonomous mode refuses to start when the earnings blackout is on but there is no earnings calendar»
+- accepted: AUTO-20261209-13 ← docs/backlog/proposals/2026-12-08-analyst.md#3 «Pin what a BUY stopped out exactly at its stop records in R»
+- accepted: AUTO-20261209-14 ← docs/backlog/proposals/2026-12-08-analyst.md#4 «README's risk limits say how the code applies them, and that the earnings blackout is on»
+- accepted: AUTO-20261209-15 ← docs/backlog/proposals/2026-12-08-analyst.md#5 «Pin the risk limits' defaults to the numbers README promises»
+- accepted: AUTO-20261209-16 ← docs/backlog/proposals/2026-12-08-analyst.md#6 «RiskLimits refuses impossible values for the other five limits»
+- left for Aika: docs/backlog/proposals/2026-12-02-analyst.md#1 «A partial SELL keeps the stop on the shares still held»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-analyst.md#2 «A gain-taking SELL's holding check uses the market price, not the model's»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-analyst.md#3 «Autonomous mode refuses to start without the market data feed»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-analyst.md#4 «An AUTO execution that never gets a price expires at the timeout»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-analyst.md#5 «A SELL of a symbol not held is REJECTED before it is submitted»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-user.md#1 «The nightly review's average slippage counts a SELL's slippage with the right sign»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-user.md#2 «A BUY rejected before sizing says what was missing»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-user.md#4 «A model SELL's prompt says it is Claude's SELL and what Skipped means»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-user.md#5 «The nightly review's trade lines show the currency, the R result, and no "realized 0" on a BUY»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-02-user.md#6 «The nightly summary rounds its tenge amounts and says P&L is gross»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#1 «The bot answers only the configured chat»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#2 «Commands still work while the bot waits for a fill price»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#3 «The operator hears when an execution expires or is auto-filled»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#4 «The prompt shows its execution number and when it expires»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#5 «Pressing Executed on a second prompt says the first one no longer waits for a price»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#6 «"Fill failed" never says "null"»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#7 «A HOLD message says there is nothing to confirm and what triggered it»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#8 «/help and /start list the commands and how to confirm a trade»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-03-user.md#10 «README: how the operator confirms a trade»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-04-analyst.md#1 «Autonomous mode refuses to start unless the portfolio source is paper»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-04-analyst.md#2 «AUTO mode refuses an auto-fill delay longer than the confirmation timeout»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-04-analyst.md#3 «A model SELL is whole shares»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-04-analyst.md#4 «The price-move trigger refuses a zero, negative or missing threshold or window»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-04-analyst.md#5 «A negative earnings blackout fails at startup instead of switching it off»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-04-analyst.md#6 «Pin README's "defaults are off" against application.yml»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-04-analyst.md#8 «A check that every external call has a retry and a circuit breaker»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#1 «The bot answers only the configured chat»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#2 «Commands still work while the bot waits for a fill price»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#4 «The operator hears when an execution expires or is auto-filled»: same title as a queued task
+- left for Aika: docs/backlog/proposals/2026-12-07-analyst.md#5 «Pin the 10-symbol watchlist cap»: same title as a queued task
