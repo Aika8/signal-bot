@@ -4833,3 +4833,17 @@ Why: the block prints `n=4, win rate 50 %, avg win 1.75R, avg loss 1.00R, E = +0
 Append the one legend line at the end of `format` (always, whatever `n`). Read `RMultiple.netResultKzt` and
 `PaperWalletImpl.resultR` (`PaperWalletImpl.java:153-175`) first and, if "after fees" or "risked at entry" does not
 match what they compute, write what they compute. Do not change any number or existing line.
+
+### AUTO-20261209-28 — Never wrap a message-less cause as "…: null" in a source or decision failure
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java`, `adapters/src/main/java/io/github/signalbot/trigger/ContextAssembler.java`, `adapters/src/test/java/io/github/signalbot/decision/ClaudeDecisionEngineNullCauseTest.java`, `adapters/src/test/java/io/github/signalbot/trigger/ContextAssemblerNullCauseTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.decision.ClaudeDecisionEngine*' --tests 'io.github.signalbot.trigger.ContextAssembler*'`
+- expect: green, existing tests unchanged; a Claude client throwing `new RuntimeException()` gives a `DecisionFailedException` (and stored reason) `Claude call failed: RuntimeException`; a context reader throwing `new NullPointerException()` gives a `SourceFailureException` whose message is `<source>: NullPointerException`; a cause with a message gives exactly today's text; the new tests failed before the fix
+- source: issue#216#1
+- added: 2026-12-09
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java:56` and `adapters/src/main/java/io/github/signalbot/trigger/ContextAssembler.java:138` build their message from `e.getMessage()`, so a message-less cause reaches the operator as `NO VERDICT: decision failed (Claude call failed: null)` or `NO VERDICT: context unavailable (finnhub/…: null)` — the "(null)" AUTO-20261205-4 removed at the handler survives one level down; found by AUTO-20261205-4, reviewer, 2026-12-09
+
+At both wrapping sites use the cause's message when non-null and non-blank, otherwise its simple class name (same rule as `LiveDecisionHandler.describe`). If a shared helper is wanted, put it in one place and use it from all three; do not write a second copy. New test files only.

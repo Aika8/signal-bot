@@ -215,3 +215,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261209-25 ← docs/backlog/proposals/2026-12-09-user.md#3 «/portfolio lists the executions still waiting for confirmation»
 - accepted: AUTO-20261209-26 ← docs/backlog/proposals/2026-12-09-user.md#4 «/portfolio says what the numbers in a position line are»
 - accepted: AUTO-20261209-27 ← docs/backlog/proposals/2026-12-09-user.md#5 «The nightly "Trades in R" block says what R and E are»
+- accepted: AUTO-20261209-28 ← issue#216#1 «Never wrap a message-less cause as "…: null" in a source or decision failure»
