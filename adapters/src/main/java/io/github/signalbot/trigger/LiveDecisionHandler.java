@@ -59,9 +59,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The live path: decide -> (BUY: earnings blackout, D-006 -> ATR -> stop -> size, D-002/D-003) -> enforce risk limits -> submit a
- * confirmation-gated execution. A BUY without an ATR, without a usable stop (D-007) or whose size is below one
- * share is REJECTED and notified, never submitted with a guessed stop or size. A SELL keeps Claude's quantity (the
- * paper wallet caps it at the held quantity).
+ * confirmation-gated execution. A BUY without a market price (no snapshot), without an ATR, without a usable stop
+ * (D-007) or whose size is below one share is REJECTED and notified, never submitted with a guessed price, stop or
+ * size. A SELL keeps Claude's quantity (the paper wallet caps it at the held quantity).
  */
 @Component
 public class LiveDecisionHandler {
@@ -194,6 +194,11 @@ public class LiveDecisionHandler {
      */
     private void handleBuy(String symbol, Verdict verdict, DecisionContext ctx, Instant now,
                            List<ExecutionRow> pending) {
+        if (ctx.snapshot() == null || ctx.snapshot().last() == null) {
+            // D-001/D-009: the model's entry is not a market price; never size or stop a BUY from it.
+            reject(verdict, "no market price (no market data feed)");
+            return;
+        }
         BigDecimal entry = refPrice(verdict, ctx);
         if (entry.signum() <= 0) {
             reject(verdict, "no entry price");
