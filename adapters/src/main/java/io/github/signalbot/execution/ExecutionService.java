@@ -164,6 +164,9 @@ public class ExecutionService {
                     return null;
                 }
                 PaperFill f = paperWallet.applyAt(verdict, fillPrice, row.id());
+                // markFilled above is the race guard; the wallet decides the booked quantity (a SELL is capped at
+                // the held position, D-003), so the row gets that quantity, not the requested one.
+                store.setFillQuantity(row.id(), f.quantity());
                 store.recordFee(row.id(), f.feeBreakdown());
                 if (row.action() == Action.BUY) {
                     BigDecimal stop = stopNeverLowered(row);
