@@ -827,3 +827,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: (a) keep calling Claude for every symbol (paid calls with no possible trade); (c) narrow the trigger
   window (a starting value, only by backtest, D-005). No parameter and no trade changes. Undo: remove the one `if` in
   `EarningsPoller.poll`.
+- AUTO-20261205-12: In AUTO, a PENDING execution whose fill at the last price finds no price (`NO_PRICE`) and is
+  at or past `execution.timeout` is marked EXPIRED in that sweep, as MANUAL already does and as `execution.timeout`
+  and the README (PENDING → EXPIRED) describe (decided without Aika). A row with a price is still filled past the
+  timeout; the order of checks for it is unchanged. Not taken: (b) keep retrying every 15 s (today: filled hours or
+  days later at whatever price then comes back); (c) a new FAILED state (a schema change). Undo: remove the
+  `NO_PRICE` branch in `ExecutionService.sweep`.
