@@ -827,3 +827,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: (a) keep calling Claude for every symbol (paid calls with no possible trade); (c) narrow the trigger
   window (a starting value, only by backtest, D-005). No parameter and no trade changes. Undo: remove the one `if` in
   `EarningsPoller.poll`.
+- AUTO-20261205-11: what does a partial SELL (D-003 caps a SELL at the held quantity, so some shares can remain) do
+  to the stop? Choice: (a) keep the stored guard and the armed exit guard unchanged while the paper position still
+  holds shares; only a SELL that empties the position deletes and disarms them. `ExecutionService` reads
+  `PositionStore` inside the fill transaction, after the wallet booked the SELL; built without it (old
+  constructor), every SELL clears as before. Not taken: (b) delete it on every SELL (the remaining shares ran with
+  no stop, against D-002); (c) re-arm with a recomputed stop (the stop is set at entry and never moved, D-002).
+  Undo: revert the commit.
