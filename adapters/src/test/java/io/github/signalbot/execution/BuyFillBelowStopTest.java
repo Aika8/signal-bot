@@ -67,7 +67,7 @@ class BuyFillBelowStopTest {
                 triggerEvaluator, assembler, TransactionOperations.withoutTransaction());
     }
 
-    private static ExecutionRow pending(Action action) {
+    private static ExecutionRow pendingRow(Action action) {
         return new ExecutionRow(ID, SYMBOL, action, ExecutionSource.VERDICT, new BigDecimal("2"),
                 STOP, new BigDecimal("120"), new BigDecimal("100"), ExecutionState.PENDING,
                 Instant.now().minusSeconds(10));
@@ -94,7 +94,7 @@ class BuyFillBelowStopTest {
     @ParameterizedTest
     @ValueSource(strings = {"89.5", "90", "90.00"})
     void buyFilledAtOrBelowTheStopIsRefused(String price) {
-        when(store.find(ID)).thenReturn(Optional.of(pending(Action.BUY)));
+        when(store.find(ID)).thenReturn(Optional.of(pendingRow(Action.BUY)));
         when(store.markFailed(eq(ID), any(), any())).thenReturn(true);
 
         ExecutionResult result = service().fill(ID, new BigDecimal(price));
@@ -105,7 +105,7 @@ class BuyFillBelowStopTest {
     @ParameterizedTest
     @ValueSource(strings = {"89.5", "90"})
     void buyFilledAtTheLastPriceAtOrBelowTheStopIsRefused(String price) {
-        when(store.find(ID)).thenReturn(Optional.of(pending(Action.BUY)));
+        when(store.find(ID)).thenReturn(Optional.of(pendingRow(Action.BUY)));
         when(assembler.snapshot(SYMBOL)).thenReturn(
                 new PriceSnapshot(SYMBOL, new BigDecimal(price), new BigDecimal("100"), Instant.now()));
         when(store.markFailed(eq(ID), any(), any())).thenReturn(true);
@@ -117,7 +117,7 @@ class BuyFillBelowStopTest {
 
     @Test
     void refusalThatLosesTheRaceReportsTheCurrentState() {
-        when(store.find(ID)).thenReturn(Optional.of(pending(Action.BUY)), Optional.of(new ExecutionRow(ID, SYMBOL,
+        when(store.find(ID)).thenReturn(Optional.of(pendingRow(Action.BUY)), Optional.of(new ExecutionRow(ID, SYMBOL,
                 Action.BUY, ExecutionSource.VERDICT, new BigDecimal("2"), STOP, new BigDecimal("120"),
                 new BigDecimal("100"), ExecutionState.SKIPPED, Instant.now().minusSeconds(10))));
         when(store.markFailed(eq(ID), any(), any())).thenReturn(false);
@@ -131,7 +131,7 @@ class BuyFillBelowStopTest {
 
     @Test
     void buyFilledJustAboveTheStopIsFilled() {
-        when(store.find(ID)).thenReturn(Optional.of(pending(Action.BUY)));
+        when(store.find(ID)).thenReturn(Optional.of(pendingRow(Action.BUY)));
         when(store.markFilled(eq(ID), any(), any(), any(), anyLong())).thenReturn(true);
         walletBooks(Action.BUY, "90.01");
 
@@ -146,7 +146,7 @@ class BuyFillBelowStopTest {
 
     @Test
     void sellFilledBelowTheStopIsFilledAsToday() {
-        when(store.find(ID)).thenReturn(Optional.of(pending(Action.SELL)));
+        when(store.find(ID)).thenReturn(Optional.of(pendingRow(Action.SELL)));
         when(store.markFilled(eq(ID), any(), any(), any(), anyLong())).thenReturn(true);
         walletBooks(Action.SELL, "89.5");
 
