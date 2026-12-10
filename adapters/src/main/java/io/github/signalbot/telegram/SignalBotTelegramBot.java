@@ -72,7 +72,8 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
 
     private void handleText(String chatId, String text) throws Exception {
         Long awaitingId = awaitingPrice.get(chatId);
-        if (awaitingId != null) {
+        // A command never answers the fill-price question: it runs as usual and the execution keeps waiting.
+        if (awaitingId != null && !text.startsWith("/")) {
             resolveFillPrice(chatId, awaitingId, text);
             return;
         }
