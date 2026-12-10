@@ -4875,3 +4875,43 @@ In `LiveDecisionHandler.riskContext`, compute `unitPrice` from `ctx.snapshot().l
 Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:50–53` — `avgEntryPrice` is passed through without a check, so `LiveDecisionHandler.riskContext` (`refPrice(...).compareTo(held.avgEntryPrice())`) throws an NPE on any SELL of that symbol instead of a D-001 rejection with a reason; found by AUTO-20261205-14, reviewer, 2026-12-10
 
 In `FilePortfolioReader.toPosition`, throw `SourceFailureException(AccountFileLoader.SOURCE, "'positions[].avgEntryPrice' is missing for <secCode>")` when `f.avgEntryPrice()` is null, as `read()` already does for `totalValueKzt`. Add a new test file; do not edit existing ones.
+
+### AUTO-20261210-2 — Document that autonomous mode also requires ALPACA_ENABLED=true
+- status: todo
+- size: S
+- paths: `README.md`, `adapters/src/main/resources/application.yml`
+- verify: `grep -n "ALPACA_ENABLED" README.md adapters/src/main/resources/application.yml`
+- expect: the AUTONOMOUS paragraph in README.md and the `autonomous:` comment in application.yml both name `ALPACA_ENABLED=true` next to CLAUDE_ENABLED, DRY_RUN and EXECUTION_MODE
+- source: issue#227#1
+- added: 2026-12-10
+
+Why: `README.md:206`, `adapters/src/main/resources/application.yml:67` — since AUTO-20261205-15, `AutonomousMode.start` also fails startup when `signalbot.alpaca.enabled=false`, but both docs still list only three requirements, so an operator who follows them gets a startup failure they don't mention; found by AUTO-20261205-15, reviewer, 2026-12-10
+
+In both places, add `ALPACA_ENABLED=true` (the market-data feed: without it nothing triggers, exits or fills) to the list of flags that `AUTONOMOUS=true` requires. Change only the docs; the code is not touched.
+
+### AUTO-20261210-3 — Give the Alpaca and Finnhub REST clients connect and read timeouts
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/HttpClientConfig.java`, `adapters/src/test/java/io/github/signalbot/config/HttpClientTimeoutTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*'`
+- expect: green; a new test against a local server that accepts the connection and never answers shows a call through each `RestClient` bean failing within the configured read timeout instead of hanging; existing tests unchanged
+- source: issue#229#1
+- added: 2026-12-10
+
+Why: `adapters/src/main/java/io/github/signalbot/config/HttpClientConfig.java:21` — the Alpaca (data and trading) and Finnhub `RestClient`s are built with no request factory and no timeouts, and the `@Scheduled` jobs (`ExecutionSweeper`, news polls) share Spring's single default scheduler thread. One hung call (the snapshot in `ExecutionService.sweep`, and since AUTO-20261205-16 the market clock) blocks the sweeper and every other scheduled job, so exit SELLs stop filling for as long as it hangs. Found by AUTO-20261205-16, reviewer, 2026-12-10
+
+Give each `RestClient` in `HttpClientConfig` a request factory with an explicit connect timeout and read timeout. Take the values from properties with defaults of a few seconds, and write the default you pick in DECISIONS.md under "Backlog run (December 2026)". Pin it with a test that uses a local socket that never responds. Do not touch retry or circuit-breaker settings.
+
+### AUTO-20261210-4 — Refuse an add-on BUY filled at or below the held position's kept stop
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AddOnFillBelowKeptStopTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged; with a stored guard for the symbol at stop 95 and a PENDING add-on BUY with stop 90, a fill at 94 or at 95 books nothing (`paperWallet.applyAt`, `guardStore.upsert`, `exitGuard.arm*` never called), the row is FAILED with a reason containing "at or below the stop", and the result is `Outcome.FAILED`; a fill at 95.01 fills as today; the new test failed before the fix
+- source: issue#230#1
+- added: 2026-12-10
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:189` — the AUTO-20261205-17 guard compares the fill with the execution's own stop only. An add-on BUY then arms `StopNeverLowered` (the held stop), which can be above the fill, so the exit guard sells at once: a fee-only loss booked as a trade, against D-002. Found by AUTO-20261205-17, reviewer, 2026-12-10
+
+In `applyFill`, compare a BUY's fill price with the stop that will actually be armed (`StopNeverLowered.stopToArm(row.symbol(), row.stop(), guardStore.findAllGuards())`), not only with `row.stop()`, and refuse the fill the same way `fillAtOrBelowStop` does. Record the decision under `## Backlog run (December 2026)`.

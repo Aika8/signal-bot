@@ -1,6 +1,7 @@
 package io.github.signalbot.autonomous;
 
 import io.github.signalbot.application.review.Expectancy;
+import io.github.signalbot.config.AlpacaProperties;
 import io.github.signalbot.config.AutonomousProperties;
 import io.github.signalbot.config.ClaudeProperties;
 import io.github.signalbot.config.ExecutionProperties;
@@ -11,6 +12,7 @@ import io.github.signalbot.review.ExpectancySection;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -29,9 +31,10 @@ import java.util.List;
  * adapter could attach — is the {@code ExecutionService} fill chokepoint and {@code ExecutionMode}; it stays
  * paper-only and is deliberately not implemented (D-011).
  *
- * <p><b>Fail fast, not half-on.</b> When the switch is on, startup fails unless the three sub-flags agree, so an
- * operator can never end up with triggers firing while executions sit in MANUAL (nothing fills) or Claude disabled
- * (nothing decides) — a half-on state that would silently stop trading for an unattended run.
+ * <p><b>Fail fast, not half-on.</b> When the switch is on, startup fails unless the three sub-flags agree and the
+ * Alpaca market-data feed is enabled, so an operator can never end up with triggers firing while executions sit in
+ * MANUAL (nothing fills), Claude disabled (nothing decides) or no prices (nothing triggers, exits or fills) — a
+ * half-on state that would silently stop trading for an unattended run.
  */
 @Component
 public class AutonomousMode {
@@ -43,14 +46,24 @@ public class AutonomousMode {
     private final TriggerProperties trigger;
     private final ExecutionProperties execution;
     private final TradeQueryStore tradeQuery;
+    /** {@code null} means "not checked" (the five-argument constructor); Spring always passes it. */
+    private final AlpacaProperties alpaca;
 
+    /** Without the Alpaca properties: the market-data feed is not checked. */
     public AutonomousMode(AutonomousProperties props, ClaudeProperties claude, TriggerProperties trigger,
                           ExecutionProperties execution, TradeQueryStore tradeQuery) {
+        this(props, claude, trigger, execution, tradeQuery, null);
+    }
+
+    @Autowired
+    public AutonomousMode(AutonomousProperties props, ClaudeProperties claude, TriggerProperties trigger,
+                          ExecutionProperties execution, TradeQueryStore tradeQuery, AlpacaProperties alpaca) {
         this.props = props;
         this.claude = claude;
         this.trigger = trigger;
         this.execution = execution;
         this.tradeQuery = tradeQuery;
+        this.alpaca = alpaca;
     }
 
     /**
@@ -64,7 +77,10 @@ public class AutonomousMode {
                     execution.mode());
             return;
         }
-        List<String> violations = violations(claude.enabled(), trigger.dryRun(), execution.mode() == ExecutionMode.AUTO);
+        boolean executionAuto = execution.mode() == ExecutionMode.AUTO;
+        List<String> violations = alpaca == null
+                ? violations(claude.enabled(), trigger.dryRun(), executionAuto)
+                : violations(claude.enabled(), trigger.dryRun(), executionAuto, alpaca.enabled());
         if (!violations.isEmpty()) {
             throw new IllegalStateException(
                     "signalbot.autonomous.enabled=true, but the autonomous loop is not fully wired: "
@@ -106,6 +122,23 @@ public class AutonomousMode {
         }
         if (!executionAuto) {
             out.add("execution.mode must be AUTO (fills wait for manual confirmation otherwise)");
+        }
+        return out;
+    }
+
+    /**
+     * The three checks of {@link #violations(boolean, boolean, boolean)} plus the market-data feed: with
+     * {@code alpaca.enabled=false} there is no {@code MarketDataFeed}, {@code PriceHistory} or {@code MarketClock},
+     * so no price triggers fire, every BUY is rejected, stops and trailing exits never fire and AUTO fills have no
+     * price, while news and earnings triggers still spend Claude calls.
+     *
+     * @param alpacaEnabled {@code alpaca.enabled} — the market-data feed is wired
+     */
+    static List<String> violations(boolean claudeEnabled, boolean dryRun, boolean executionAuto,
+                                   boolean alpacaEnabled) {
+        List<String> out = violations(claudeEnabled, dryRun, executionAuto);
+        if (!alpacaEnabled) {
+            out.add("alpaca.enabled must be true (no prices: no triggers, no exits, no fills otherwise)");
         }
         return out;
     }

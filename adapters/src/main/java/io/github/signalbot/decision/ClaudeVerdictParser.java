@@ -16,7 +16,7 @@ import java.time.Instant;
  *
  * <p>Strict: a missing response, text without a JSON object, invalid JSON, an
  * unknown or missing {@code action}, a missing {@code confidence}, a non-numeric
- * number, or a BUY/SELL without a positive {@code quantity} throws
+ * number, a number outside the bounds of scale ±12 and precision 30, or a BUY/SELL without a positive {@code quantity} throws
  * {@link DecisionFailedException}. It never substitutes a HOLD, so a real HOLD
  * stays distinguishable from "no usable answer".
  */
@@ -25,6 +25,8 @@ public class ClaudeVerdictParser {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final Duration TTL = Duration.ofMinutes(15);
+    private static final int MAX_SCALE = 12;
+    private static final int MAX_PRECISION = 30;
 
     public ParsedVerdict parse(String rawText, String symbol, Instant now) {
         if (rawText == null || rawText.isBlank()) {
@@ -83,11 +85,18 @@ public class ClaudeVerdictParser {
         if (t.isBlank()) {
             return null;
         }
+        BigDecimal value;
         try {
-            return new BigDecimal(t);
+            value = new BigDecimal(t);
         } catch (NumberFormatException e) {
             throw new DecisionFailedException("'" + field + "' is not a number: " + t);
         }
+        // Exact BigDecimal arithmetic downstream (StopPolicy, BuySizing) expands a huge scale
+        // into millions of digits; a price or share count never needs more than these bounds.
+        if (value.scale() > MAX_SCALE || value.scale() < -MAX_SCALE || value.precision() > MAX_PRECISION) {
+            throw new DecisionFailedException("'" + field + "' is out of range: " + abbreviate(t));
+        }
+        return value;
     }
 
     private static double clampConfidence(double c) {
