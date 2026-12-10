@@ -4997,3 +4997,136 @@ Decided without Aika: inject the bean (a) or pin that the bean equals the defaul
 Why: PR #232 (AUTO-20261206-10) replaced two SQL queries with `SELECT sec_code, action, quantity, result_r FROM paper_trade ORDER BY filled_at, id` mapped by hand (`Action.valueOf(rs.getString("action"))`, TradeQueryStore.java, `closedPositions`). Its own PR says "No DB-level test of the new query"; every caller's test mocks `closedResultsR` (AutonomousModeTest.java:68, NightlyReviewSplitTest.java:67), and `ClosedPositionsTest` is pure. A wrong column name, a lower-case action, or the order between two fills in the same `filled_at` would reach the nightly expectancy and the autonomous banner unseen. Issue #235 asked for this but was refused by intake for an empty body.
 
 One new test file, no production code. Copy the setup of `ResultRIntegrationTest` (`@Testcontainers(disabledWithoutDocker = true)`, `@SpringBootTest(properties = "signalbot.fx.usd-kzt=500")`, `@Import(PaperWalletIntegrationTest.FakeFeedConfig.class)`, its `fill(...)` helper that inserts the execution with sizing and books through `PaperWallet.applyAt`), autowire `TradeQueryStore`, and compare `closedResultsR()` to the values read back with `JdbcClient` from `paper_trade.result_r` (do not hard-code the R values).
+
+### AUTO-20261210-11 — The dispatch debouncer refuses a zero, negative or missing window
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/trigger/Debouncer.java`, `application/src/test/java/io/github/signalbot/application/trigger/DebouncerWindowValidationTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.trigger.*'`
+- expect: green; `new Debouncer(Duration.ZERO)`, `new Debouncer(Duration.ofMinutes(-1))` and `new Debouncer(null)` each throw `IllegalArgumentException` (or `NullPointerException`) naming the window and the value; `Duration.ofMinutes(10)` (application.yml `debounce-minutes: 10`) is accepted; the new test failed before the fix
+- source: issue#243#1
+- added: 2026-12-10
+- priority: bug
+
+Why: `application/src/main/java/io/github/signalbot/application/trigger/Debouncer.java:14` — the constructor accepts any window; `TriggerConfig.dispatchDebouncer` builds it from `debounce-minutes` unchecked. With 0 or a negative value `Duration.between(last, now).compareTo(window) < 0` is never true, so nothing is debounced and every trigger tick becomes a paid Claude call per symbol. Same class of defect as AUTO-20261206-14 (TriggerSettings); found by AUTO-20261206-14, reviewer, 2026-12-10
+
+Add a null check and a positive-window check to the `Debouncer` constructor (like `TriggerSettings` now does); change nothing in `TriggerConfig` or `TriggerProperties`. New test file only; nothing is tuned, only impossible values are refused.
+
+### AUTO-20261210-12 — NO VERDICT for a malformed Claude reply says what was wrong, not Jackson's internals
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/decision/ClaudeVerdictParser.java`, `adapters/src/test/java/io/github/signalbot/decision/ClaudeVerdictParserMessageTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.decision.*'`
+- expect: green, every existing decision test unchanged; the new test shows that `parse("{action: \"BUY\", \"quantity\": 5, \"confidence\": 0.7}", "AAPL", now)` throws `DecisionFailedException` whose message starts with `invalid JSON in response: Unexpected character` and contains neither `REDACTED` nor `StreamReadFeature` nor `[Source:` nor a line break, and ends with ` — reply starts: {action: "BUY", "quantity": 5, "confidence": 0.7}`; a reply cut off mid-object (`{"action":"BUY","quantity":5`) also gives a one-line message without `[Source:`
+- source: docs/backlog/proposals/2026-12-10-user.md#1
+- added: 2026-12-10
+- priority: bug
+
+Why: `ClaudeVerdictParser.java:44` builds the text from `e.getMessage()` of a Jackson `JsonProcessingException`, which is two lines and ends with `at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 1, column: 3]`. That text reaches me verbatim as `⚠️ AAPL — NO VERDICT: decision failed (invalid JSON in response: …)` (`LiveDecisionHandler.java:170`, `TelegramNotifier.java:60`). "REDACTED" reads like something was hidden from me on purpose, and the useful part — what Claude actually wrote — is not shown, while the "no JSON object" branch right above (`:38`) does show it.
+
+Read `ClaudeVerdictParser` and `ClaudeVerdictParserRobustnessTest` first. In the `catch` at `:43`, when `e` is a
+`com.fasterxml.jackson.core.JsonProcessingException` use `getOriginalMessage()` (the message without the location),
+else `getMessage()`; collapse any line breaks to a space; append ` — reply starts: ` plus the existing
+`abbreviate(...)` of the JSON substring. Keep the prefix `invalid JSON in response: ` and the cause. Change nothing
+else in the parser (clamping, bounds, other messages). New test file only.
+
+### AUTO-20261210-13 — The verdict line never prints a number in exponent form
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramNotifier.java`, `adapters/src/test/java/io/github/signalbot/telegram/TelegramNotifierPlainNumberTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged; a REJECTED BUY verdict with quantity `new BigDecimal("1E+2")` and entry `new BigDecimal("19E+1")` is sent with the line `BUY AAPL x100 @ 190`; a verdict with quantity `50` and entry `189.00` still prints `x50 @ 189.00` (no trailing zeros stripped)
+- source: docs/backlog/proposals/2026-12-10-user.md#2
+- added: 2026-12-10
+- priority: bug
+
+Why: `TelegramNotifier.java:82-83` appends `v.quantity()` and `v.entry()` with `BigDecimal.toString()`. The parser accepts JSON numbers in exponent form and keeps their negative scale (`new BigDecimal(t)` at `ClaudeVerdictParser.java:88`; the bounds at `:95` allow a scale down to −12), so a reply `"quantity": 1e2, "entry": 19e1` that is rejected later (e.g. `no ATR`) reaches me as `REJECTED — BUY AAPL not taken: …` followed by `BUY AAPL x1E+2 @ 1.9E+2`. Every other operator text already uses `toPlainString()` (`LiveDecisionHandler.java:195`, `ExecutionPromptFormatter.java:76`).
+
+Replace the two `toString` concatenations at `:82-83` with `toPlainString()` (not `stripTrailingZeros`, so
+`189.00` stays as today and no pinned test changes). Touch nothing else in `format`. New test file, built like
+`TelegramNotifierRejectedFirstTest` (mock `TelegramSender`, capture the text).
+
+### AUTO-20261210-14 — A trade-count or open-positions REJECTED names the executions still waiting that it counted
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionPendingNamedTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing LiveDecision test unchanged (incl. `LiveDecisionPendingLimitsTest`, which checks with `contains`); with 1 trade filled today, the default limit 2 and one PENDING execution #12 BUY MSFT, a BUY AAPL verdict is notified with a summary that contains `REJECTED: Max 2 executed trades per day reached` and ends with `; counted 1 waiting for confirmation: #12 BUY MSFT`; with 4 positions held, limit 5 and PENDING BUYs #12 MSFT and #13 NVDA (neither held), a BUY AAPL ends with `; counted 2 waiting for confirmation: #12 BUY MSFT, #13 BUY NVDA`; with no PENDING row the summary is exactly what it is today
+- source: docs/backlog/proposals/2026-12-10-user.md#3
+- added: 2026-12-10
+
+Why: the trade count is `tradeQuery.countBetween(...) + pending.size()` (`LiveDecisionHandler.java:397`) and the position count adds `pendingNewPositions(...)` (`:398-399`), but the text says "executed trades" / "open positions" (`RiskLimitEvaluator.java:38`, `:50`). After one fill and one prompt I have not answered yet, a new BUY is REJECTED for "Max 2 executed trades per day reached" while I see only one trade done — and nothing tells me that pressing Skipped on #12 would have left room.
+
+In `allowedByLimits` (`:356-363`), when `risk.reason()` is `MAX_TRADES_PER_DAY` append the PENDING rows (all of
+them, as counted at `:397`); when it is `MAX_OPEN_POSITIONS` append only the PENDING BUY rows of symbols that are not
+held and not the verdict's own symbol (the same set `pendingNewPositions` counts — extract a helper returning the rows
+and let `pendingNewPositions` return its distinct-symbol size, so the rule stays in one place). Format
+`#<id> <action> <symbol>`, comma-separated, in id order. Other reasons and the evaluator itself are not touched (its
+messages are AUTO-20261201-13's). No limit or count changes. New test file, built like `LiveDecisionPendingLimitsTest`.
+
+### AUTO-20261210-15 — A BUY fill refused at the hard cap says the highest fill price this size accepts
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillHardCapMessageTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, `BuyFillHardCapTest` unchanged (it checks `contains("hard cap")`); for the PENDING BUY of `BuyFillHardCapTest` (stop 96, sizing `riskPerShare` 4, defaults 1 % / 2 %) filled at 104.50 the FAILED reason and `result.message()` contain `risks more than the 2% hard cap (stop ` and `; this size accepts a fill up to 104.00 USD — ask for a new verdict to re-size)` (max = 4 × 0.02 ÷ 0.01 = 8 above the stop; a fill at exactly 104 is still filled, as today); a max that is not a whole cent is rounded **down** to the cent, so the printed price itself is always accepted
+- source: docs/backlog/proposals/2026-12-10-user.md#4
+- added: 2026-12-10
+
+Why: the reason is `"fill " + fillPrice + " risks more than the " + cap + " hard cap (stop " + row.stop() + ")"` (`ExecutionService.java:314`), shown to me as `Fill failed: … Execution 12 marked FAILED` (`ExecutionResult.java:36-37`). When I typed a price by hand I cannot tell how far off I was or whether retyping a slightly lower price would pass; "2% hard cap" also reads like a 2 % price move, while it is 2 % of total value. The limit already exists at `:307-309` as `max` (risk per share allowed above the stop), so the accepted fill is `stop + max`.
+
+In `overHardCap` compute `maxFill = row.stop().add(max).setScale(2, RoundingMode.DOWN)` and append
+`; this size accepts a fill up to <maxFill> USD — ask for a new verdict to re-size` before the closing `)`. Keep
+every existing word (tests check `contains("hard cap")`). Do not change when a fill is refused, nor where `cap` and
+`max` come from (AUTO-20261210-9 moves them to the configured limits; whichever lands second keeps both). The live
+currency is USD (`LiveDecisionHandler.java:80`). New test file only.
+
+### AUTO-20261210-16 — A BUY prompt whose stop was replaced says why Claude's stop was not taken
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/StopPolicy.java`, `application/src/test/java/io/github/signalbot/application/risk/StopPolicyExplainTest.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/StopReplacedPromptTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.*' && ./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `ExecutionPromptFormatterTest`, `AddOnBuyPromptStopTest` and every StopPolicy test unchanged; `StopPolicy.whyReplaced(190.00, 185.00, 3.70)` returns `Claude's stop 185.00 is 1.35 ATR below the entry; accepted 1.5–3 ATR, so the stop is entry − 2 ATR`; with Claude stop 175 it says `4.05 ATR`; with Claude stop `null` it returns `Claude gave no stop; the stop is entry − 2 ATR`; with a Claude stop at or above the entry it says `Claude's stop 191.00 is not below the entry; …`; the gateway's prompt for a BUY row with `StopSource.ATR` sizing ends with that sentence as a new last line, after `Skipped = do not take the trade`; a row with `StopSource.CLAUDE` or no sizing gives exactly today's text
+- source: docs/backlog/proposals/2026-12-10-user.md#5
+- added: 2026-12-10
+
+Why: the prompt says `Stop 182.40 (ATR; Claude: 185.00)` (`ExecutionPromptFormatter.java:86-88`, pinned verbatim in `ExecutionPromptFormatterTest.java:46-51`). I see that my analyst's stop was overruled, but not why — too tight, too wide, or above the price — and nowhere in the message or README is the 1.5–3 ATR band named; the numbers live only as package-private constants (`StopPolicy.java:215-219`), applied at `:242`.
+
+Decided without Aika: explain the replacement in a new last line of the prompt, not by rewording the pinned stop line.
+Undo by reverting the commit. In `StopPolicy` add `public static String whyReplaced(BigDecimal entry, BigDecimal
+claudeStop, BigDecimal atr)` built from `K`, `MIN_ATR`, `MAX_ATR` (the band is written only there; nothing is
+changed in `forBuy`); distance in ATR to two decimals HALF_UP; prices with `toPlainString()`. In
+`TelegramExecutionGateway.promptExecution`, for a BUY whose row has sizing with `stopSource() == ATR` and a non-null
+`atr()`, append `"\n" + StopPolicy.whyReplaced(refPrice, sizing.claudeStop(), sizing.atr())` to the formatter's text.
+`ExecutionPromptFormatter` itself is not touched. New test files only.
+
+### AUTO-20261210-17 — README says which "day" the per-day limits count and when it starts
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `grep -n '00:00 Almaty' README.md && grep -n 'New York date' README.md`
+- expect: both greps print a line in the risk-limits section; the paragraph says: the trade count and the daily loss stop count the calendar day in Asia/Almaty (UTC+5), which starts at 00:00 Almaty = 14:00 New York in winter (15:00 in summer), i.e. during the US session, so two trades before 00:00 Almaty and two after are allowed within one US session, and a daily loss stop hit at 13:00 New York lifts an hour later; the earnings blackout, by contrast, counts the New York date
+- source: docs/backlog/proposals/2026-12-10-user.md#6
+- added: 2026-12-10
+
+Why: `LiveDecisionHandler.java:385-387` takes "today" as `LocalDate.now(ALMATY)` for `countBetween` and `dailyPnl.realizedOn`, and `PaperWalletImpl.java:38` books realized P&L on the Almaty date, while the earnings blackout uses the New York date (`LiveDecisionHandler.java:299`). README says only "Max 2 executed trades per day" and "blocks new BUYs until next day" (`README.md:88`, `:92`). As the operator in Almaty I read "until next day" as "until tomorrow's session", but the reset falls in the middle of today's.
+
+Decided without Aika: document the behaviour as it is; whether the day should be the New York trading day is a rule
+change and is under "For Aika". Add one short paragraph right after the limits list (do not reword the list items:
+other queued tasks edit them). Verify the offsets before writing (`ZoneId.of("Asia/Almaty")` is +05:00 all year;
+New York is −05:00 / −04:00). Undo by reverting the commit.
+
+### AUTO-20261210-18 — Say that a verdict's own 15-minute expiry is not enforced
+- status: todo
+- size: S
+- paths: `domain/src/main/java/io/github/signalbot/domain/model/Verdict.java`, `adapters/src/main/java/io/github/signalbot/decision/ClaudeVerdictParser.java`
+- verify: `grep -n 'not enforced' domain/src/main/java/io/github/signalbot/domain/model/Verdict.java adapters/src/main/java/io/github/signalbot/decision/ClaudeVerdictParser.java && ./gradlew :domain:test :adapters:test --tests 'io.github.signalbot.decision.*'`
+- expect: both files carry a comment containing `not enforced`; green, no behaviour change
+- source: docs/backlog/proposals/2026-12-10-user.md#7
+- added: 2026-12-10
+
+Why: `Verdict.java:17` documents `expiresAt` as "after this instant the verdict is stale", and the parser sets it to now + 15 minutes (`ClaudeVerdictParser.java:26`, `:64`). Nothing in `adapters/src/main` or `application/src/main` ever reads it (only copied at `LiveDecisionHandler.java:200`, `:277`). What actually limits a confirmation is the execution timeout, 30 minutes by default (`application.yml:62`, `ExecutionProperties`). As the operator I would believe a 20-minute-old prompt is already stale and skip it, or a maintainer would believe there is a 15-minute guard that does not exist.
+
+Comment only: in `Verdict`'s `@param expiresAt` say "informational: not enforced; a PENDING execution expires at
+`signalbot.execution.timeout` (ExecutionSweeper)"; next to `TTL` in the parser say the same in one line. Do not
+start enforcing it (that changes how a verdict becomes a trade: For Aika). No test changes.
