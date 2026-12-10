@@ -85,11 +85,15 @@ All secrets are read from environment variables. Never commit `.env`.
 Enforced in code (`application/.../risk`), not in the prompt:
 
 - Risk per trade 1% of total value (1R), hard cap 2% ([D-003](DECISIONS.md#d-003--position-size-is-computed-by-code-from-the-stop-2026-11-14))
-- Max 2 executed trades per day — a loss-cutting SELL of a held position is not limited (it still counts)
-- Minimum holding period 24h before a sell
+- Max 2 executed trades per Almaty calendar day — every filled paper trade counts, BUY or SELL, including a
+  stop or trailing exit (a trade still waiting for its fill counts too); a SELL of a held position at or below the
+  average entry is not limited by it (it still counts)
+- Minimum holding period 24h before a gain-taking SELL (a SELL above the average entry), counted from when
+  the position was opened; a SELL at or below the average entry and the exit guard's SELLs are not held back
 - Max 30% of total value in one symbol — this now **caps the size** instead of rejecting the verdict
 - Max 5 open positions
-- Daily loss stop at −3% (blocks new BUYs until next day)
+- Daily loss stop at −3%: the realised P&L of the Almaty day (gross of fees and tax) ÷ total value now;
+  at −3% or below, new BUYs are REJECTED until 00:00 Almaty. Unrealised losses of open positions do not count.
 
 A verdict that violates a limit is logged as REJECTED and the Telegram message
 says why.
