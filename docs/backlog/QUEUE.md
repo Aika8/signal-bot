@@ -4901,3 +4901,17 @@ In both places, add `ALPACA_ENABLED=true` (the market-data feed: without it noth
 Why: `adapters/src/main/java/io/github/signalbot/config/HttpClientConfig.java:21` — the Alpaca (data and trading) and Finnhub `RestClient`s are built with no request factory and no timeouts, and the `@Scheduled` jobs (`ExecutionSweeper`, news polls) share Spring's single default scheduler thread. One hung call (the snapshot in `ExecutionService.sweep`, and since AUTO-20261205-16 the market clock) blocks the sweeper and every other scheduled job, so exit SELLs stop filling for as long as it hangs. Found by AUTO-20261205-16, reviewer, 2026-12-10
 
 Give each `RestClient` in `HttpClientConfig` a request factory with an explicit connect timeout and read timeout. Take the values from properties with defaults of a few seconds, and write the default you pick in DECISIONS.md under "Backlog run (December 2026)". Pin it with a test that uses a local socket that never responds. Do not touch retry or circuit-breaker settings.
+
+### AUTO-20261210-4 — Refuse an add-on BUY filled at or below the held position's kept stop
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AddOnFillBelowKeptStopTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged; with a stored guard for the symbol at stop 95 and a PENDING add-on BUY with stop 90, a fill at 94 or at 95 books nothing (`paperWallet.applyAt`, `guardStore.upsert`, `exitGuard.arm*` never called), the row is FAILED with a reason containing "at or below the stop", and the result is `Outcome.FAILED`; a fill at 95.01 fills as today; the new test failed before the fix
+- source: issue#230#1
+- added: 2026-12-10
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:189` — the AUTO-20261205-17 guard compares the fill with the execution's own stop only. An add-on BUY then arms `StopNeverLowered` (the held stop), which can be above the fill, so the exit guard sells at once: a fee-only loss booked as a trade, against D-002. Found by AUTO-20261205-17, reviewer, 2026-12-10
+
+In `applyFill`, compare a BUY's fill price with the stop that will actually be armed (`StopNeverLowered.stopToArm(row.symbol(), row.stop(), guardStore.findAllGuards())`), not only with `row.stop()`, and refuse the fill the same way `fillAtOrBelowStop` does. Record the decision under `## Backlog run (December 2026)`.
