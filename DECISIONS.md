@@ -890,3 +890,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   before. Rule in `ClosedPositions`; `TradeQueryStore.closedResultsR`/`closedWithoutRCount` keep their signatures.
   Not taken: (b) one SELL per trade (old behaviour: a position sold in two halves at +1R showed n = 2, E = 1R);
   (c) weighting each SELL by its share (no other place weights R). Undo: restore the two query methods.
+- **AUTO-20261206-13** — How is a fractional model SELL quantity made whole (D-003 "Whole shares only")? Choice:
+  floor it in the SELL branch of `LiveDecisionHandler.handle` (2.5 → 2); a floor below one share is REJECTED
+  ("SELL quantity … is below one share") and never submitted; a whole quantity is submitted unchanged. Not taken:
+  rejecting every fractional SELL (loses a valid exit); rounding half up (could sell more than the model asked,
+  D-009). Undo: remove the floor in `LiveDecisionHandler.handle`.
