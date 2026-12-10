@@ -847,6 +847,20 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   constructor), every SELL clears as before. Not taken: (b) delete it on every SELL (the remaining shares ran with
   no stop, against D-002); (c) re-arm with a recomputed stop (the stop is set at entry and never moved, D-002).
   Undo: revert the commit.
+- **AUTO-20261205-15** — Should the autonomous switch (D-011) also require the market-data feed? With
+  `alpaca.enabled=false` there is no `MarketDataFeed`, `PriceHistory` or `MarketClock`: no price triggers, every
+  BUY rejected, no exits, AUTO fills without a price, while news and earnings triggers still spend Claude calls.
+  Choice: (a) a fourth startup check, `alpaca.enabled must be true`, through a new 4-argument
+  `AutonomousMode.violations`; Spring uses the new constructor with `AlpacaProperties`, the old 5-argument
+  constructor passes `null` and skips the check; the 3-argument `violations` is unchanged. Not taken: (b) check
+  that a `MarketDataFeed` bean exists (ties the check to wiring, not to the flag the operator sets); (c) leave it
+  (a half-on loop, against D-011). Undo: remove the alpaca branch in `AutonomousMode.start`.
+- **AUTO-20261206-8 — A model number's range (2026-12-10, decided without Aika).** `ClaudeVerdictParser` turned
+  any number from Claude into an unbounded `BigDecimal`; `"stop": "1e-100000000"` then stalls exact arithmetic in
+  `StopPolicy`/`BuySizing`. Choice: (a) `decimalOrNull` throws `DecisionFailedException("'<field>' is out of
+  range: …")` when `scale()` is above 12 or below −12, or `precision()` is above 30 (D-001: an unusable answer
+  throws). Not taken: (b) round every number to 6 decimals (a substituted value); (c) leave it. Undo: remove the
+  bounds check in `decimalOrNull`.
 - **AUTO-20261205-16** — Does AUTO fill a BUY while the US market is closed? Choice: (a) no — in AUTO, a BUY due
   for the fill is held while `MarketClock.isOpen(Venue.US, now)` is false or the clock throws (WARN), and it
   expires at `execution.timeout` as MANUAL does; the clock is asked at most once per sweep; SELLs (EXIT and VERDICT)

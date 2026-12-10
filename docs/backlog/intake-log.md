@@ -217,3 +217,9 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261209-27 ← docs/backlog/proposals/2026-12-09-user.md#5 «The nightly "Trades in R" block says what R and E are»
 - accepted: AUTO-20261209-28 ← issue#216#1 «Never wrap a message-less cause as "…: null" in a source or decision failure»
 - accepted: AUTO-20261209-29 ← issue#219#1 «Decide a SELL's "realises a gain" from the market price, not the model's entry»
+
+## 2026-12-10
+- accepted: AUTO-20261210-1 ← issue#225#1 «Reject a file-portfolio position without avgEntryPrice instead of throwing on its SELL»
+- accepted: AUTO-20261210-2 ← issue#227#1 «Document that autonomous mode also requires ALPACA_ENABLED=true»
+- accepted: AUTO-20261210-3 ← issue#229#1 «Give the Alpaca and Finnhub REST clients connect and read timeouts»
+- accepted: AUTO-20261210-4 ← issue#230#1 «Refuse an add-on BUY filled at or below the held position's kept stop»
