@@ -1,5 +1,6 @@
 package io.github.signalbot.execution;
 
+import io.github.signalbot.application.risk.RiskLimits;
 import io.github.signalbot.application.trigger.ExitGuard;
 import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.application.trigger.TrailingPolicy;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -232,6 +234,14 @@ public class ExecutionService {
      */
     private ExecutionResult applyFill(ExecutionRow row, BigDecimal fillPrice) {
         Instant now = Instant.now();
+        String overCap = overHardCap(row, fillPrice);
+        if (overCap != null) {
+            LOG.warn("BUY {} (execution {}) not filled: {}", row.symbol(), row.id(), overCap);
+            if (!store.markFailed(row.id(), overCap, now)) {
+                return unchanged(row.id(), store.find(row.id()));
+            }
+            return new ExecutionResult(row.id(), Outcome.FAILED, ExecutionState.FAILED, null, overCap);
+        }
         long latencyMs = Duration.between(row.pushedAt(), now).toMillis();
         Verdict verdict = new Verdict(row.symbol(), row.action(), row.quantity(), fillPrice,
                 row.stop(), row.takeProfit(), 1.0, "manual fill", now.plus(Duration.ofMinutes(15)));
@@ -281,6 +291,27 @@ public class ExecutionService {
             exitGuard.disarm(row.symbol());
         }
         return new ExecutionResult(row.id(), Outcome.FILLED, ExecutionState.FILLED, fillPrice, null);
+    }
+
+    /**
+     * Why a BUY fill at {@code fillPrice} would risk more than the D-003 hard cap, or {@code null} when it does not (or
+     * cannot be told). The BUY was sized for {@code riskPerShare} = 1R; filled more than
+     * {@code riskPerShare × cap ÷ risk} above the execution's own stop, the same quantity risks more than the cap.
+     * A row without a stop or sizing facts, and every SELL, are not checked.
+     */
+    private static String overHardCap(ExecutionRow row, BigDecimal fillPrice) {
+        if (row.action() != Action.BUY || row.stop() == null || row.sizing() == null
+                || row.sizing().riskPerShare() == null) {
+            return null;
+        }
+        RiskLimits limits = RiskLimits.defaults();
+        BigDecimal max = row.sizing().riskPerShare().multiply(limits.riskPerTradeCapPct())
+                .divide(limits.riskPerTradePct(), 10, RoundingMode.HALF_UP);
+        if (fillPrice.subtract(row.stop()).compareTo(max) <= 0) {
+            return null;
+        }
+        String cap = limits.riskPerTradeCapPct().movePointRight(2).stripTrailingZeros().toPlainString() + "%";
+        return "fill " + fillPrice + " risks more than the " + cap + " hard cap (stop " + row.stop() + ")";
     }
 
     /**

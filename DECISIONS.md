@@ -883,3 +883,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   5- and 6-argument constructors pass `null` and skip the check (kept because existing tests use them). Not taken:
   (b) make the exit handler and live path always read the paper wallet (changes trade paths); (c) leave it (a
   half-on loop, against D-011). Undo: remove the portfolio branch in `AutonomousMode.start`.
+- **AUTO-20261206-9** — What happens to a BUY fill that would risk more than the D-003 hard cap (sized for 1R at
+  the verdict's entry, filled later at a higher price with the same quantity)? Choice: (a) refuse it — in
+  `ExecutionService.applyFill`, a BUY with a stop and `sizing.riskPerShare` filled more than
+  `riskPerShare × riskPerTradeCapPct ÷ riskPerTradePct` (from `RiskLimits.defaults()`, = 2× today) above its own
+  stop is marked FAILED ("… hard cap …") and books nothing; a BUY without sizing facts and every SELL fill as before.
+  Not taken: (b) re-size at the fill price (a second sizing rule next to `BuySizing`); (c) book it (today; the trade
+  risks more than the cap D-003 says code never exceeds). Undo: remove `overHardCap` in `ExecutionService`.
