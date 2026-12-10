@@ -1,5 +1,7 @@
 package io.github.signalbot.persistence;
 
+import io.github.signalbot.application.review.ClosedPositions;
+import io.github.signalbot.domain.model.Action;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -80,23 +82,33 @@ public class TradeQueryStore {
     }
 
     /**
-     * Results in R ({@code paper_trade.result_r}, SB-015) of every closed trade so far — every SELL with a result in
-     * R, oldest first. Input for the nightly review's expectancy (SB-016).
+     * Results in R of every closed position so far, in closing order. A position (the fills of one symbol from the
+     * first BUY until the held quantity returns to 0) is one trade; its R is the sum of its SELLs'
+     * {@code paper_trade.result_r} (SB-015), see {@link ClosedPositions} (AUTO-20261206-10). A position with a SELL
+     * without a result in R is left out here and counted by {@link #closedWithoutRCount()}; open positions count in
+     * neither. Input for the nightly review's expectancy (SB-016).
      */
     public List<BigDecimal> closedResultsR() {
-        return db.sql("""
-                        SELECT result_r FROM paper_trade
-                        WHERE action = 'SELL' AND result_r IS NOT NULL
-                        ORDER BY filled_at, id
-                        """)
-                .query(BigDecimal.class)
-                .list();
+        return closedPositions().results();
     }
 
-    /** Number of SELL trades so far without a result in R (no usable 1R), so left out of the expectancy. */
+    /**
+     * Number of closed positions so far with at least one SELL without a result in R (no usable 1R), so left out of
+     * the expectancy; see {@link ClosedPositions}.
+     */
     public long closedWithoutRCount() {
-        Long count = db.sql("SELECT COUNT(*) FROM paper_trade WHERE action = 'SELL' AND result_r IS NULL")
-                .query(Long.class).single();
-        return count == null ? 0L : count;
+        return closedPositions().withoutR();
+    }
+
+    private ClosedPositions closedPositions() {
+        List<ClosedPositions.Fill> fills = db.sql("""
+                        SELECT sec_code, action, quantity, result_r FROM paper_trade
+                        ORDER BY filled_at, id
+                        """)
+                .query((rs, i) -> new ClosedPositions.Fill(rs.getString("sec_code"),
+                        Action.valueOf(rs.getString("action")), rs.getBigDecimal("quantity"),
+                        rs.getBigDecimal("result_r")))
+                .list();
+        return ClosedPositions.of(fills);
     }
 }
