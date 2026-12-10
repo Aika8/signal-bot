@@ -186,6 +186,9 @@ public class ExecutionService {
         long latencyMs = Duration.between(row.pushedAt(), now).toMillis();
         Verdict verdict = new Verdict(row.symbol(), row.action(), row.quantity(), fillPrice,
                 row.stop(), row.takeProfit(), 1.0, "manual fill", now.plus(Duration.ofMinutes(15)));
+        if (row.action() == Action.BUY && row.stop() != null && fillPrice.compareTo(row.stop()) <= 0) {
+            return fillAtOrBelowStop(row, fillPrice, now);
+        }
         Applied applied;
         try {
             applied = tx.execute(status -> {
@@ -278,6 +281,19 @@ public class ExecutionService {
      * {@code guardKept} when a partial SELL left the guard as it was.
      */
     private record Applied(BigDecimal stop, TrailingLevels trailing, boolean guardKept) {
+    }
+
+    /**
+     * A BUY whose fill price is at or below the execution's own stop is refused (D-002: a stop above the entry is
+     * no stop): nothing is booked, no guard is stored or armed, and the row is marked FAILED.
+     */
+    private ExecutionResult fillAtOrBelowStop(ExecutionRow row, BigDecimal fillPrice, Instant now) {
+        String reason = "fill " + fillPrice + " at or below the stop " + row.stop();
+        LOG.warn("BUY {} (execution {}) refused: {}", row.symbol(), row.id(), reason);
+        if (!store.markFailed(row.id(), reason, now)) {
+            return unchanged(row.id(), store.find(row.id()));
+        }
+        return new ExecutionResult(row.id(), Outcome.FAILED, ExecutionState.FAILED, null, reason);
     }
 
     private ExecutionResult failed(ExecutionRow row, RuntimeException e) {
