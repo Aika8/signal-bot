@@ -225,3 +225,8 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261210-4 ← issue#230#1 «Refuse an add-on BUY filled at or below the held position's kept stop»
 - left for Aika: issue#235#1 «TradeQueryStore's closed-position query has no DB-level test»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261210-5 ← issue#236#1 «Name every autonomous startup requirement in the application.yml comment»
+- accepted: AUTO-20261210-6 ← docs/backlog/proposals/2026-12-10-analyst.md#1 «In AUTO, a protective exit SELL without a price is not expired at the timeout»
+- accepted: AUTO-20261210-7 ← docs/backlog/proposals/2026-12-10-analyst.md#2 «A failure after Claude's verdict reaches the operator instead of escaping the handler»
+- accepted: AUTO-20261210-8 ← docs/backlog/proposals/2026-12-10-analyst.md#3 «A BUY execution without a stop is refused at the fill»
+- accepted: AUTO-20261210-9 ← docs/backlog/proposals/2026-12-10-analyst.md#4 «The fill's hard-cap check reads the configured risk limits, not RiskLimits.defaults()»
+- accepted: AUTO-20261210-10 ← docs/backlog/proposals/2026-12-10-analyst.md#5 «Pin TradeQueryStore's closed positions against PostgreSQL»
