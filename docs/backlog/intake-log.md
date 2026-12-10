@@ -230,3 +230,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261210-8 ← docs/backlog/proposals/2026-12-10-analyst.md#3 «A BUY execution without a stop is refused at the fill»
 - accepted: AUTO-20261210-9 ← docs/backlog/proposals/2026-12-10-analyst.md#4 «The fill's hard-cap check reads the configured risk limits, not RiskLimits.defaults()»
 - accepted: AUTO-20261210-10 ← docs/backlog/proposals/2026-12-10-analyst.md#5 «Pin TradeQueryStore's closed positions against PostgreSQL»
+- accepted: AUTO-20261210-11 ← issue#243#1 «The dispatch debouncer refuses a zero, negative or missing window»
