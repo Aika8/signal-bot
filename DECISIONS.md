@@ -875,3 +875,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   behaves as before. Not taken: (b) also gate SELLs (a held position would lose its stop overnight); (c) leave it
   (a night-time BUY books a stale after-hours price, against D-004's "paper no better than real"). Undo: remove the
   check in `ExecutionService.sweep` or wire no clock.
+- **AUTO-20261206-9** — What happens to a BUY fill that would risk more than the D-003 hard cap (sized for 1R at
+  the verdict's entry, filled later at a higher price with the same quantity)? Choice: (a) refuse it — in
+  `ExecutionService.applyFill`, a BUY with a stop and `sizing.riskPerShare` filled more than
+  `riskPerShare × riskPerTradeCapPct ÷ riskPerTradePct` (from `RiskLimits.defaults()`, = 2× today) above its own
+  stop is marked FAILED ("… hard cap …") and books nothing; a BUY without sizing facts and every SELL fill as before.
+  Not taken: (b) re-size at the fill price (a second sizing rule next to `BuySizing`); (c) book it (today; the trade
+  risks more than the cap D-003 says code never exceeds). Undo: remove `overHardCap` in `ExecutionService`.
