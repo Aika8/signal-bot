@@ -83,7 +83,7 @@ class AutoBuyMarketClosedTest {
         return row;
     }
 
-    private void pending(ExecutionRow... rows) {
+    private void givenPendingRows(ExecutionRow... rows) {
         when(store.findPending()).thenReturn(List.of(rows));
     }
 
@@ -106,7 +106,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void closedMarketBuyPastTheDelayIsNotFilledAndStaysPending() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
         priceAndWallet(Action.BUY);
         when(clock.isOpen(eq(Venue.US), any())).thenReturn(false);
 
@@ -119,7 +119,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void closedMarketBuyPastTheTimeoutIsExpired() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastTimeout()));
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastTimeout()));
         priceAndWallet(Action.BUY);
         when(clock.isOpen(eq(Venue.US), any())).thenReturn(false);
 
@@ -131,7 +131,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void openMarketBuyIsFilled() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
         priceAndWallet(Action.BUY);
         when(clock.isOpen(eq(Venue.US), any())).thenReturn(true);
 
@@ -143,7 +143,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void exitSellIsFilledWhileTheMarketIsClosed() {
-        pending(row(2L, Action.SELL, ExecutionSource.EXIT, pastDelay()));
+        givenPendingRows(row(2L, Action.SELL, ExecutionSource.EXIT, pastDelay()));
         priceAndWallet(Action.SELL);
         when(clock.isOpen(any(), any())).thenReturn(false);
 
@@ -154,7 +154,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void verdictSellIsFilledWhileTheMarketIsClosed() {
-        pending(row(3L, Action.SELL, ExecutionSource.VERDICT, pastDelay()));
+        givenPendingRows(row(3L, Action.SELL, ExecutionSource.VERDICT, pastDelay()));
         priceAndWallet(Action.SELL);
         when(clock.isOpen(any(), any())).thenReturn(false);
 
@@ -165,7 +165,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void sellIsFilledWhileTheMarketIsOpen() {
-        pending(row(2L, Action.SELL, ExecutionSource.EXIT, pastDelay()));
+        givenPendingRows(row(2L, Action.SELL, ExecutionSource.EXIT, pastDelay()));
         priceAndWallet(Action.SELL);
         when(clock.isOpen(any(), any())).thenReturn(true);
 
@@ -176,7 +176,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void clockThatThrowsMeansTheBuyIsNotFilledNow() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
         priceAndWallet(Action.BUY);
         when(clock.isOpen(any(), any())).thenThrow(new IllegalStateException("clock down"));
 
@@ -188,7 +188,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void clockThatThrowsPastTheTimeoutExpiresTheBuy() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastTimeout()));
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastTimeout()));
         priceAndWallet(Action.BUY);
         when(clock.isOpen(any(), any())).thenThrow(new IllegalStateException("clock down"));
 
@@ -200,7 +200,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void clockThatThrowsStillLetsASellFill() {
-        pending(row(2L, Action.SELL, ExecutionSource.EXIT, pastDelay()));
+        givenPendingRows(row(2L, Action.SELL, ExecutionSource.EXIT, pastDelay()));
         priceAndWallet(Action.SELL);
         when(clock.isOpen(any(), any())).thenThrow(new IllegalStateException("clock down"));
 
@@ -211,7 +211,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void clockIsAskedAtMostOncePerSweep() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()),
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()),
                 row(4L, Action.BUY, ExecutionSource.VERDICT, pastDelay()),
                 row(5L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
         priceAndWallet(Action.BUY);
@@ -225,7 +225,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void clockIsNotAskedWhenNoBuyIsDue() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, Instant.now()),
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, Instant.now()),
                 row(2L, Action.SELL, ExecutionSource.EXIT, pastDelay()));
         priceAndWallet(Action.SELL);
 
@@ -236,7 +236,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void noClockBeanFillsTheBuyAsBefore() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
         priceAndWallet(Action.BUY);
 
         serviceWith(providerOf((MarketClock) null)).sweep();
@@ -246,7 +246,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void oldConstructorFillsTheBuyAsBefore() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastDelay()));
         priceAndWallet(Action.BUY);
 
         new ExecutionService(store, paperWallet, providerOf(gateway), autoProps(), new ExitGuard(), guardStore,
@@ -257,7 +257,7 @@ class AutoBuyMarketClosedTest {
 
     @Test
     void manualModeIgnoresTheClock() {
-        pending(row(1L, Action.BUY, ExecutionSource.VERDICT, pastTimeout()));
+        givenPendingRows(row(1L, Action.BUY, ExecutionSource.VERDICT, pastTimeout()));
         when(clock.isOpen(any(), any())).thenReturn(true);
         ExecutionProperties manual = new ExecutionProperties(ExecutionMode.MANUAL, TIMEOUT, AUTO_FILL_DELAY, 15000);
 
