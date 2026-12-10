@@ -379,8 +379,10 @@ public class LiveDecisionHandler {
         BigDecimal dailyPnlPct = total.signum() > 0
                 ? dailyPnl.realizedOn(today).divide(total, 6, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
+        // D-009: the gain test uses the price the SELL is submitted at (market first), so a model-written entry below
+        // the average entry cannot let a gain-taking SELL escape the holding period (AUTO-20261205-14).
         boolean sellRealizesGain = verdict.action() == Action.SELL
-                && held != null && unitPrice.compareTo(held.avgEntryPrice()) > 0;
+                && held != null && refPrice(verdict, ctx).compareTo(held.avgEntryPrice()) > 0;
         return new RiskContext(
                 // Every PENDING row is a trade of today once filled (AUTO-20261203-3).
                 tradeQuery.countBetween(dayStart, dayEnd) + pending.size(),
