@@ -383,7 +383,9 @@ public class ExecutionService {
         if (current.isPresent() && current.get().state() != ExecutionState.PENDING) {
             return unchanged(row.id(), current);
         }
-        String reason = e.getMessage();
+        // An exception without a message would otherwise reach the operator and the FAILED row as "null".
+        String reason = e.getMessage() == null || e.getMessage().isBlank()
+                ? e.getClass().getSimpleName() : e.getMessage();
         LOG.error("Paper apply failed for execution {} ({} {} x{}): {}", row.id(), row.action(), row.symbol(),
                 row.quantity(), reason, e);
         if (!store.markFailed(row.id(), reason, Instant.now())) {
