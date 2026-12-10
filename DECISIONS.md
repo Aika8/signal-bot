@@ -903,3 +903,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   ("SELL quantity … is below one share") and never submitted; a whole quantity is submitted unchanged. Not taken:
   rejecting every fractional SELL (loses a valid exit); rounding half up (could sell more than the model asked,
   D-009). Undo: remove the floor in `LiveDecisionHandler.handle`.
+- AUTO-20261207-4: the task's `expect` builds `new SourceFailureException("alpaca down")`, but the class only takes
+  `(source, message)` and its message is `source + ": " + message`. Choice: the failure text shows
+  `getMessage()` unchanged, so the test uses `new SourceFailureException("alpaca", "down")` and expects
+  `… could not be built: alpaca: down. …`. Not taken: adding a one-argument constructor (outside the task's paths);
+  printing only the part after the source (hides which feed failed). Undo: change `NightlyReviewJob.reason`.
