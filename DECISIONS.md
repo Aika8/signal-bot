@@ -833,3 +833,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   timeout; the order of checks for it is unchanged. Not taken: (b) keep retrying every 15 s (today: filled hours or
   days later at whatever price then comes back); (c) a new FAILED state (a schema change). Undo: remove the
   `NO_PRICE` branch in `ExecutionService.sweep`.
+- **AUTO-20261205-10** — What does a BUY do when the context has no market price (no `MarketDataFeed` bean, so
+  `ContextAssembler` gives no snapshot)? Choice: (a) REJECTED "no market price (no market data feed)" at the top of
+  `LiveDecisionHandler.handleBuy`, before the earnings calendar and the price history are asked — the D-001/D-002
+  pattern of "no ATR → REJECTED", and D-009 (the model's numbers never set the size or the stop band). A SELL without
+  a snapshot is unchanged (a protective or loss-cutting SELL is never blocked by a missing feed). Not taken: (b) keep
+  pricing at the model's `entry` (today's behaviour, contradicts D-009); (c) the prior close from `PriceHistory` (a
+  stale price and a second fallback rule). Undo: remove the guard in `handleBuy`.

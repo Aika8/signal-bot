@@ -4847,3 +4847,17 @@ match what they compute, write what they compute. Do not change any number or ex
 Why: `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java:56` and `adapters/src/main/java/io/github/signalbot/trigger/ContextAssembler.java:138` build their message from `e.getMessage()`, so a message-less cause reaches the operator as `NO VERDICT: decision failed (Claude call failed: null)` or `NO VERDICT: context unavailable (finnhub/…: null)` — the "(null)" AUTO-20261205-4 removed at the handler survives one level down; found by AUTO-20261205-4, reviewer, 2026-12-09
 
 At both wrapping sites use the cause's message when non-null and non-blank, otherwise its simple class name (same rule as `LiveDecisionHandler.describe`). If a shared helper is wanted, put it in one place and use it from all three; do not write a second copy. New test files only.
+
+### AUTO-20261209-29 — Decide a SELL's "realises a gain" from the market price, not the model's entry
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSellGainPriceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing LiveDecision tests unchanged; the new test failed before the fix: a SELL of a held symbol (avg entry 100) whose verdict `entry` is 90 while the context snapshot `last` is 110, at the daily trade limit, is REJECTED `MAX_TRADES_PER_DAY` (it realises a gain at the market price); the same SELL with `last` 90 is submitted (a loss cut, AUTO-20261203-7)
+- source: issue#219#1
+- added: 2026-12-09
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:366-367` — `riskContext` takes `unitPrice = verdict.entry()` (the model's number) before `ctx.snapshot().last()`, and `sellRealizesGain` (:375) is computed from it; `RiskLimitEvaluator.java:36,41` then exempt a SELL with `sellRealizesGain=false` from `MAX_TRADES_PER_DAY` and the 24h minimum holding. A model entry below the average cost while the market is above it lets a gain-taking SELL pass both limits — the model's answer loosening a limit, against D-009 ("may only make a trade smaller or not happen"); found by AUTO-20261205-10, reviewer, 2026-12-09
+
+In `LiveDecisionHandler.riskContext`, compute `unitPrice` from `ctx.snapshot().last()` when the snapshot and its `last` are present, falling back to `verdict.entry()` only when there is no market price (so a SELL without a feed behaves as today). For a BUY the sized verdict's entry already equals the snapshot's last, so its numbers do not change. Do not touch `RiskLimitEvaluator`. Add the new test file only, built like `LiveDecisionPendingLimitsTest`. Add one bullet under `## Backlog run (December 2026)` in DECISIONS.md with the choice; undo: swap the two operands back.

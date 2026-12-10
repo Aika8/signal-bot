@@ -59,8 +59,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The live path: decide -> (BUY: earnings blackout, D-006 -> ATR -> stop -> size, D-002/D-003) -> enforce risk limits -> submit a
- * confirmation-gated execution. A BUY without an ATR, without a usable stop (D-007) or whose size is below one
- * share is REJECTED and notified, never submitted with a guessed stop or size. A SELL keeps Claude's quantity (the
+ * confirmation-gated execution. A BUY without a market price (no snapshot), without an ATR, without a usable stop
+ * (D-007) or whose size is below one share is REJECTED and notified, never submitted with a guessed price, stop or
+ * size. A SELL of a symbol not held is REJECTED ("nothing held to sell"); otherwise it keeps Claude's quantity (the
  * paper wallet caps it at the held quantity).
  */
 @Component
@@ -182,6 +183,12 @@ public class LiveDecisionHandler {
             handleBuy(symbol, verdict, ctx, now, pending);
             return;
         }
+        Position held = findPosition(ctx.portfolio(), symbol);
+        if (held == null || held.quantity() == null || held.quantity().signum() <= 0) {
+            // D-001: known before submitting, so a rejection with a reason, not a later FAILED fill (AUTO-20261205-13).
+            reject(verdict, "nothing held to sell");
+            return;
+        }
         if (!allowedByLimits(verdict, ctx, now, pending)) {
             return;
         }
@@ -194,6 +201,11 @@ public class LiveDecisionHandler {
      */
     private void handleBuy(String symbol, Verdict verdict, DecisionContext ctx, Instant now,
                            List<ExecutionRow> pending) {
+        if (ctx.snapshot() == null || ctx.snapshot().last() == null) {
+            // D-001/D-009: the model's entry is not a market price; never size or stop a BUY from it.
+            reject(verdict, "no market price (no market data feed)");
+            return;
+        }
         BigDecimal entry = refPrice(verdict, ctx);
         if (entry.signum() <= 0) {
             reject(verdict, "no entry price");
