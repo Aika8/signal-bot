@@ -4928,3 +4928,72 @@ In `applyFill`, compare a BUY's fill price with the stop that will actually be a
 Why: `adapters/src/main/resources/application.yml:67` — the comment says "ON requires CLAUDE_ENABLED=true, DRY_RUN=false and EXECUTION_MODE=AUTO". `AutonomousMode.start` also fails startup without `alpaca.enabled=true` and, since AUTO-20261206-11, unless `portfolio.source` is paper. An operator who follows the config comment only finds out about these when startup fails. Found by AUTO-20261206-11, reviewer, 2026-12-10
 
 Change only the comment lines above `autonomous.enabled` in application.yml so they list all five requirements that `AutonomousMode.violations` and `AutonomousMode.portfolioViolation` enforce. Do not change any value or code.
+
+### AUTO-20261210-6 — In AUTO, a protective exit SELL without a price is not expired at the timeout
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AutoExitNoPriceTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, every existing execution test unchanged (`AutoNoPriceExpiryTest`, `AutoBuyMarketClosedTest` included); in AUTO with timeout 30 min, a PENDING row with source `EXIT`, action SELL, pushed 31 min ago, whose `assembler.snapshot` returns `null`: `sweep()` never calls `store.markExpired`, the row stays PENDING, and the next sweep with a snapshot (last 95) fills it at 95; a PENDING row with source `VERDICT` (BUY or SELL) and no price is still expired at the timeout exactly as today
+- source: docs/backlog/proposals/2026-12-10-analyst.md#1
+- added: 2026-12-10
+- priority: bug
+
+Why: since AUTO-20261205-12 (PR #218) `sweep` expires **every** AUTO row whose fill returns `NO_PRICE` once it is past `execution.timeout` (ExecutionService.java:195–202), without looking at `row.source()`. An EXIT row is submitted by `ExitGuardHandler.handle` only **after** it disarmed the in-memory guard and deleted the stored one (ExitGuardHandler.java:50–59). So a stop that fires while the price feed is down for 30 minutes now ends with the exit EXPIRED and the position held with no stop and no guard, for ever (nothing re-arms it; `GuardLoader` reads `position_guards`, which is empty). Before #218 the same row kept retrying and sold when a price came back. README.md:111–112 ("a BUY never runs without [a stop]") and D-002 (the exit is defined before the entry) make the unguarded position the worse outcome; AUTO-20261205-16 already keeps SELLs fillable at any hour for the same reason.
+
+Decided without Aika: what does AUTO do with a protective exit that finds no price until the timeout? Options (a) keep retrying it every sweep until a price comes (the behaviour before #218, for EXIT rows only), (b) expire it and re-arm the stored guard (re-fires at once on the next tick, a new prompt every sweep), (c) expire it (today). Chosen (a): one condition, no schema or new state, books nothing without a price, and the fill still uses the last price when it comes. Undo by removing `row.source() != ExecutionSource.EXIT` from the condition.
+
+Read `ExecutionService.sweep` and `AutoNoPriceExpiryTest` (how the AUTO service and a PENDING row are built; use the 11-argument `ExecutionRow` constructor with `ExecutionSource.EXIT`, `Action.SELL`, stop and sizing `null`). In the `NO_PRICE` branch add `&& row.source() != ExecutionSource.EXIT`, and log at WARN `"Exit {} for {} still has no price after {}; kept PENDING"` (once per sweep is fine). MANUAL is unchanged (an unanswered exit prompt is the operator's choice; SB-035 reports it). Add one bullet under `## Backlog run (December 2026)` in DECISIONS.md with the choice and the undo. New test file only.
+
+### AUTO-20261210-7 — A failure after Claude's verdict reaches the operator instead of escaping the handler
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionAfterVerdictFailureTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged; with a decision engine returning a BUY verdict for AAPL and `executionService.pending()` throwing `new IllegalStateException("db down")`: `handle(signal)` does not throw, `notifier.alert("AAPL", …)` is called once with a text starting `NO VERDICT:` and containing `db down`, and `executionService.submit` is never called; the same when `executionService.submit` throws, and when `tradeQuery.countBetween` throws for a SELL of a held symbol; a message-less exception gives its class name, not `null` (the existing `describe`)
+- source: docs/backlog/proposals/2026-12-10-analyst.md#2
+- added: 2026-12-10
+- priority: bug
+
+Why: `LiveDecisionHandler.handle` guards only the context assembly and `engine.decide` (LiveDecisionHandler.java:161–172). Everything after the paid Claude call — `executionService.pending()` (:181), the FX rate and fees in `size` (:304–311), `tradeQuery.countBetween` and `dailyPnl.realizedOn` in `riskContext` (:379–388), `executionService.submit` (:195, :274) — runs unguarded, and `SignalDispatcher.dispatch` (SignalDispatcher.java:38) has no catch either. A database or FX failure there leaves the poller's per-symbol catch (NewsPoller.java:48, EarningsPoller.java:103) or the stream runner to log a WARN; the operator gets no message, though D-001 says a failure is reported, never a silent "nothing happened", and the verdict Claude was paid for is lost. AUTO-20261210-1 fixes one such throw (a FILE position without `avgEntryPrice`); this closes the class.
+
+Read `handle`, `fail` and `describe` in `LiveDecisionHandler`, and `LiveDecisionNullMessageTest` (how the handler, the engine and the notifier are mocked). Wrap the part of `handle` after `lastVerdict.put` (the HOLD branch, `pending()`, `handleBuy`, the SELL branch) in `try { … } catch (RuntimeException e) { fail(symbol, verdict.action() + " not handled (" + describe(e) + ")", e); }`. Keep `fail`'s ERROR log. Do not catch inside `handleBuy` or change any rejection text. New test file only.
+
+### AUTO-20261210-8 — A BUY execution without a stop is refused at the fill
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillWithoutStopTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged (`BuyFillBelowStopTest`, `BuyFillHardCapTest` included); a PENDING BUY row with `stop == null` filled by `fill(id, 100)` or `fillAtLastPrice(id)`: `paperWallet.applyAt`, `guardStore.upsert`, `guardStore.saveTrailing` and `exitGuard.arm*` are never called, `store.markFailed` is called with a reason containing `no stop`, and the result is `Outcome.FAILED`; a SELL row with `stop == null` fills as today
+- source: docs/backlog/proposals/2026-12-10-analyst.md#3
+- added: 2026-12-10
+
+Why: README.md:111–112 and D-002 promise "a BUY never runs without [a stop]". The only enforcement is upstream: `LiveDecisionHandler.handleBuy` always sets the stop (LiveDecisionHandler.java:238–247, :267). At the booking boundary nothing checks it: `applyFill` skips both new fill guards when `row.stop()` is null (`overHardCap`, ExecutionService.java:303; the at-or-below-stop check, :248), books the BUY, and stores and arms a guard whose stop is `null` (:263–289), i.e. a position with no exit. `ExecutionService.submit` is public and takes any `Verdict`; a later caller (a Telegram command, the lab, a replay) would book a stop-less BUY silently. No test pins the invariant at this layer.
+
+No decision needed: it is the stated rule, enforced where the money moves. In `applyFill`, before `overHardCap`, when `row.action() == Action.BUY && row.stop() == null`, mark the row FAILED with `"BUY without a stop (D-002)"` the way `fillAtOrBelowStop` does (reuse that shape: `store.markFailed`, `unchanged` when it returns false) and return. Read `BuyFillBelowStopTest` for how the service and rows are built. New test file only.
+
+### AUTO-20261210-9 — The fill's hard-cap check reads the configured risk limits, not RiskLimits.defaults()
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/HardCapConfiguredLimitsTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, existing execution tests unchanged (`BuyFillHardCapTest` included, it uses the old constructors and must keep today's result); a service built with limits whose `riskPerTradePct` is 0.01 and `riskPerTradeCapPct` 0.015 refuses a BUY (stop 90, `riskPerShare` 10) filled at 106 (more than 1.5 × 10 above the stop) and fills one at 104; built through an old constructor it still uses `RiskLimits.defaults()` (refuses above 110 only)
+- source: docs/backlog/proposals/2026-12-10-analyst.md#4
+- added: 2026-12-10
+
+Why: AUTO-20261206-9 (PR #231) computes the hard cap from `RiskLimits.defaults()` inside `overHardCap` (ExecutionService.java:307), while the live sizing and the evaluator read the `RiskLimits` bean (`TriggerConfig.riskLimits`, TriggerConfig.java:29–33, "one set of limits for the evaluator and the live path's sizing"; LiveDecisionHandler.java:117, :145). Today both are the defaults, so nothing differs; the day a backtest (D-005) changes the bean, sizing moves and the fill check silently keeps the old ratio. CLAUDE.md: one business rule lives in one place.
+
+Decided without Aika: inject the bean (a) or pin that the bean equals the defaults (b)? Chosen (a): the check then follows whatever the live path sizes with. Add a 12-argument `@Autowired` constructor that also takes `ObjectProvider<RiskLimits>`; the current `@Autowired` one becomes a plain delegating constructor passing `null`; `overHardCap` becomes an instance method using `limits.getIfAvailable()` and falling back to `RiskLimits.defaults()` when the provider is `null` or empty. Undo: drop the new constructor. One bullet under `## Backlog run (December 2026)`. New test file only.
+
+### AUTO-20261210-10 — Pin TradeQueryStore's closed positions against PostgreSQL
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/persistence/ClosedPositionsIntegrationTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.ClosedPositionsIntegrationTest'`
+- expect: green in CI (Docker); skipped locally without Docker like the other Testcontainers tests; through the real `PaperWallet` and `ExecutionStore`: BUY 10 AAPL with 1R, SELL 5, SELL 5 gives `closedResultsR()` with one element equal to the sum of the two SELLs' `paper_trade.result_r` and `closedWithoutRCount() == 0`; a MSFT BUY 4 + SELL 2 (still open) adds nothing; a BUY without 1R then a full SELL gives `closedWithoutRCount() == 1`
+- source: docs/backlog/proposals/2026-12-10-analyst.md#5
+- added: 2026-12-10
+
+Why: PR #232 (AUTO-20261206-10) replaced two SQL queries with `SELECT sec_code, action, quantity, result_r FROM paper_trade ORDER BY filled_at, id` mapped by hand (`Action.valueOf(rs.getString("action"))`, TradeQueryStore.java, `closedPositions`). Its own PR says "No DB-level test of the new query"; every caller's test mocks `closedResultsR` (AutonomousModeTest.java:68, NightlyReviewSplitTest.java:67), and `ClosedPositionsTest` is pure. A wrong column name, a lower-case action, or the order between two fills in the same `filled_at` would reach the nightly expectancy and the autonomous banner unseen. Issue #235 asked for this but was refused by intake for an empty body.
+
+One new test file, no production code. Copy the setup of `ResultRIntegrationTest` (`@Testcontainers(disabledWithoutDocker = true)`, `@SpringBootTest(properties = "signalbot.fx.usd-kzt=500")`, `@Import(PaperWalletIntegrationTest.FakeFeedConfig.class)`, its `fill(...)` helper that inserts the execution with sizing and books through `PaperWallet.applyAt`), autowire `TradeQueryStore`, and compare `closedResultsR()` to the values read back with `JdbcClient` from `paper_trade.result_r` (do not hard-code the R values).
