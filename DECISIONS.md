@@ -847,6 +847,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   constructor), every SELL clears as before. Not taken: (b) delete it on every SELL (the remaining shares ran with
   no stop, against D-002); (c) re-arm with a recomputed stop (the stop is set at entry and never moved, D-002).
   Undo: revert the commit.
+- AUTO-20261205-17: what does a BUY do when its fill price (operator's price or the AUTO last price) is at or below
+  the execution's own stop? Choice: (a) refuse it before the fill transaction — the row is marked FAILED ("fill … at
+  or below the stop …"), nothing is booked, no guard is stored or armed (D-002: a stop above the entry is no stop).
+  The check uses the execution's stop, not an add-on's kept stop; a fill one tick above the stop fills as before;
+  SELLs are unchanged. Not taken: (b) book it and let the exit guard sell at once (today: a fee-only loss booked as a
+  real trade); (c) re-size at the fill price (a new sizing rule, D-005). Undo: remove the guard in
+  `ExecutionService.applyFill`.
 - **AUTO-20261205-15** — Should the autonomous switch (D-011) also require the market-data feed? With
   `alpaca.enabled=false` there is no `MarketDataFeed`, `PriceHistory` or `MarketClock`: no price triggers, every
   BUY rejected, no exits, AUTO fills without a price, while news and earnings triggers still spend Claude calls.
