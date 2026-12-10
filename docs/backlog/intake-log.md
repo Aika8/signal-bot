@@ -221,3 +221,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-10
 - accepted: AUTO-20261210-1 ← issue#225#1 «Reject a file-portfolio position without avgEntryPrice instead of throwing on its SELL»
 - accepted: AUTO-20261210-2 ← issue#227#1 «Document that autonomous mode also requires ALPACA_ENABLED=true»
+- accepted: AUTO-20261210-3 ← issue#229#1 «Give the Alpaca and Finnhub REST clients connect and read timeouts»
