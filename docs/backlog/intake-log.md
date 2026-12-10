@@ -223,3 +223,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261210-2 ← issue#227#1 «Document that autonomous mode also requires ALPACA_ENABLED=true»
 - accepted: AUTO-20261210-3 ← issue#229#1 «Give the Alpaca and Finnhub REST clients connect and read timeouts»
 - accepted: AUTO-20261210-4 ← issue#230#1 «Refuse an add-on BUY filled at or below the held position's kept stop»
+- left for Aika: issue#235#1 «TradeQueryStore's closed-position query has no DB-level test»: description empty or longer than ~1500 tokens
