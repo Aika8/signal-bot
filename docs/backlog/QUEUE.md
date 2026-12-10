@@ -4915,3 +4915,16 @@ Give each `RestClient` in `HttpClientConfig` a request factory with an explicit 
 Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:189` — the AUTO-20261205-17 guard compares the fill with the execution's own stop only. An add-on BUY then arms `StopNeverLowered` (the held stop), which can be above the fill, so the exit guard sells at once: a fee-only loss booked as a trade, against D-002. Found by AUTO-20261205-17, reviewer, 2026-12-10
 
 In `applyFill`, compare a BUY's fill price with the stop that will actually be armed (`StopNeverLowered.stopToArm(row.symbol(), row.stop(), guardStore.findAllGuards())`), not only with `row.stop()`, and refuse the fill the same way `fillAtOrBelowStop` does. Record the decision under `## Backlog run (December 2026)`.
+
+### AUTO-20261210-5 — Name every autonomous startup requirement in the application.yml comment
+- status: todo
+- size: S
+- paths: `adapters/src/main/resources/application.yml`
+- verify: `grep -n -A3 'autonomous:' adapters/src/main/resources/application.yml`
+- expect: the comment above `enabled: ${AUTONOMOUS:false}` names all five startup requirements: CLAUDE_ENABLED=true, DRY_RUN=false, EXECUTION_MODE=AUTO, ALPACA_ENABLED=true and PORTFOLIO_SOURCE=paper; `./gradlew build` stays green
+- source: issue#236#1
+- added: 2026-12-10
+
+Why: `adapters/src/main/resources/application.yml:67` — the comment says "ON requires CLAUDE_ENABLED=true, DRY_RUN=false and EXECUTION_MODE=AUTO". `AutonomousMode.start` also fails startup without `alpaca.enabled=true` and, since AUTO-20261206-11, unless `portfolio.source` is paper. An operator who follows the config comment only finds out about these when startup fails. Found by AUTO-20261206-11, reviewer, 2026-12-10
+
+Change only the comment lines above `autonomous.enabled` in application.yml so they list all five requirements that `AutonomousMode.violations` and `AutonomousMode.portfolioViolation` enforce. Do not change any value or code.

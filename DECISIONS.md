@@ -847,6 +847,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   constructor), every SELL clears as before. Not taken: (b) delete it on every SELL (the remaining shares ran with
   no stop, against D-002); (c) re-arm with a recomputed stop (the stop is set at entry and never moved, D-002).
   Undo: revert the commit.
+- AUTO-20261205-17: what does a BUY do when its fill price (operator's price or the AUTO last price) is at or below
+  the execution's own stop? Choice: (a) refuse it before the fill transaction — the row is marked FAILED ("fill … at
+  or below the stop …"), nothing is booked, no guard is stored or armed (D-002: a stop above the entry is no stop).
+  The check uses the execution's stop, not an add-on's kept stop; a fill one tick above the stop fills as before;
+  SELLs are unchanged. Not taken: (b) book it and let the exit guard sell at once (today: a fee-only loss booked as a
+  real trade); (c) re-size at the fill price (a new sizing rule, D-005). Undo: remove the guard in
+  `ExecutionService.applyFill`.
 - **AUTO-20261205-15** — Should the autonomous switch (D-011) also require the market-data feed? With
   `alpaca.enabled=false` there is no `MarketDataFeed`, `PriceHistory` or `MarketClock`: no price triggers, every
   BUY rejected, no exits, AUTO fills without a price, while news and earnings triggers still spend Claude calls.
@@ -868,6 +875,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   behaves as before. Not taken: (b) also gate SELLs (a held position would lose its stop overnight); (c) leave it
   (a night-time BUY books a stale after-hours price, against D-004's "paper no better than real"). Undo: remove the
   check in `ExecutionService.sweep` or wire no clock.
+- **AUTO-20261206-9** — What happens to a BUY fill that would risk more than the D-003 hard cap (sized for 1R at
+  the verdict's entry, filled later at a higher price with the same quantity)? Choice: (a) refuse it — in
+  `ExecutionService.applyFill`, a BUY with a stop and `sizing.riskPerShare` filled more than
+  `riskPerShare × riskPerTradeCapPct ÷ riskPerTradePct` (from `RiskLimits.defaults()`, = 2× today) above its own
+  stop is marked FAILED ("… hard cap …") and books nothing; a BUY without sizing facts and every SELL fill as before.
+  Not taken: (b) re-size at the fill price (a second sizing rule next to `BuySizing`); (c) book it (today; the trade
+  risks more than the cap D-003 says code never exceeds). Undo: remove `overHardCap` in `ExecutionService`.
 - **AUTO-20261206-10** — What is one "trade" in the expectancy, now that a position can be sold in parts? Choice:
   (a) one closed position — the fills of one symbol from the first BUY until the held quantity returns to 0 (or
   below) — with R = the sum of its SELLs' `result_r` (scale 4, HALF_UP), because each SELL is already measured
