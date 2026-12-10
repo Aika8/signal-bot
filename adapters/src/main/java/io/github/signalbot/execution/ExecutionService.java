@@ -14,10 +14,12 @@ import io.github.signalbot.execution.ExecutionResult.Outcome;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
 import io.github.signalbot.persistence.PositionGuardStore;
+import io.github.signalbot.persistence.PositionStore;
 import io.github.signalbot.trigger.ContextAssembler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -45,10 +47,24 @@ public class ExecutionService {
     private final TriggerEvaluator triggerEvaluator;
     private final ContextAssembler assembler;
     private final TransactionOperations tx;
+    /** The paper positions, to tell a partial SELL from a full one; {@code null} = not wired (every SELL clears). */
+    private final ObjectProvider<PositionStore> positions;
 
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
                             TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx) {
+        this(store, paperWallet, gateway, props, exitGuard, guardStore, triggerEvaluator, assembler, tx, null);
+    }
+
+    /**
+     * As the other constructor, plus the paper positions: a SELL that leaves shares held keeps the stored guard and
+     * the armed exit guard (the remaining shares keep their stop, D-002).
+     */
+    @Autowired
+    public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
+                            ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
+                            TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
+                            ObjectProvider<PositionStore> positions) {
         this.store = store;
         this.paperWallet = paperWallet;
         this.gateway = gateway;
@@ -58,6 +74,7 @@ public class ExecutionService {
         this.triggerEvaluator = triggerEvaluator;
         this.assembler = assembler;
         this.tx = tx;
+        this.positions = positions;
     }
 
     /** Submit without sizing facts (exits, SELLs). */
@@ -186,10 +203,15 @@ public class ExecutionService {
                     guardStore.upsert(row.symbol(), stop, row.takeProfit());
                     guardStore.saveTrailing(row.symbol(), levels,
                             row.sizing() == null ? null : row.sizing().riskKzt());
-                    return new Applied(stop, levels);
+                    return new Applied(stop, levels, false);
+                }
+                if (stillHeld(row.symbol())) {
+                    LOG.info("SELL {} (execution {}) filled {} of the position; shares remain, keeping their stop "
+                            + "and exit guard", row.symbol(), row.id(), f.quantity());
+                    return new Applied(null, null, true);
                 }
                 guardStore.delete(row.symbol());
-                return new Applied(null, null);
+                return new Applied(null, null, false);
             });
         } catch (RuntimeException e) {
             return failed(row, e);
@@ -203,7 +225,7 @@ public class ExecutionService {
         } else if (row.action() == Action.BUY) {
             // No fixed take-profit is armed any more (D-004); Claude's takeProfit stays on the execution for review.
             exitGuard.arm(row.symbol(), applied.stop(), null);
-        } else {
+        } else if (!applied.guardKept()) {
             exitGuard.disarm(row.symbol());
         }
         return new ExecutionResult(row.id(), Outcome.FILLED, ExecutionState.FILLED, fillPrice, null);
@@ -239,8 +261,23 @@ public class ExecutionService {
         return kept;
     }
 
-    /** What a committed BUY fill armed: its stop and trailing levels (both {@code null} for a SELL). */
-    private record Applied(BigDecimal stop, TrailingLevels trailing) {
+    /**
+     * Whether the paper wallet still holds shares of {@code symbol} after a SELL (a partial SELL, D-003). Read inside
+     * the fill transaction, after the wallet booked the SELL. {@code false} when no position store is wired.
+     */
+    private boolean stillHeld(String symbol) {
+        PositionStore positionStore = positions == null ? null : positions.getIfAvailable();
+        if (positionStore == null) {
+            return false;
+        }
+        return positionStore.find(symbol).map(p -> p.quantity() != null && p.quantity().signum() > 0).orElse(false);
+    }
+
+    /**
+     * What a committed fill armed: a BUY's stop and trailing levels (both {@code null} for a SELL);
+     * {@code guardKept} when a partial SELL left the guard as it was.
+     */
+    private record Applied(BigDecimal stop, TrailingLevels trailing, boolean guardKept) {
     }
 
     private ExecutionResult failed(ExecutionRow row, RuntimeException e) {

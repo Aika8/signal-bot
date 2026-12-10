@@ -840,3 +840,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   a snapshot is unchanged (a protective or loss-cutting SELL is never blocked by a missing feed). Not taken: (b) keep
   pricing at the model's `entry` (today's behaviour, contradicts D-009); (c) the prior close from `PriceHistory` (a
   stale price and a second fallback rule). Undo: remove the guard in `handleBuy`.
+- AUTO-20261205-11: what does a partial SELL (D-003 caps a SELL at the held quantity, so some shares can remain) do
+  to the stop? Choice: (a) keep the stored guard and the armed exit guard unchanged while the paper position still
+  holds shares; only a SELL that empties the position deletes and disarms them. `ExecutionService` reads
+  `PositionStore` inside the fill transaction, after the wallet booked the SELL; built without it (old
+  constructor), every SELL clears as before. Not taken: (b) delete it on every SELL (the remaining shares ran with
+  no stop, against D-002); (c) re-arm with a recomputed stop (the stop is set at entry and never moved, D-002).
+  Undo: revert the commit.
