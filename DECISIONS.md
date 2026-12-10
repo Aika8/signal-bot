@@ -855,3 +855,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   constructor passes `null` and skips the check; the 3-argument `violations` is unchanged. Not taken: (b) check
   that a `MarketDataFeed` bean exists (ties the check to wiring, not to the flag the operator sets); (c) leave it
   (a half-on loop, against D-011). Undo: remove the alpaca branch in `AutonomousMode.start`.
+- **AUTO-20261206-8 — A model number's range (2026-12-10, decided without Aika).** `ClaudeVerdictParser` turned
+  any number from Claude into an unbounded `BigDecimal`; `"stop": "1e-100000000"` then stalls exact arithmetic in
+  `StopPolicy`/`BuySizing`. Choice: (a) `decimalOrNull` throws `DecisionFailedException("'<field>' is out of
+  range: …")` when `scale()` is above 12 or below −12, or `precision()` is above 30 (D-001: an unusable answer
+  throws). Not taken: (b) round every number to 6 decimals (a substituted value); (c) leave it. Undo: remove the
+  bounds check in `decimalOrNull`.
