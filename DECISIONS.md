@@ -890,3 +890,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   stop is marked FAILED ("… hard cap …") and books nothing; a BUY without sizing facts and every SELL fill as before.
   Not taken: (b) re-size at the fill price (a second sizing rule next to `BuySizing`); (c) book it (today; the trade
   risks more than the cap D-003 says code never exceeds). Undo: remove `overHardCap` in `ExecutionService`.
+- **AUTO-20261206-10** — What is one "trade" in the expectancy, now that a position can be sold in parts? Choice:
+  (a) one closed position — the fills of one symbol from the first BUY until the held quantity returns to 0 (or
+  below) — with R = the sum of its SELLs' `result_r` (scale 4, HALF_UP), because each SELL is already measured
+  against the whole position's 1R and D-003/README speak of "each closed trade"; a position with any SELL without R
+  counts once in "without R"; open positions count in neither; a SELL with nothing tracked as held closes alone, as
+  before. Rule in `ClosedPositions`; `TradeQueryStore.closedResultsR`/`closedWithoutRCount` keep their signatures.
+  Not taken: (b) one SELL per trade (old behaviour: a position sold in two halves at +1R showed n = 2, E = 1R);
+  (c) weighting each SELL by its share (no other place weights R). Undo: restore the two query methods.
