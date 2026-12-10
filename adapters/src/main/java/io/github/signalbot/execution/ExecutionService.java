@@ -8,7 +8,9 @@ import io.github.signalbot.config.ExecutionProperties;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.PaperFill;
 import io.github.signalbot.domain.model.PriceSnapshot;
+import io.github.signalbot.domain.model.Venue;
 import io.github.signalbot.domain.model.Verdict;
+import io.github.signalbot.domain.port.MarketClock;
 import io.github.signalbot.domain.port.PaperWallet;
 import io.github.signalbot.execution.ExecutionResult.Outcome;
 import io.github.signalbot.persistence.ExecutionStore;
@@ -49,6 +51,8 @@ public class ExecutionService {
     private final TransactionOperations tx;
     /** The paper positions, to tell a partial SELL from a full one; {@code null} = not wired (every SELL clears). */
     private final ObjectProvider<PositionStore> positions;
+    /** The US market clock; {@code null} or no bean = AUTO fills a BUY whatever the hour (as before). */
+    private final ObjectProvider<MarketClock> marketClock;
 
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
@@ -60,11 +64,23 @@ public class ExecutionService {
      * As the other constructor, plus the paper positions: a SELL that leaves shares held keeps the stored guard and
      * the armed exit guard (the remaining shares keep their stop, D-002).
      */
-    @Autowired
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
                             TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
                             ObjectProvider<PositionStore> positions) {
+        this(store, paperWallet, gateway, props, exitGuard, guardStore, triggerEvaluator, assembler, tx, positions,
+                null);
+    }
+
+    /**
+     * As the other constructors, plus the market clock: in AUTO a BUY is not filled while the US market is closed
+     * (or the clock cannot tell); it waits and expires at the timeout. SELLs are filled at any hour.
+     */
+    @Autowired
+    public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
+                            ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
+                            TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
+                            ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock) {
         this.store = store;
         this.paperWallet = paperWallet;
         this.gateway = gateway;
@@ -75,6 +91,7 @@ public class ExecutionService {
         this.assembler = assembler;
         this.tx = tx;
         this.positions = positions;
+        this.marketClock = marketClock;
     }
 
     /** Submit without sizing facts (exits, SELLs). */
@@ -156,9 +173,24 @@ public class ExecutionService {
 
     public void sweep() {
         Instant now = Instant.now();
+        Boolean usOpen = null; // asked at most once per sweep, and only for a BUY due for the AUTO fill
         for (ExecutionRow row : store.findPending()) {
             Duration age = Duration.between(row.pushedAt(), now);
-            if (props.mode() == ExecutionMode.AUTO && age.compareTo(props.autoFillDelay()) >= 0) {
+            boolean autoDue = props.mode() == ExecutionMode.AUTO && age.compareTo(props.autoFillDelay()) >= 0;
+            if (autoDue && row.action() == Action.BUY) {
+                if (usOpen == null) {
+                    usOpen = usMarketOpen(now);
+                }
+                if (!usOpen) {
+                    // A BUY waits for the open (no stale after-hours fill) and expires at the timeout, as MANUAL.
+                    if (age.compareTo(props.timeout()) >= 0 && store.markExpired(row.id(), now)) {
+                        LOG.info("Execution {} EXPIRED: US market closed until the timeout ({} {} x{})", row.id(),
+                                row.action(), row.symbol(), row.quantity());
+                    }
+                    continue;
+                }
+            }
+            if (autoDue) {
                 ExecutionResult result = fillAtLastPrice(row.id());
                 if (result.outcome() == Outcome.NO_PRICE && age.compareTo(props.timeout()) >= 0) {
                     // No price until the timeout: expire like MANUAL does, never fill hours later.
@@ -172,6 +204,23 @@ public class ExecutionService {
             } else if (age.compareTo(props.timeout()) >= 0 && store.markExpired(row.id(), now)) {
                 LOG.info("Execution {} EXPIRED ({} {} x{})", row.id(), row.action(), row.symbol(), row.quantity());
             }
+        }
+    }
+
+    /**
+     * Whether AUTO may fill a BUY now: {@code true} without a clock bean (as before); otherwise the clock's answer for
+     * the US venue, and {@code false} when the clock throws (not filled now; the next sweep asks again).
+     */
+    private boolean usMarketOpen(Instant now) {
+        MarketClock clock = marketClock == null ? null : marketClock.getIfAvailable();
+        if (clock == null) {
+            return true;
+        }
+        try {
+            return clock.isOpen(Venue.US, now);
+        } catch (RuntimeException e) {
+            LOG.warn("Market clock failed ({}); AUTO does not fill BUYs in this sweep", e.toString());
+            return false;
         }
     }
 
