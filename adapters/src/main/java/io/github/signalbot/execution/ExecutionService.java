@@ -160,7 +160,13 @@ public class ExecutionService {
             Duration age = Duration.between(row.pushedAt(), now);
             if (props.mode() == ExecutionMode.AUTO && age.compareTo(props.autoFillDelay()) >= 0) {
                 ExecutionResult result = fillAtLastPrice(row.id());
-                if (result.outcome() != Outcome.FILLED) {
+                if (result.outcome() == Outcome.NO_PRICE && age.compareTo(props.timeout()) >= 0) {
+                    // No price until the timeout: expire like MANUAL does, never fill hours later.
+                    if (store.markExpired(row.id(), now)) {
+                        LOG.info("Execution {} EXPIRED: no price until the timeout ({} {} x{})", row.id(),
+                                row.action(), row.symbol(), row.quantity());
+                    }
+                } else if (result.outcome() != Outcome.FILLED) {
                     LOG.info("AUTO fill of execution {}: {}", row.id(), result.message());
                 }
             } else if (age.compareTo(props.timeout()) >= 0 && store.markExpired(row.id(), now)) {
