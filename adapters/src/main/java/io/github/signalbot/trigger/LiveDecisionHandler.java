@@ -61,8 +61,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * The live path: decide -> (BUY: earnings blackout, D-006 -> ATR -> stop -> size, D-002/D-003) -> enforce risk limits -> submit a
  * confirmation-gated execution. A BUY without a market price (no snapshot), without an ATR, without a usable stop
  * (D-007) or whose size is below one share is REJECTED and notified, never submitted with a guessed price, stop or
- * size. A SELL of a symbol not held is REJECTED ("nothing held to sell"); otherwise it keeps Claude's quantity (the
- * paper wallet caps it at the held quantity).
+ * size. A SELL of a symbol not held is REJECTED ("nothing held to sell"); otherwise it keeps Claude's quantity floored
+ * to whole shares (D-003; below one share is REJECTED) and the paper wallet caps it at the held quantity.
  */
 @Component
 public class LiveDecisionHandler {
@@ -189,10 +189,19 @@ public class LiveDecisionHandler {
             reject(verdict, "nothing held to sell");
             return;
         }
-        if (!allowedByLimits(verdict, ctx, now, pending)) {
+        // D-003 whole shares (AUTO-20261206-13): floor, never sell more than the model asked (D-009).
+        BigDecimal whole = verdict.quantity().setScale(0, RoundingMode.FLOOR);
+        if (whole.signum() <= 0) {
+            reject(verdict, "SELL quantity " + verdict.quantity().toPlainString() + " is below one share");
             return;
         }
-        executionService.submit(verdict, ExecutionSource.VERDICT, refPrice(verdict, ctx));
+        Verdict sell = whole.compareTo(verdict.quantity()) == 0 ? verdict
+                : new Verdict(verdict.symbol(), verdict.action(), whole, verdict.entry(), verdict.stop(),
+                        verdict.takeProfit(), verdict.confidence(), verdict.rationale(), verdict.expiresAt());
+        if (!allowedByLimits(sell, ctx, now, pending)) {
+            return;
+        }
+        executionService.submit(sell, ExecutionSource.VERDICT, refPrice(sell, ctx));
     }
 
     /**
