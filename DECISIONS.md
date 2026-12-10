@@ -847,3 +847,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   constructor), every SELL clears as before. Not taken: (b) delete it on every SELL (the remaining shares ran with
   no stop, against D-002); (c) re-arm with a recomputed stop (the stop is set at entry and never moved, D-002).
   Undo: revert the commit.
+- **AUTO-20261205-15** — Should the autonomous switch (D-011) also require the market-data feed? With
+  `alpaca.enabled=false` there is no `MarketDataFeed`, `PriceHistory` or `MarketClock`: no price triggers, every
+  BUY rejected, no exits, AUTO fills without a price, while news and earnings triggers still spend Claude calls.
+  Choice: (a) a fourth startup check, `alpaca.enabled must be true`, through a new 4-argument
+  `AutonomousMode.violations`; Spring uses the new constructor with `AlpacaProperties`, the old 5-argument
+  constructor passes `null` and skips the check; the 3-argument `violations` is unchanged. Not taken: (b) check
+  that a `MarketDataFeed` bean exists (ties the check to wiring, not to the flag the operator sets); (c) leave it
+  (a half-on loop, against D-011). Undo: remove the alpaca branch in `AutonomousMode.start`.
