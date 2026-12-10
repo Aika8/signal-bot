@@ -93,8 +93,16 @@ public class NightlyReviewJob {
         Instant dayStart = today.atStartOfDay(ALMATY).toInstant();
         Instant dayEnd = today.plusDays(1).atStartOfDay(ALMATY).toInstant();
 
-        String computed = heldWithoutStop() + tradesInR();
-        String summary = buildSummary(today, dayStart, dayEnd) + computed;
+        String computed;
+        String summary;
+        try {
+            computed = heldWithoutStop() + tradesInR();
+            summary = buildSummary(today, dayStart, dayEnd) + computed;
+        } catch (RuntimeException e) {
+            LOG.error("Nightly review for {} could not be built; nothing stored", today, e);
+            send("Daily review " + today + " could not be built: " + reason(e) + ". Nothing stored; see the log.");
+            return;
+        }
         String review = summary;
         ClaudeReviewer r = reviewer.getIfAvailable();
         if (r != null) {
@@ -183,13 +191,24 @@ public class NightlyReviewJob {
         }
     }
 
+    /** The exception's message, or its simple class name when the message is missing or blank. */
+    private static String reason(RuntimeException e) {
+        String message = e.getMessage();
+        return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
+    }
+
     private void push(String review) {
+        send("Daily review\n" + review);
+    }
+
+    /** Sends {@code text} as is (split into Telegram-sized parts); without a bot or chat id it is only logged. */
+    private void send(String text) {
         SignalBotTelegramBot activeBot = bot.getIfAvailable();
         if (activeBot == null || telegram.chatId() == null || telegram.chatId().isBlank()) {
-            LOG.info("Nightly review (not pushed):\n{}", review);
+            LOG.info("Nightly review (not pushed):\n{}", text);
             return;
         }
-        List<String> parts = TelegramText.split("Daily review\n" + review);
+        List<String> parts = TelegramText.split(text);
         for (int i = 0; i < parts.size(); i++) {
             try {
                 sender.send(activeBot, telegram.chatId(), parts.get(i));
