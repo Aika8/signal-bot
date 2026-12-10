@@ -875,6 +875,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   behaves as before. Not taken: (b) also gate SELLs (a held position would lose its stop overnight); (c) leave it
   (a night-time BUY books a stale after-hours price, against D-004's "paper no better than real"). Undo: remove the
   check in `ExecutionService.sweep` or wire no clock.
+- **AUTO-20261206-11** — May autonomous paper mode (D-011) run with `portfolio.source` FILE or PRIVATE? AUTO fills
+  book only the paper wallet, but `ExitGuardHandler` and `LiveDecisionHandler` read the `PortfolioReader` chosen by
+  the source: a paper position is invisible to the exit guard (no SELL, no stop) and sizing reads another account.
+  Choice: (a) refuse to start — a fifth startup check, `portfolio.source must be paper`, through
+  `AutonomousMode.portfolioViolation`; Spring uses a new 7-argument constructor with `PortfolioProperties`, the old
+  5- and 6-argument constructors pass `null` and skip the check (kept because existing tests use them). Not taken:
+  (b) make the exit handler and live path always read the paper wallet (changes trade paths); (c) leave it (a
+  half-on loop, against D-011). Undo: remove the portfolio branch in `AutonomousMode.start`.
 - **AUTO-20261206-9** — What happens to a BUY fill that would risk more than the D-003 hard cap (sized for 1R at
   the verdict's entry, filled later at a higher price with the same quantity)? Choice: (a) refuse it — in
   `ExecutionService.applyFill`, a BUY with a stop and `sizing.riskPerShare` filled more than
@@ -890,3 +898,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   before. Rule in `ClosedPositions`; `TradeQueryStore.closedResultsR`/`closedWithoutRCount` keep their signatures.
   Not taken: (b) one SELL per trade (old behaviour: a position sold in two halves at +1R showed n = 2, E = 1R);
   (c) weighting each SELL by its share (no other place weights R). Undo: restore the two query methods.
+- **AUTO-20261206-13** — How is a fractional model SELL quantity made whole (D-003 "Whole shares only")? Choice:
+  floor it in the SELL branch of `LiveDecisionHandler.handle` (2.5 → 2); a floor below one share is REJECTED
+  ("SELL quantity … is below one share") and never submitted; a whole quantity is submitted unchanged. Not taken:
+  rejecting every fractional SELL (loses a valid exit); rounding half up (could sell more than the model asked,
+  D-009). Undo: remove the floor in `LiveDecisionHandler.handle`.

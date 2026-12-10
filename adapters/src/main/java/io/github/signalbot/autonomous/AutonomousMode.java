@@ -5,6 +5,8 @@ import io.github.signalbot.config.AlpacaProperties;
 import io.github.signalbot.config.AutonomousProperties;
 import io.github.signalbot.config.ClaudeProperties;
 import io.github.signalbot.config.ExecutionProperties;
+import io.github.signalbot.config.PortfolioProperties;
+import io.github.signalbot.config.PortfolioSource;
 import io.github.signalbot.config.TriggerProperties;
 import io.github.signalbot.execution.ExecutionMode;
 import io.github.signalbot.persistence.TradeQueryStore;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Autonomous paper-trading mode (D-011). {@code signalbot.autonomous.enabled} is the one switch for the full
@@ -34,7 +37,9 @@ import java.util.List;
  * <p><b>Fail fast, not half-on.</b> When the switch is on, startup fails unless the three sub-flags agree and the
  * Alpaca market-data feed is enabled, so an operator can never end up with triggers firing while executions sit in
  * MANUAL (nothing fills), Claude disabled (nothing decides) or no prices (nothing triggers, exits or fills) — a
- * half-on state that would silently stop trading for an unattended run.
+ * half-on state that would silently stop trading for an unattended run. It also fails unless
+ * {@code signalbot.portfolio.source} is {@code paper}: fills book the paper wallet, so exits and sizing must read it
+ * too (AUTO-20261206-11).
  */
 @Component
 public class AutonomousMode {
@@ -48,22 +53,32 @@ public class AutonomousMode {
     private final TradeQueryStore tradeQuery;
     /** {@code null} means "not checked" (the five-argument constructor); Spring always passes it. */
     private final AlpacaProperties alpaca;
+    /** {@code null} means "not checked" (the five- and six-argument constructors); Spring always passes it. */
+    private final PortfolioProperties portfolio;
 
-    /** Without the Alpaca properties: the market-data feed is not checked. */
+    /** Without the Alpaca and portfolio properties: neither the market-data feed nor the source is checked. */
     public AutonomousMode(AutonomousProperties props, ClaudeProperties claude, TriggerProperties trigger,
                           ExecutionProperties execution, TradeQueryStore tradeQuery) {
-        this(props, claude, trigger, execution, tradeQuery, null);
+        this(props, claude, trigger, execution, tradeQuery, null, null);
+    }
+
+    /** Without the portfolio properties: the portfolio source is not checked. */
+    public AutonomousMode(AutonomousProperties props, ClaudeProperties claude, TriggerProperties trigger,
+                          ExecutionProperties execution, TradeQueryStore tradeQuery, AlpacaProperties alpaca) {
+        this(props, claude, trigger, execution, tradeQuery, alpaca, null);
     }
 
     @Autowired
     public AutonomousMode(AutonomousProperties props, ClaudeProperties claude, TriggerProperties trigger,
-                          ExecutionProperties execution, TradeQueryStore tradeQuery, AlpacaProperties alpaca) {
+                          ExecutionProperties execution, TradeQueryStore tradeQuery, AlpacaProperties alpaca,
+                          PortfolioProperties portfolio) {
         this.props = props;
         this.claude = claude;
         this.trigger = trigger;
         this.execution = execution;
         this.tradeQuery = tradeQuery;
         this.alpaca = alpaca;
+        this.portfolio = portfolio;
     }
 
     /**
@@ -78,9 +93,12 @@ public class AutonomousMode {
             return;
         }
         boolean executionAuto = execution.mode() == ExecutionMode.AUTO;
-        List<String> violations = alpaca == null
+        List<String> violations = new ArrayList<>(alpaca == null
                 ? violations(claude.enabled(), trigger.dryRun(), executionAuto)
-                : violations(claude.enabled(), trigger.dryRun(), executionAuto, alpaca.enabled());
+                : violations(claude.enabled(), trigger.dryRun(), executionAuto, alpaca.enabled()));
+        if (portfolio != null) {
+            portfolioViolation(portfolio.source()).ifPresent(violations::add);
+        }
         if (!violations.isEmpty()) {
             throw new IllegalStateException(
                     "signalbot.autonomous.enabled=true, but the autonomous loop is not fully wired: "
@@ -141,6 +159,23 @@ public class AutonomousMode {
             out.add("alpaca.enabled must be true (no prices: no triggers, no exits, no fills otherwise)");
         }
         return out;
+    }
+
+    /**
+     * The portfolio source the autonomous loop needs: every AUTO fill books only the paper wallet, while
+     * {@code ExitGuardHandler} and {@code LiveDecisionHandler} read the {@code PortfolioReader} chosen by
+     * {@code portfolio.source}. With FILE or PRIVATE, a paper position is invisible to the exit guard (no SELL, no
+     * stop) and sizing reads another account's cash. Pure, so the rule is one place and testable without a context.
+     *
+     * @param source {@code signalbot.portfolio.source}; {@code null} (unset) is not checked
+     * @return the violation for FILE and PRIVATE, empty for PAPER and {@code null}
+     */
+    static Optional<String> portfolioViolation(PortfolioSource source) {
+        if (source == null || source == PortfolioSource.PAPER) {
+            return Optional.empty();
+        }
+        return Optional.of("portfolio.source must be paper "
+                + "(fills book the paper wallet; exits and sizing read the portfolio source)");
     }
 
     private static String banner() {
