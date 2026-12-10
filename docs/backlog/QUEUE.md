@@ -4861,3 +4861,17 @@ At both wrapping sites use the cause's message when non-null and non-blank, othe
 Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:366-367` — `riskContext` takes `unitPrice = verdict.entry()` (the model's number) before `ctx.snapshot().last()`, and `sellRealizesGain` (:375) is computed from it; `RiskLimitEvaluator.java:36,41` then exempt a SELL with `sellRealizesGain=false` from `MAX_TRADES_PER_DAY` and the 24h minimum holding. A model entry below the average cost while the market is above it lets a gain-taking SELL pass both limits — the model's answer loosening a limit, against D-009 ("may only make a trade smaller or not happen"); found by AUTO-20261205-10, reviewer, 2026-12-09
 
 In `LiveDecisionHandler.riskContext`, compute `unitPrice` from `ctx.snapshot().last()` when the snapshot and its `last` are present, falling back to `verdict.entry()` only when there is no market price (so a SELL without a feed behaves as today). For a BUY the sized verdict's entry already equals the snapshot's last, so its numbers do not change. Do not touch `RiskLimitEvaluator`. Add the new test file only, built like `LiveDecisionPendingLimitsTest`. Add one bullet under `## Backlog run (December 2026)` in DECISIONS.md with the choice; undo: swap the two operands back.
+
+### AUTO-20261210-1 — Reject a file-portfolio position without avgEntryPrice instead of throwing on its SELL
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java`, `adapters/src/test/java/io/github/signalbot/file/FilePortfolioReaderAvgEntryTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.FilePortfolioReader*'`
+- expect: green, existing tests unchanged; reading an account file whose position has no `avgEntryPrice` throws `SourceFailureException` naming `avgEntryPrice` (the new test failed before the fix)
+- source: issue#225#1
+- added: 2026-12-10
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:50–53` — `avgEntryPrice` is passed through without a check, so `LiveDecisionHandler.riskContext` (`refPrice(...).compareTo(held.avgEntryPrice())`) throws an NPE on any SELL of that symbol instead of a D-001 rejection with a reason; found by AUTO-20261205-14, reviewer, 2026-12-10
+
+In `FilePortfolioReader.toPosition`, throw `SourceFailureException(AccountFileLoader.SOURCE, "'positions[].avgEntryPrice' is missing for <secCode>")` when `f.avgEntryPrice()` is null, as `read()` already does for `totalValueKzt`. Add a new test file; do not edit existing ones.
