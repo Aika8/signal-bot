@@ -4997,3 +4997,17 @@ Decided without Aika: inject the bean (a) or pin that the bean equals the defaul
 Why: PR #232 (AUTO-20261206-10) replaced two SQL queries with `SELECT sec_code, action, quantity, result_r FROM paper_trade ORDER BY filled_at, id` mapped by hand (`Action.valueOf(rs.getString("action"))`, TradeQueryStore.java, `closedPositions`). Its own PR says "No DB-level test of the new query"; every caller's test mocks `closedResultsR` (AutonomousModeTest.java:68, NightlyReviewSplitTest.java:67), and `ClosedPositionsTest` is pure. A wrong column name, a lower-case action, or the order between two fills in the same `filled_at` would reach the nightly expectancy and the autonomous banner unseen. Issue #235 asked for this but was refused by intake for an empty body.
 
 One new test file, no production code. Copy the setup of `ResultRIntegrationTest` (`@Testcontainers(disabledWithoutDocker = true)`, `@SpringBootTest(properties = "signalbot.fx.usd-kzt=500")`, `@Import(PaperWalletIntegrationTest.FakeFeedConfig.class)`, its `fill(...)` helper that inserts the execution with sizing and books through `PaperWallet.applyAt`), autowire `TradeQueryStore`, and compare `closedResultsR()` to the values read back with `JdbcClient` from `paper_trade.result_r` (do not hard-code the R values).
+
+### AUTO-20261210-11 — The dispatch debouncer refuses a zero, negative or missing window
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/trigger/Debouncer.java`, `application/src/test/java/io/github/signalbot/application/trigger/DebouncerWindowValidationTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.trigger.*'`
+- expect: green; `new Debouncer(Duration.ZERO)`, `new Debouncer(Duration.ofMinutes(-1))` and `new Debouncer(null)` each throw `IllegalArgumentException` (or `NullPointerException`) naming the window and the value; `Duration.ofMinutes(10)` (application.yml `debounce-minutes: 10`) is accepted; the new test failed before the fix
+- source: issue#243#1
+- added: 2026-12-10
+- priority: bug
+
+Why: `application/src/main/java/io/github/signalbot/application/trigger/Debouncer.java:14` — the constructor accepts any window; `TriggerConfig.dispatchDebouncer` builds it from `debounce-minutes` unchecked. With 0 or a negative value `Duration.between(last, now).compareTo(window) < 0` is never true, so nothing is debounced and every trigger tick becomes a paid Claude call per symbol. Same class of defect as AUTO-20261206-14 (TriggerSettings); found by AUTO-20261206-14, reviewer, 2026-12-10
+
+Add a null check and a positive-window check to the `Debouncer` constructor (like `TriggerSettings` now does); change nothing in `TriggerConfig` or `TriggerProperties`. New test file only; nothing is tuned, only impossible values are refused.
