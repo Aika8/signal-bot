@@ -189,10 +189,13 @@ public class LiveDecisionHandler {
             reject(verdict, "nothing held to sell");
             return;
         }
+        // D-003: never more than held (AUTO-20261209-4) — applied here, not only at fill time, so the limits, the
+        // PENDING row and the prompt the operator confirms carry the quantity that will be booked.
+        BigDecimal wanted = verdict.quantity().min(held.quantity());
         // D-003 whole shares (AUTO-20261206-13): floor, never sell more than the model asked (D-009).
-        BigDecimal whole = verdict.quantity().setScale(0, RoundingMode.FLOOR);
+        BigDecimal whole = wanted.setScale(0, RoundingMode.FLOOR);
         if (whole.signum() <= 0) {
-            reject(verdict, "SELL quantity " + verdict.quantity().toPlainString() + " is below one share");
+            reject(verdict, "SELL quantity " + wanted.toPlainString() + " is below one share");
             return;
         }
         Verdict sell = whole.compareTo(verdict.quantity()) == 0 ? verdict

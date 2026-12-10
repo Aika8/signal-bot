@@ -238,7 +238,9 @@ class LiveDecisionHandlerAtrTest {
 
         handler(true).handle(signal);
 
-        verify(executions).submit(same(claude), eq(ExecutionSource.VERDICT), eq(LAST));
+        ArgumentCaptor<Verdict> submitted = ArgumentCaptor.forClass(Verdict.class);
+        verify(executions).submit(submitted.capture(), eq(ExecutionSource.VERDICT), eq(LAST));
+        assertEquals(0, new BigDecimal("5").compareTo(submitted.getValue().quantity()));
         verify(executions, never()).submit(any(), any(), any(), any());
         verifyNoInteractions(history);
     }
