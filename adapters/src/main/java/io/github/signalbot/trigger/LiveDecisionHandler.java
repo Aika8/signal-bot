@@ -59,8 +59,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The live path: decide -> (BUY: earnings blackout, D-006 -> ATR -> stop -> size, D-002/D-003) -> enforce risk limits -> submit a
- * confirmation-gated execution. A BUY without an ATR, without a usable stop (D-007) or whose size is below one
- * share is REJECTED and notified, never submitted with a guessed stop or size. A SELL keeps Claude's quantity (the
+ * confirmation-gated execution. A BUY without a market price (no snapshot), without an ATR, without a usable stop
+ * (D-007) or whose size is below one share is REJECTED and notified, never submitted with a guessed price, stop or
+ * size. A SELL of a symbol not held is REJECTED ("nothing held to sell"); otherwise it keeps Claude's quantity (the
  * paper wallet caps it at the held quantity).
  */
 @Component
@@ -160,13 +161,13 @@ public class LiveDecisionHandler {
         try {
             ctx = assembler.assemble(symbol, signal.reason(), lastVerdict.get(symbol));
         } catch (RuntimeException e) {
-            fail(symbol, "context unavailable (" + e.getMessage() + ")", e);
+            fail(symbol, "context unavailable (" + describe(e) + ")", e);
             return;
         }
         try {
             verdict = engine.decide(ctx);
         } catch (DecisionFailedException e) {
-            fail(symbol, "decision failed (" + e.getMessage() + ")", e);
+            fail(symbol, "decision failed (" + describe(e) + ")", e);
             return;
         }
         lastVerdict.put(symbol, verdict);
@@ -182,6 +183,12 @@ public class LiveDecisionHandler {
             handleBuy(symbol, verdict, ctx, now, pending);
             return;
         }
+        Position held = findPosition(ctx.portfolio(), symbol);
+        if (held == null || held.quantity() == null || held.quantity().signum() <= 0) {
+            // D-001: known before submitting, so a rejection with a reason, not a later FAILED fill (AUTO-20261205-13).
+            reject(verdict, "nothing held to sell");
+            return;
+        }
         if (!allowedByLimits(verdict, ctx, now, pending)) {
             return;
         }
@@ -194,6 +201,11 @@ public class LiveDecisionHandler {
      */
     private void handleBuy(String symbol, Verdict verdict, DecisionContext ctx, Instant now,
                            List<ExecutionRow> pending) {
+        if (ctx.snapshot() == null || ctx.snapshot().last() == null) {
+            // D-001/D-009: the model's entry is not a market price; never size or stop a BUY from it.
+            reject(verdict, "no market price (no market data feed)");
+            return;
+        }
         BigDecimal entry = refPrice(verdict, ctx);
         if (entry.signum() <= 0) {
             reject(verdict, "no entry price");
@@ -219,7 +231,7 @@ public class LiveDecisionHandler {
                 atr = AtrWindow.atr(bars);
             } catch (SourceFailureException e) {
                 LOG.warn("Price history failed for {}: {}", symbol, e.getMessage());
-                reject(verdict, "no ATR: price history failed (" + e.getMessage() + ")");
+                reject(verdict, "no ATR: price history failed (" + describe(e) + ")");
                 return;
             }
         }
@@ -281,7 +293,7 @@ public class LiveDecisionHandler {
             events = calendar.upcoming(symbol, today, today.plusDays(EARNINGS_LOOKAHEAD_DAYS));
         } catch (RuntimeException e) {
             LOG.warn("Earnings calendar failed for {}: {}", symbol, e.getMessage());
-            return Optional.of("earnings calendar unavailable (" + e.getMessage() + ")");
+            return Optional.of("earnings calendar unavailable (" + describe(e) + ")");
         }
         return EarningsBlackout.blocks(today, events, blackoutTradingDays);
     }
@@ -395,6 +407,15 @@ public class LiveDecisionHandler {
     }
 
     /** No verdict is built: log at ERROR and tell the operator, never fall back to HOLD. */
+    /**
+     * The text an operator sees for a failure: the message when it has one, otherwise the exception's class name,
+     * so a message-less exception never reads as "(null)" (AUTO-20261205-4).
+     */
+    private static String describe(Throwable e) {
+        String message = e.getMessage();
+        return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
+    }
+
     private void fail(String symbol, String reason, Exception e) {
         LOG.error("NO VERDICT for {}: {}", symbol, reason, e);
         Notifier n = notifier.getIfAvailable();

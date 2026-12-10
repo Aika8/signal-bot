@@ -827,6 +827,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: (a) keep calling Claude for every symbol (paid calls with no possible trade); (c) narrow the trigger
   window (a starting value, only by backtest, D-005). No parameter and no trade changes. Undo: remove the one `if` in
   `EarningsPoller.poll`.
+- **AUTO-20261205-10** — What does a BUY do when the context has no market price (no `MarketDataFeed` bean, so
+  `ContextAssembler` gives no snapshot)? Choice: (a) REJECTED "no market price (no market data feed)" at the top of
+  `LiveDecisionHandler.handleBuy`, before the earnings calendar and the price history are asked — the D-001/D-002
+  pattern of "no ATR → REJECTED", and D-009 (the model's numbers never set the size or the stop band). A SELL without
+  a snapshot is unchanged (a protective or loss-cutting SELL is never blocked by a missing feed). Not taken: (b) keep
+  pricing at the model's `entry` (today's behaviour, contradicts D-009); (c) the prior close from `PriceHistory` (a
+  stale price and a second fallback rule). Undo: remove the guard in `handleBuy`.
 - AUTO-20261205-11: what does a partial SELL (D-003 caps a SELL at the held quantity, so some shares can remain) do
   to the stop? Choice: (a) keep the stored guard and the armed exit guard unchanged while the paper position still
   holds shares; only a SELL that empties the position deletes and disarms them. `ExecutionService` reads
