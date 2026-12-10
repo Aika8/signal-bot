@@ -72,7 +72,8 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
 
     private void handleText(String chatId, String text) throws Exception {
         Long awaitingId = awaitingPrice.get(chatId);
-        if (awaitingId != null) {
+        // A command never answers the fill-price question: it runs as usual and the execution keeps waiting.
+        if (awaitingId != null && !text.startsWith("/")) {
             resolveFillPrice(chatId, awaitingId, text);
             return;
         }
@@ -87,6 +88,11 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         } catch (SourceFailureException e) {
             LOG.error("{} failed: {}", text, e.getMessage(), e);
             sender.send(this, chatId, "\u26a0\ufe0f " + text + " unavailable: " + e.getMessage());
+        } catch (RuntimeException e) {
+            // AUTO-20261207-3: any other failure gets a reply too; only the class name, the message may carry SQL or a URL.
+            LOG.error("{} failed with an internal error", text, e);
+            sender.send(this, chatId, "\u26a0\ufe0f " + text + " unavailable: internal error ("
+                    + e.getClass().getSimpleName() + "); see the log");
         }
     }
 

@@ -5130,3 +5130,17 @@ Why: `Verdict.java:17` documents `expiresAt` as "after this instant the verdict 
 Comment only: in `Verdict`'s `@param expiresAt` say "informational: not enforced; a PENDING execution expires at
 `signalbot.execution.timeout` (ExecutionSweeper)"; next to `TTL` in the parser say the same in one line. Do not
 start enforcing it (that changes how a verdict becomes a trade: For Aika). No test changes.
+
+### AUTO-20261210-19 — Reply when a fill-price answer or a FILL/SKIP button fails, instead of staying silent
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotFillFailureTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; `executionService.fill(id, price)` throwing `new DataAccessResourceFailureException("db down")` after the operator types a price makes the bot reply `⚠️ fill unavailable: internal error (DataAccessResourceFailureException); see the log` and logs at ERROR with the stack trace; the new test failed before the fix
+- source: issue#248#1
+- added: 2026-12-10
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java:62-71` — `resolveFillPrice` and `handleCallback` are outside the try that AUTO-20261207-3 added to `/portfolio` and `/pnl`, so any RuntimeException there reaches `onUpdateReceived`, which logs only `e.getMessage()` at WARN (no stack trace) and sends nothing; the operator cannot tell a failed fill from a dead bot; found by AUTO-20261207-3, reviewer, 2026-12-10
+
+Give the fill-price path (and the FILL/SKIP callback) the same treatment as `/portfolio` and `/pnl`: catch `RuntimeException`, log at ERROR with the exception, reply with the class simple name only (never the raw message). Keep the existing replies for invalid or non-positive prices. Do not change `awaitingPrice` handling beyond what is needed so a failed fill does not lose the pending question.
