@@ -4875,3 +4875,16 @@ In `LiveDecisionHandler.riskContext`, compute `unitPrice` from `ctx.snapshot().l
 Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:50–53` — `avgEntryPrice` is passed through without a check, so `LiveDecisionHandler.riskContext` (`refPrice(...).compareTo(held.avgEntryPrice())`) throws an NPE on any SELL of that symbol instead of a D-001 rejection with a reason; found by AUTO-20261205-14, reviewer, 2026-12-10
 
 In `FilePortfolioReader.toPosition`, throw `SourceFailureException(AccountFileLoader.SOURCE, "'positions[].avgEntryPrice' is missing for <secCode>")` when `f.avgEntryPrice()` is null, as `read()` already does for `totalValueKzt`. Add a new test file; do not edit existing ones.
+
+### AUTO-20261210-2 — Document that autonomous mode also requires ALPACA_ENABLED=true
+- status: todo
+- size: S
+- paths: `README.md`, `adapters/src/main/resources/application.yml`
+- verify: `grep -n "ALPACA_ENABLED" README.md adapters/src/main/resources/application.yml`
+- expect: the AUTONOMOUS paragraph in README.md and the `autonomous:` comment in application.yml both name `ALPACA_ENABLED=true` next to CLAUDE_ENABLED, DRY_RUN and EXECUTION_MODE
+- source: issue#227#1
+- added: 2026-12-10
+
+Why: `README.md:206`, `adapters/src/main/resources/application.yml:67` — since AUTO-20261205-15, `AutonomousMode.start` also fails startup when `signalbot.alpaca.enabled=false`, but both docs still list only three requirements, so an operator who follows them gets a startup failure they don't mention; found by AUTO-20261205-15, reviewer, 2026-12-10
+
+In both places, add `ALPACA_ENABLED=true` (the market-data feed: without it nothing triggers, exits or fills) to the list of flags that `AUTONOMOUS=true` requires. Change only the docs; the code is not touched.
