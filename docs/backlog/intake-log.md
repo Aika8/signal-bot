@@ -231,3 +231,10 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261210-9 ← docs/backlog/proposals/2026-12-10-analyst.md#4 «The fill's hard-cap check reads the configured risk limits, not RiskLimits.defaults()»
 - accepted: AUTO-20261210-10 ← docs/backlog/proposals/2026-12-10-analyst.md#5 «Pin TradeQueryStore's closed positions against PostgreSQL»
 - accepted: AUTO-20261210-11 ← issue#243#1 «The dispatch debouncer refuses a zero, negative or missing window»
+- accepted: AUTO-20261210-12 ← docs/backlog/proposals/2026-12-10-user.md#1 «NO VERDICT for a malformed Claude reply says what was wrong, not Jackson's internals»
+- accepted: AUTO-20261210-13 ← docs/backlog/proposals/2026-12-10-user.md#2 «The verdict line never prints a number in exponent form»
+- accepted: AUTO-20261210-14 ← docs/backlog/proposals/2026-12-10-user.md#3 «A trade-count or open-positions REJECTED names the executions still waiting that it counted»
+- accepted: AUTO-20261210-15 ← docs/backlog/proposals/2026-12-10-user.md#4 «A BUY fill refused at the hard cap says the highest fill price this size accepts»
+- accepted: AUTO-20261210-16 ← docs/backlog/proposals/2026-12-10-user.md#5 «A BUY prompt whose stop was replaced says why Claude's stop was not taken»
+- accepted: AUTO-20261210-17 ← docs/backlog/proposals/2026-12-10-user.md#6 «README says which "day" the per-day limits count and when it starts»
+- accepted: AUTO-20261210-18 ← docs/backlog/proposals/2026-12-10-user.md#7 «Say that a verdict's own 15-minute expiry is not enforced»
