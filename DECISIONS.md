@@ -847,3 +847,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   constructor), every SELL clears as before. Not taken: (b) delete it on every SELL (the remaining shares ran with
   no stop, against D-002); (c) re-arm with a recomputed stop (the stop is set at entry and never moved, D-002).
   Undo: revert the commit.
+- **AUTO-20261205-16** — Does AUTO fill a BUY while the US market is closed? Choice: (a) no — in AUTO, a BUY due
+  for the fill is held while `MarketClock.isOpen(Venue.US, now)` is false or the clock throws (WARN), and it
+  expires at `execution.timeout` as MANUAL does; the clock is asked at most once per sweep; SELLs (EXIT and VERDICT)
+  fill at any hour; MANUAL is unchanged; with no `MarketClock` bean (Alpaca disabled) or the old constructors, AUTO
+  behaves as before. Not taken: (b) also gate SELLs (a held position would lose its stop overnight); (c) leave it
+  (a night-time BUY books a stale after-hours price, against D-004's "paper no better than real"). Undo: remove the
+  check in `ExecutionService.sweep` or wire no clock.
