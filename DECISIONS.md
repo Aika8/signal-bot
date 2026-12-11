@@ -939,3 +939,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   parenthesised group containing `[Source: …]` from the reason. Not taken: leave it (the operator still sees
   "REDACTED"); a hand-written message per Jackson error type (more code, breaks on Jackson upgrades). Undo: remove
   the second `replaceAll` in `ClaudeVerdictParser.oneLine`.
+- **AUTO-20261211-2 — What `signalbot.finnhub.enabled` accepts (2026-12-11, decided without Aika).** A `boolean`
+  bound `1`/`yes`/`on` as true while `@ConditionalOnProperty(havingValue = "true")` loaded no Finnhub bean, so the
+  D-011 autonomous check saw "enabled" with no earnings calendar. Choice: `FinnhubProperties` binds the raw text
+  through a `@ConstructorBinding` String constructor; `true`/`false` (any case, matching the condition's
+  `equalsIgnoreCase`) are accepted, missing or empty means `false`, anything else stops the start with a message
+  naming the property. The boolean canonical constructor stays for code and tests. Not taken: a custom condition
+  that also loads the beans on `1`/`yes`/`on` (three Finnhub adapters to change). Undo: delete the String
+  constructor.
