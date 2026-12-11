@@ -63,7 +63,7 @@ class ExecutionFillEffectsTest {
                 triggerEvaluator, assembler, TransactionOperations.withoutTransaction());
     }
 
-    private void pending(Action action, BigDecimal stop) {
+    private void givenPendingRow(Action action, BigDecimal stop) {
         ExecutionRow row = new ExecutionRow(ID, SYMBOL, action, ExecutionSource.VERDICT, new BigDecimal("2"),
                 stop, null, new BigDecimal("100"), ExecutionState.PENDING, Instant.now().minusSeconds(10));
         when(store.find(ID)).thenReturn(Optional.of(row));
@@ -76,7 +76,7 @@ class ExecutionFillEffectsTest {
     void sellFillDisarmsTheExitGuardAndDeletesTheStoredGuard() {
         exitGuard.arm(SYMBOL, new BigDecimal("90"), null);
         assertTrue(exitGuard.armedSymbols().contains(SYMBOL));
-        pending(Action.SELL, null);
+        givenPendingRow(Action.SELL, null);
 
         ExecutionResult result = service().fill(ID, new BigDecimal("100"));
 
@@ -90,7 +90,7 @@ class ExecutionFillEffectsTest {
     void buyFillMakesTheFillPriceTheTriggerReference_threePercentAwayFires() {
         // An older reference from which 103 is no move (under 1 %): only the fill price as reference makes it fire.
         triggerEvaluator.setReferencePrice(SYMBOL, new BigDecimal("102.5"), Instant.now());
-        pending(Action.BUY, new BigDecimal("90"));
+        givenPendingRow(Action.BUY, new BigDecimal("90"));
 
         ExecutionResult result = service().fill(ID, new BigDecimal("100"));
 
@@ -102,7 +102,7 @@ class ExecutionFillEffectsTest {
     void buyFillMakesTheFillPriceTheTriggerReference_twoPercentAwayDoesNotFire() {
         // An older reference from which 102 and 98 are big moves: only the fill price as reference keeps them quiet.
         triggerEvaluator.setReferencePrice(SYMBOL, new BigDecimal("150"), Instant.now());
-        pending(Action.BUY, new BigDecimal("90"));
+        givenPendingRow(Action.BUY, new BigDecimal("90"));
 
         ExecutionResult result = service().fill(ID, new BigDecimal("100"));
 
