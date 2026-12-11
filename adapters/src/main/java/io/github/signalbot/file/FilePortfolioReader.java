@@ -48,6 +48,10 @@ public class FilePortfolioReader implements PortfolioReader {
     }
 
     private static Position toPosition(FilePosition f) {
+        if (f.avgEntryPrice() == null) {
+            throw new SourceFailureException(AccountFileLoader.SOURCE,
+                    "'positions[].avgEntryPrice' is missing for " + f.secCode());
+        }
         return new Position(f.secCode(), f.isin(), Venue.valueOf(f.venue()), f.quantity(), f.available(),
                 f.avgEntryPrice(), f.lastPrice(), Ccy.valueOf(f.priceCurrency()), f.marketValueKzt(),
                 f.unrealizedPnl(), f.unrealizedPnlPct(), f.hasTakeProfit(), f.hasStopLoss(), f.openedAt());
