@@ -252,3 +252,13 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: issue#272#1 «A PENDING row whose confirmation prompt failed is left behind without a prompt»: description empty or longer than ~1500 tokens
 - left for Aika: docs/backlog/tech-debt/2026-12-11-AUTO-20261210-7-1.md#1 «Stop the skip-marker check from flagging a call to a method named pending»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_skip_markers.py is protected, visual, or build/test/contract configuration
 - left for Aika: issue#275#1 «NO VERDICT text for a malformed multi-line Claude reply is still multi-line»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261211-6 ← issue#279#1 «Log unhandled Telegram update failures with the stack trace»
+- accepted: AUTO-20261211-7 ← docs/backlog/proposals/2026-12-11-analyst.md#1 «A BUY is REJECTED while the same symbol has a PENDING protective exit»
+- accepted: AUTO-20261211-8 ← docs/backlog/proposals/2026-12-11-analyst.md#2 «The operator hears once when an AUTO protective exit is kept PENDING for lack of a price»
+- accepted: AUTO-20261211-9 ← docs/backlog/proposals/2026-12-11-analyst.md#3 «The `execution.timeout` comment says what AUTO does at the timeout»
+- accepted: AUTO-20261211-10 ← docs/backlog/proposals/2026-12-11-user.md#1 «/pnl under a file or private portfolio source says which numbers come from where»
+- accepted: AUTO-20261211-11 ← docs/backlog/proposals/2026-12-11-user.md#2 «A position whose price or value is unknown shows "n/a", not 0»
+- accepted: AUTO-20261211-12 ← docs/backlog/proposals/2026-12-11-user.md#3 «The fill-price question says "per share, in the prompt's currency" and what "ok" books»
+- accepted: AUTO-20261211-13 ← docs/backlog/proposals/2026-12-11-user.md#4 «A fill price typed on a Russian keyboard is understood: "187,5" and "ок"»
+- accepted: AUTO-20261211-14 ← docs/backlog/proposals/2026-12-11-user.md#5 «Pin that a changed FX rate moves cash but not realized P&L»
+- accepted: AUTO-20261211-15 ← issue#284#1 «Reject an empty positions entry in the file portfolio as a source failure»
