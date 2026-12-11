@@ -5205,3 +5205,18 @@ What to do:
    2026-12-10); undo: revert the commit". Do not touch any `D-NNN` entry.
 5. In the PR description say that it replaces AUTO-20261207-1 (issue #241); the issue and the old branch can then
    be closed / deleted.
+
+### AUTO-20261211-4 — Keep the "message, else class name" failure-text rule in one helper
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java`, `adapters/src/main/java/io/github/signalbot/trigger/ContextAssembler.java`, `adapters/src/main/java/io/github/signalbot/common/FailureText.java`, `adapters/src/test/java/io/github/signalbot/common/FailureTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.common.FailureText*' --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.decision.*'`
+- expect: green, existing tests unchanged; the rule "use the message when non-null and non-blank, else the simple class name" exists once and all three call sites use it
+- source: docs/backlog/tech-debt/2026-12-11-AUTO-20261209-28-1.md#1
+- added: 2026-12-11
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:425`, `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java:57`, `adapters/src/main/java/io/github/signalbot/trigger/ContextAssembler.java:139` — the same one-line rule is now written three times, because AUTO-20261209-28 could not touch `LiveDecisionHandler` (outside its paths); one rule should live in one place (CLAUDE.md); found by AUTO-20261209-28, executor, 2026-12-11
+
+Add one small helper (for example `FailureText.describe(Throwable)` in an adapters package both `trigger` and
+`decision` can use; check first whether a suitable common package exists), make the three sites call it and delete
+the inline copies. Behaviour must not change: the new test covers null, blank and non-blank messages.
