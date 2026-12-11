@@ -5220,3 +5220,17 @@ Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.jav
 Add one small helper (for example `FailureText.describe(Throwable)` in an adapters package both `trigger` and
 `decision` can use; check first whether a suitable common package exists), make the three sites call it and delete
 the inline copies. Behaviour must not change: the new test covers null, blank and non-blank messages.
+
+### AUTO-20261211-5 — Reject a file-portfolio position with a missing or unknown venue or priceCurrency as a source failure
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java`, `adapters/src/test/java/io/github/signalbot/file/FilePortfolioReaderEnumFieldsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.FilePortfolioReader*'`
+- expect: green, existing tests unchanged; reading an account file whose position has no `venue`, or a `priceCurrency` that is not a `Ccy`, throws `SourceFailureException` naming the field and the secCode (the new test failed before the fix)
+- source: issue#267#1
+- added: 2026-12-11
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:55–56` — `Venue.valueOf(f.venue())` and `Ccy.valueOf(f.priceCurrency())` throw a raw `NullPointerException` / `IllegalArgumentException` on a missing or misspelled field in the hand-edited file, instead of a D-001 source failure with a reason (same defect class as AUTO-20261210-1 for `avgEntryPrice`); found by AUTO-20261210-1, reviewer, 2026-12-11
+
+In `FilePortfolioReader.toPosition`, before building the `Position`, throw `SourceFailureException(AccountFileLoader.SOURCE, "'positions[].venue' is missing or unknown for <secCode>")` when `venue` is null or not a `Venue` constant, and the same for `priceCurrency` / `Ccy`. Add a new test file; do not edit existing ones.
