@@ -947,3 +947,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   naming the property. The boolean canonical constructor stays for code and tests. Not taken: a custom condition
   that also loads the beans on `1`/`yes`/`on` (three Finnhub adapters to change). Undo: delete the String
   constructor.
+- **AUTO-20261211-7 — A BUY while a protective exit of the same symbol is PENDING (2026-12-11, decided without
+  Aika).** `ExitGuardHandler` deletes the guard when a stop or trailing exit fires, so a BUY filled before the EXIT
+  SELL is settled found no kept stop and armed a lower `entry − 2 × ATR` stop for the whole position (against D-002).
+  Choice: (a) `LiveDecisionHandler` REJECTS a BUY verdict while a PENDING SELL of the symbol with source `EXIT` waits
+  ("a protective exit of … is PENDING (execution …)"); after the exit fills or expires a BUY is handled as before.
+  Not taken: (b) let the BUY through and have its fill keep the fired stop (touches `ExecutionService` and the guard
+  store); (c) leave it as is (the stop can move down). Undo: delete the `pendingExit` check in
+  `LiveDecisionHandler.handle`.
