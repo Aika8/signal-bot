@@ -190,6 +190,14 @@ public class LiveDecisionHandler {
                         + same.get().id() + ")");
                 return;
             }
+            // AUTO-20261211-7: a stop or trailing exit already said "out" and its guard is deleted; a BUY now would
+            // buy into the exit and its fill would arm a lower stop for the whole position (D-002).
+            Optional<ExecutionRow> exit = verdict.action() == Action.BUY
+                    ? pendingExit(symbol, pending) : Optional.empty();
+            if (exit.isPresent()) {
+                reject(verdict, "a protective exit of " + symbol + " is PENDING (execution " + exit.get().id() + ")");
+                return;
+            }
             if (verdict.action() == Action.BUY) {
                 handleBuy(symbol, verdict, ctx, now, pending);
                 return;
@@ -372,6 +380,14 @@ public class LiveDecisionHandler {
     private static Optional<ExecutionRow> samePending(String symbol, Action action, List<ExecutionRow> pending) {
         return pending.stream()
                 .filter(row -> row.action() == action && symbol.equals(row.symbol()))
+                .findFirst();
+    }
+
+    /** The first PENDING protective exit (an {@link ExecutionSource#EXIT} SELL) of {@code symbol}, if any. */
+    private static Optional<ExecutionRow> pendingExit(String symbol, List<ExecutionRow> pending) {
+        return pending.stream()
+                .filter(row -> row.action() == Action.SELL && row.source() == ExecutionSource.EXIT
+                        && symbol.equals(row.symbol()))
                 .findFirst();
     }
 
