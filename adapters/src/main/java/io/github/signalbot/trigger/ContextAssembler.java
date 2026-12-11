@@ -135,7 +135,10 @@ public class ContextAssembler {
         } catch (SourceFailureException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw new SourceFailureException(source, e.getMessage(), e);
+            // A message-less cause is named by its class, never "null" (same rule as LiveDecisionHandler.describe).
+            String message = e.getMessage();
+            throw new SourceFailureException(source,
+                    message == null || message.isBlank() ? e.getClass().getSimpleName() : message, e);
         }
     }
 }

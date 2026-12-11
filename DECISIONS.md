@@ -914,3 +914,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   after the execution's own-stop check; a failing guard read before the fill skips the check (as before). Not taken:
   book it and let the stop fire (sells the whole position on the next tick); arm the new lower stop for the add-on
   (breaks "the stop is never moved down"). Undo: remove the kept-stop check in `applyFill`.
+- AUTO-20261209-12: what autonomous mode does when the D-006 earnings blackout is on
+  (`signalbot.risk.earnings-blackout-trading-days` > 0) but there is no earnings calendar
+  (`signalbot.finnhub.enabled=false`, so `LiveDecisionHandler` silently skips the blackout on every BUY). Choice:
+  refuse to start, with a message naming both ways out (`finnhub.enabled=true` or the blackout set to 0), as D-011
+  already does for every other half-on state. Not taken: a WARN line in the startup banner (an unattended run would
+  still trade into earnings); nothing (the rule stays silently off). Undo: drop `earningsCalendarViolation` from
+  `AutonomousMode.start`.
