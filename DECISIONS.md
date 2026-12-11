@@ -908,6 +908,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `getMessage()` unchanged, so the test uses `new SourceFailureException("alpaca", "down")` and expects
   `… could not be built: alpaca: down. …`. Not taken: adding a one-argument constructor (outside the task's paths);
   printing only the part after the source (hides which feed failed). Undo: change `NightlyReviewJob.reason`.
+- AUTO-20261209-19: an add-on BUY filled between its own stop and the held position's kept stop (e.g. own stop 88,
+  kept 95, fill 94) was booked and armed a stop above the entry for the whole position. Choice: refuse the fill
+  (row FAILED, "… at or below the kept stop … of the held position"), checked in `ExecutionService.applyFill` right
+  after the execution's own-stop check; a failing guard read before the fill skips the check (as before). Not taken:
+  book it and let the stop fire (sells the whole position on the next tick); arm the new lower stop for the add-on
+  (breaks "the stop is never moved down"). Undo: remove the kept-stop check in `applyFill`.
 - AUTO-20261209-18: a second BUY or model SELL verdict for a symbol that already has a PENDING execution of the
   same action. Choice: REJECTED with "a <action> of <symbol> is already PENDING (execution <id>)", checked in
   `LiveDecisionHandler.handle` before sizing and limits; nothing is submitted and the first prompt stays. Exit SELLs

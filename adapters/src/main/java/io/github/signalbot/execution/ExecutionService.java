@@ -257,6 +257,12 @@ public class ExecutionService {
                 return fillAtOrBelowStop(row, fillPrice, armed, now);
             }
         }
+        if (row.action() == Action.BUY) {
+            BigDecimal kept = keptStopBeforeFill(row);
+            if (kept != null && fillPrice.compareTo(kept) <= 0) {
+                return fillAtOrBelowKeptStop(row, fillPrice, kept, now);
+            }
+        }
         Applied applied;
         try {
             applied = tx.execute(status -> {
@@ -379,6 +385,36 @@ public class ExecutionService {
      */
     private ExecutionResult fillAtOrBelowStop(ExecutionRow row, BigDecimal fillPrice, BigDecimal stop, Instant now) {
         String reason = "fill " + fillPrice + " at or below the stop " + stop;
+        LOG.warn("BUY {} (execution {}) refused: {}", row.symbol(), row.id(), reason);
+        if (!store.markFailed(row.id(), reason, now)) {
+            return unchanged(row.id(), store.find(row.id()));
+        }
+        return new ExecutionResult(row.id(), Outcome.FAILED, ExecutionState.FAILED, null, reason);
+    }
+
+    /**
+     * The held position's stop an add-on BUY would keep ({@link StopNeverLowered}), read before the fill; {@code null}
+     * when there is none or the guard read fails (then the fill goes on as before and the read inside the fill
+     * decides).
+     */
+    private BigDecimal keptStopBeforeFill(ExecutionRow row) {
+        try {
+            return StopNeverLowered.keptStop(row.symbol(), row.stop(), guardStore.findAllGuards()).orElse(null);
+        } catch (RuntimeException e) {
+            LOG.warn("BUY {} (execution {}): cannot read the stored guards before the fill ({}); not checking the "
+                    + "kept stop", row.symbol(), row.id(), e.toString());
+            return null;
+        }
+    }
+
+    /**
+     * An add-on BUY whose fill price is at or below the held position's kept stop is refused (D-002: the whole
+     * position would get a stop above its entry, and the next tick would sell all of it): nothing is booked, no
+     * guard is stored or armed, and the row is marked FAILED.
+     */
+    private ExecutionResult fillAtOrBelowKeptStop(ExecutionRow row, BigDecimal fillPrice, BigDecimal kept,
+                                                  Instant now) {
+        String reason = "fill " + fillPrice + " at or below the kept stop " + kept + " of the held position";
         LOG.warn("BUY {} (execution {}) refused: {}", row.symbol(), row.id(), reason);
         if (!store.markFailed(row.id(), reason, now)) {
             return unchanged(row.id(), store.find(row.id()));
