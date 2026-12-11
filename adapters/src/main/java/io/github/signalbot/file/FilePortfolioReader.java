@@ -59,6 +59,9 @@ public class FilePortfolioReader implements PortfolioReader {
     }
 
     private static Position toPosition(FilePosition f) {
+        if (f == null) {
+            throw new SourceFailureException(AccountFileLoader.SOURCE, "'positions[]' has an empty entry");
+        }
         if (f.avgEntryPrice() == null) {
             throw new SourceFailureException(AccountFileLoader.SOURCE,
                     "'positions[].avgEntryPrice' is missing for " + f.secCode());
