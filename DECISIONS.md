@@ -933,3 +933,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   the timeout; MANUAL is unchanged. Not taken: expire and re-arm the stored guard (re-fires at once, a new prompt every
   sweep); expire as before (unguarded position). Undo: remove the `row.source() == ExecutionSource.EXIT` branch in
   `ExecutionService.sweep`.
+- AUTO-20261210-12: Jackson's `getOriginalMessage()` still carries a location for an unclosed object
+  ("expected close marker for Object (start marker at [Source: REDACTED …; line: 1, column: 1])"), so the
+  "without `[Source:`" goal was not met by the instruction alone. Choice: `ClaudeVerdictParser` also drops a
+  parenthesised group containing `[Source: …]` from the reason. Not taken: leave it (the operator still sees
+  "REDACTED"); a hand-written message per Jackson error type (more code, breaks on Jackson upgrades). Undo: remove
+  the second `replaceAll` in `ClaudeVerdictParser.oneLine`.
