@@ -97,24 +97,32 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     }
 
     private void resolveFillPrice(String chatId, long executionId, String text) throws Exception {
-        if (text.equalsIgnoreCase("ok")) {
-            ExecutionResult result = executionService.fillAtLastPrice(executionId);
-            if (result.outcome() != ExecutionResult.Outcome.NO_PRICE) {
-                awaitingPrice.remove(chatId);
-            }
-            sender.send(this, chatId, result.message());
-            return;
-        }
         try {
-            BigDecimal price = new BigDecimal(text);
+            if (text.equalsIgnoreCase("ok")) {
+                ExecutionResult result = executionService.fillAtLastPrice(executionId);
+                if (result.outcome() != ExecutionResult.Outcome.NO_PRICE) {
+                    awaitingPrice.remove(chatId, executionId);
+                }
+                sender.send(this, chatId, result.message());
+                return;
+            }
+            BigDecimal price;
+            try {
+                price = new BigDecimal(text);
+            } catch (NumberFormatException e) {
+                sender.send(this, chatId, "Invalid price. Reply with a number, or 'ok' for last price.");
+                return;
+            }
             if (price.signum() <= 0) {
                 sender.send(this, chatId, "Price must be positive. Reply with a number, or 'ok' for last price.");
                 return;
             }
-            awaitingPrice.remove(chatId);
-            sender.send(this, chatId, executionService.fill(executionId, price).message());
-        } catch (NumberFormatException e) {
-            sender.send(this, chatId, "Invalid price. Reply with a number, or 'ok' for last price.");
+            ExecutionResult result = executionService.fill(executionId, price);
+            // AUTO-20261210-19: the question is dropped only once the fill returned, so a failed fill can be retried.
+            awaitingPrice.remove(chatId, executionId);
+            sender.send(this, chatId, result.message());
+        } catch (RuntimeException e) {
+            replyInternalError(chatId, "fill", e);
         }
     }
 
@@ -122,19 +130,31 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         String chatId = query.getMessage().getChatId().toString();
         String data = query.getData();
         execute(AnswerCallbackQuery.builder().callbackQueryId(query.getId()).build());
-        long executionId = Long.parseLong(data.substring(data.lastIndexOf(':') + 1));
-        if (data.startsWith("exec:FILL:")) {
-            ExecutionState state = executionService.state(executionId).orElse(null);
-            if (state != ExecutionState.PENDING) {
-                sender.send(this, chatId, state == null ? "Execution " + executionId + " not found."
-                        : "Execution " + executionId + " is already " + state + "; nothing changed.");
-                return;
+        String action = data.startsWith("exec:SKIP:") ? "skip" : "fill";
+        try {
+            long executionId = Long.parseLong(data.substring(data.lastIndexOf(':') + 1));
+            if (data.startsWith("exec:FILL:")) {
+                ExecutionState state = executionService.state(executionId).orElse(null);
+                if (state != ExecutionState.PENDING) {
+                    sender.send(this, chatId, state == null ? "Execution " + executionId + " not found."
+                            : "Execution " + executionId + " is already " + state + "; nothing changed.");
+                    return;
+                }
+                awaitingPrice.put(chatId, executionId);
+                sender.send(this, chatId, "Reply with the fill price, or 'ok' for last price.");
+            } else if (data.startsWith("exec:SKIP:")) {
+                awaitingPrice.remove(chatId, executionId);
+                sender.send(this, chatId, executionService.skip(executionId, "skipped via Telegram").message());
             }
-            awaitingPrice.put(chatId, executionId);
-            sender.send(this, chatId, "Reply with the fill price, or 'ok' for last price.");
-        } else if (data.startsWith("exec:SKIP:")) {
-            awaitingPrice.remove(chatId, executionId);
-            sender.send(this, chatId, executionService.skip(executionId, "skipped via Telegram").message());
+        } catch (RuntimeException e) {
+            replyInternalError(chatId, action, e);
         }
+    }
+
+    /** Same treatment as AUTO-20261207-3: ERROR with the stack trace, reply with the class name only. */
+    private void replyInternalError(String chatId, String action, RuntimeException e) throws Exception {
+        LOG.error("{} failed with an internal error", action, e);
+        sender.send(this, chatId, "\u26a0\ufe0f " + action + " unavailable: internal error ("
+                + e.getClass().getSimpleName() + "); see the log");
     }
 }
