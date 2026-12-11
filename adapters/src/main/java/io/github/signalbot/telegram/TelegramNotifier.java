@@ -79,8 +79,8 @@ public class TelegramNotifier implements Notifier {
                     .append('\n');
         }
         text.append(v.action()).append(' ').append(v.symbol())
-                .append(noQuantity ? "" : " x" + v.quantity())
-                .append(v.entry() == null ? "" : " @ " + v.entry())
+                .append(noQuantity ? "" : " x" + v.quantity().toPlainString())
+                .append(v.entry() == null ? "" : " @ " + v.entry().toPlainString())
                 .append("\nconfidence: ").append(v.confidence())
                 .append("\n").append(v.rationale());
         if (!noSummary) {
