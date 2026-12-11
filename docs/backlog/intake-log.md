@@ -239,3 +239,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261210-17 ← docs/backlog/proposals/2026-12-10-user.md#6 «README says which "day" the per-day limits count and when it starts»
 - accepted: AUTO-20261210-18 ← docs/backlog/proposals/2026-12-10-user.md#7 «Say that a verdict's own 15-minute expiry is not enforced»
 - accepted: AUTO-20261210-19 ← issue#248#1 «Reply when a fill-price answer or a FILL/SKIP button fails, instead of staying silent»
+
+## 2026-12-11
+- left for Aika: issue#255#1 «Intake queues proposals that an earlier AUTO task already covered»: path scripts/backlog/ is protected, visual, or build/test/contract configuration; path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration; description empty or longer than ~1500 tokens
