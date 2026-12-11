@@ -1,5 +1,6 @@
 package io.github.signalbot.decision;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.signalbot.domain.model.Action;
@@ -37,11 +38,16 @@ public class ClaudeVerdictParser {
         if (start < 0 || end <= start) {
             throw new DecisionFailedException("no JSON object in response: " + abbreviate(rawText));
         }
+        String json = rawText.substring(start, end + 1);
         JsonNode n;
         try {
-            n = MAPPER.readTree(rawText.substring(start, end + 1));
+            n = MAPPER.readTree(json);
         } catch (Exception e) {
-            throw new DecisionFailedException("invalid JSON in response: " + e.getMessage(), e);
+            // Jackson's getMessage() appends a multi-line "[Source: REDACTED ...]" location; the operator
+            // sees this text in Telegram, so show the parser's own reason and what Claude actually wrote.
+            String reason = e instanceof JsonProcessingException jpe ? jpe.getOriginalMessage() : e.getMessage();
+            throw new DecisionFailedException("invalid JSON in response: " + oneLine(reason)
+                    + " — reply starts: " + abbreviate(json), e);
         }
         Action action = parseAction(n.path("action"));
         BigDecimal quantity = decimalOrNull(n, "quantity");
@@ -101,6 +107,15 @@ public class ClaudeVerdictParser {
 
     private static double clampConfidence(double c) {
         return Math.max(0.0, Math.min(1.0, c));
+    }
+
+    /** One line, and without a nested Jackson location such as "(start marker at [Source: ...])". */
+    private static String oneLine(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.replaceAll("\\R", " ")
+                .replaceAll("\\s*\\([^()\\[]*\\[Source:[^\\]]*\\]\\)", "");
     }
 
     private static String abbreviate(String s) {
