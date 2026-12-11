@@ -242,3 +242,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-12-11
 - left for Aika: issue#255#1 «Intake queues proposals that an earlier AUTO task already covered»: path scripts/backlog/ is protected, visual, or build/test/contract configuration; path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration; description empty or longer than ~1500 tokens
+- accepted: AUTO-20261211-1 ← issue#258#1 «Make the autonomous-mode docs list every startup check»
