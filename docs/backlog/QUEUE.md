@@ -5395,3 +5395,19 @@ Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:4
 In `FilePortfolioReader.toPosition` (or before mapping), throw
 `SourceFailureException(AccountFileLoader.SOURCE, "'positions[]' has an empty entry")` when the element is null.
 Add a new test file; do not edit existing ones.
+
+### AUTO-20261211-16 — Reject an unknown currency key in the file-portfolio fxRates as a source failure
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java`, `adapters/src/test/java/io/github/signalbot/file/FilePortfolioReaderFxRatesTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.FilePortfolioReader*'`
+- expect: green, existing tests unchanged; an account file whose `portfolio.fxRates` has a key that is not a `Ccy` (e.g. `GBP`) throws `SourceFailureException` naming `fxRates` and the key (the new test failed before the fix)
+- source: docs/backlog/tech-debt/2026-12-11-AUTO-20261211-5-1.md#1
+- added: 2026-12-11
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:47` — `Ccy.valueOf(e.getKey())` throws a raw `IllegalArgumentException` on a misspelled currency key in the hand-edited file instead of a D-001 source failure with a reason (same defect class as AUTO-20261211-5 for `venue`/`priceCurrency`); found by AUTO-20261211-5, executor, 2026-12-11
+
+In `FilePortfolioReader.read`, map each fxRates key through a check that throws
+`SourceFailureException(AccountFileLoader.SOURCE, "'portfolio.fxRates' has an unknown currency <key>")` when the key
+is not a `Ccy` constant. Add a new test file; do not edit existing ones.
