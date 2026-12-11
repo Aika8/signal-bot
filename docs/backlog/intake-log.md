@@ -265,3 +265,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261211-16 ← docs/backlog/tech-debt/2026-12-11-AUTO-20261211-5-1.md#1 «Reject an unknown currency key in the file-portfolio fxRates as a source failure»
 - accepted: AUTO-20261211-17 ← issue#287#1 «A BUY already PENDING when a protective exit fires must not arm a lower stop at fill»
 - left for Aika: issue#288#1 «A protective exit fired between `pending()` and `submit` does not stop a BUY»: description empty or longer than ~1500 tokens
+- left for Aika: issue#292#1 «Reject an empty or unknown-currency cash entry in the file account as a source failure»: description empty or longer than ~1500 tokens
