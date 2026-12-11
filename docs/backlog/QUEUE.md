@@ -5247,3 +5247,43 @@ In `FilePortfolioReader.toPosition`, before building the `Position`, throw `Sour
 Why: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java:62-71` — the catch-all in `onUpdateReceived` logs `e.getMessage()` at WARN without the throwable, so the failures that still reach it (checked `TelegramApiException` from answering a callback or from `sender.send`) leave no stack trace; found by AUTO-20261210-19, reviewer, 2026-12-11
 
 In `onUpdateReceived`, pass the exception itself to the logger (keep WARN or raise to ERROR, keep the message text), so the stack trace is recorded. Do not change replies to the operator. Add a new test that stubs `execute(any(AnswerCallbackQuery.class))` on a spy to throw and asserts the log event carries a throwable.
+
+### AUTO-20261211-7 — A BUY is REJECTED while the same symbol has a PENDING protective exit
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionPendingExitTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged (`LiveDecisionSamePendingTest` and `LiveDecisionPendingLimitsTest` included); with a PENDING SELL of AAPL whose `source()` is `ExecutionSource.EXIT` in `executionService.pending()`, a BUY verdict for AAPL is REJECTED with a message containing `protective exit` and the execution id, and `executionService.submit` is never called; a BUY of AAPL while only a PENDING VERDICT SELL of AAPL waits, and a BUY of MSFT while an EXIT SELL of AAPL waits, are handled as today
+- source: docs/backlog/proposals/2026-12-11-analyst.md#1
+- added: 2026-12-11
+- priority: bug
+
+Why: `ExitGuardHandler.handle` disarms and deletes the stored guard as soon as a stop or trailing exit fires (ExitGuardHandler.java:51, :53), then submits the EXIT SELL as PENDING. `LiveDecisionHandler.handle` refuses only a second PENDING row of the *same* action (`samePending`, LiveDecisionHandler.java:187, :372); AUTO-20261209-18 left "a BUY while a PENDING SELL waits" as it was on purpose. So a news or price trigger minutes after the stop fired can submit a BUY of the symbol whose exit is waiting. Because the guard is already deleted, `StopNeverLowered.keptStop` finds nothing at that BUY's fill (ExecutionService.java:276), and the fill arms a new `entry − 2 × ATR` stop. That stop sits below the price that just went through the old stop, and `guardStore.upsert` writes it for the whole position (:278). If the operator then skips the exit, or it expires in MANUAL, every share of the position now has a lower stop. This breaks D-002 / README "the stop is never moved down after entry". In AUTO, where the exit is kept PENDING without a price since #266, the BUY simply buys into a position that is being stopped out. Decided without Aika: what does a BUY verdict do while a protective exit of the same symbol is PENDING? Options: (a) REJECT it; (b) let it through but have the fill keep the fired stop; (c) leave it as is. Chosen (a): it is one check, books nothing, adds no new rule or parameter, and the stop already said "out". A later trigger after the exit fills or expires is handled as today. Undo by deleting the one `if`.
+
+Read `LiveDecisionHandler.handle` and `LiveDecisionSamePendingTest`, which shows how PENDING rows are stubbed (the test stubs `pending()` by name because of the path gate's skip-marker regex; see `docs/backlog/tech-debt/2026-12-09-AUTO-20261203-3-1.md` and do the same). In `handle`, right after the `samePending` check and only for `Action.BUY`, find the first PENDING row with the verdict's symbol, `Action.SELL` and `source() == ExecutionSource.EXIT`. If there is one, call the existing `reject(verdict, "a protective exit of " + symbol + " is PENDING (execution " + id + ")")` and return. Do not touch `ExitGuardHandler`, `ExecutionService` or model SELLs. Put the new cases in the new test file only; existing tests are not edited. Add one bullet under `## Backlog run (December 2026)` in DECISIONS.md with the question, the options, the choice and the undo.
+
+### AUTO-20261211-8 — The operator hears once when an AUTO protective exit is kept PENDING for lack of a price
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AutoExitNoPriceAlertTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, every existing execution test unchanged (`AutoExitNoPriceTest` included). In AUTO, an EXIT SELL with no price past `execution.timeout` causes exactly one `Notifier.alert(symbol, …)` across three sweeps. The message contains the execution id, `no price` and `no armed stop`. The row stays PENDING and fills once a price comes, as today. With no Notifier bean it only logs. VERDICT rows that expire send no such alert.
+- source: docs/backlog/proposals/2026-12-11-analyst.md#2
+- added: 2026-12-11
+
+Why: since #266 (AUTO-20261210-6, ExecutionService.java:199–203), an AUTO exit SELL without a price is kept PENDING and retried every 15 s with only a WARN in the log. Its guard was deleted when the exit fired (ExitGuardHandler.java:51–53), so the position has no armed stop for as long as the feed is down. D-011 makes AUTO the unattended mode, where nobody reads the log. D-001 says a failure reaches the operator, so the position has to be visible somewhere. The nightly "Held without a stop" line (SB-035) shows it at most once a day, and only after the fact. AUTO-20261207-5 covers expiry and auto-fill, not this new kept-PENDING state. Decided without Aika: how often to alert. Options: (a) once per execution, when it first passes the timeout; (b) on every sweep; (c) never (today). Chosen (a), because (b) would send a Telegram message every 15 s. Undo by removing the alert call.
+
+Read `ExecutionService.sweep` and `AutoExitNoPriceTest`, which shows how the service is built with mocks. Add an `@Autowired` constructor that also takes `ObjectProvider<Notifier>`. The current `@Autowired` constructor loses the annotation and delegates with `null`, like the existing chain does for `positions` and `marketClock`. Keep a thread-safe `Set<Long>` of execution ids already alerted. In the `noPriceAtTimeout && row.source() == ExecutionSource.EXIT` branch, call `notifier.alert(row.symbol(), "Exit " + id + " for " + symbol + ": no price after " + timeout + "; kept PENDING and retried — the position has no armed stop until it fills")` when the id is added to the set for the first time. Catch a `RuntimeException` from the notifier and log it, so a Telegram failure never stops the sweep. Change nothing else in the sweep. Put the new tests in the new test file only.
+
+### AUTO-20261211-9 — The `execution.timeout` comment says what AUTO does at the timeout
+- status: todo
+- size: S
+- paths: `adapters/src/main/resources/application.yml`
+- verify: `grep -n -A3 'timeout: \${EXECUTION_TIMEOUT' adapters/src/main/resources/application.yml && ./gradlew :adapters:test --tests 'io.github.signalbot.config.*'`
+- expect: the comment next to `timeout:` says three things: MANUAL rows become EXPIRED at the timeout; in AUTO a row that still finds a price is filled even past the timeout; an AUTO protective exit (source EXIT) without a price is kept PENDING and retried, never expired. No value changes, and the config tests stay green.
+- source: docs/backlog/proposals/2026-12-11-analyst.md#3
+- added: 2026-12-11
+
+Why: application.yml:62 says "PENDING older than this becomes EXPIRED". That was true before AUTO-20261205-12 and is now false in two ways, both recorded in DECISIONS.md:830–835 and :929. First, AUTO still fills a row that has a price past the timeout. Second, since #266 (ExecutionService.java:199–203) an AUTO EXIT without a price is never expired. Someone setting `EXECUTION_TIMEOUT` for an unattended run (D-011) from this comment will expect a stuck exit to clear itself, but it stays PENDING. It also keeps counting as a waiting trade in the daily trade limit (LiveDecisionHandler.java:419, `+ pending.size()`).
+
+Edit only the comment text on the `timeout:` line, plus at most two comment lines under it. Do not change any value or key. Name the decisions (AUTO-20261205-12, AUTO-20261210-6) so the reader can find the reasons.

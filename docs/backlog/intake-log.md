@@ -253,3 +253,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: docs/backlog/tech-debt/2026-12-11-AUTO-20261210-7-1.md#1 «Stop the skip-marker check from flagging a call to a method named pending»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_skip_markers.py is protected, visual, or build/test/contract configuration
 - left for Aika: issue#275#1 «NO VERDICT text for a malformed multi-line Claude reply is still multi-line»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261211-6 ← issue#279#1 «Log unhandled Telegram update failures with the stack trace»
+- accepted: AUTO-20261211-7 ← docs/backlog/proposals/2026-12-11-analyst.md#1 «A BUY is REJECTED while the same symbol has a PENDING protective exit»
+- accepted: AUTO-20261211-8 ← docs/backlog/proposals/2026-12-11-analyst.md#2 «The operator hears once when an AUTO protective exit is kept PENDING for lack of a price»
+- accepted: AUTO-20261211-9 ← docs/backlog/proposals/2026-12-11-analyst.md#3 «The `execution.timeout` comment says what AUTO does at the timeout»
