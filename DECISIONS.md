@@ -926,3 +926,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   already does for every other half-on state. Not taken: a WARN line in the startup banner (an unattended run would
   still trade into earnings); nothing (the rule stays silently off). Undo: drop `earningsCalendarViolation` from
   `AutonomousMode.start`.
+- AUTO-20261210-6 — what does AUTO do with a protective exit (source `EXIT`) that finds no price until
+  `execution.timeout`? Choice: keep it PENDING and retry every sweep until a price comes (the behaviour before #218,
+  for EXIT rows only; WARN "kept PENDING" each sweep), because the guard was already disarmed and deleted when the
+  exit was submitted, so expiring it leaves the position with no stop for ever. VERDICT BUY/SELL rows still expire at
+  the timeout; MANUAL is unchanged. Not taken: expire and re-arm the stored guard (re-fires at once, a new prompt every
+  sweep); expire as before (unguarded position). Undo: remove the `row.source() == ExecutionSource.EXIT` branch in
+  `ExecutionService.sweep`.
