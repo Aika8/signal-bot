@@ -5144,3 +5144,30 @@ start enforcing it (that changes how a verdict becomes a trade: For Aika). No te
 Why: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java:62-71` — `resolveFillPrice` and `handleCallback` are outside the try that AUTO-20261207-3 added to `/portfolio` and `/pnl`, so any RuntimeException there reaches `onUpdateReceived`, which logs only `e.getMessage()` at WARN (no stack trace) and sends nothing; the operator cannot tell a failed fill from a dead bot; found by AUTO-20261207-3, reviewer, 2026-12-10
 
 Give the fill-price path (and the FILL/SKIP callback) the same treatment as `/portfolio` and `/pnl`: catch `RuntimeException`, log at ERROR with the exception, reply with the class simple name only (never the raw message). Keep the existing replies for invalid or non-positive prices. Do not change `awaitingPrice` handling beyond what is needed so a failed fill does not lose the pending question.
+
+### AUTO-20261211-1 — Make the autonomous-mode docs list every startup check
+- status: todo
+- size: S
+- paths: `README.md`, `adapters/src/main/resources/application.yml`
+- verify: `grep -n "alpaca.enabled\|portfolio.source\|earnings-blackout-trading-days" README.md`
+- expect: the README's "Autonomous paper mode (D-011)" section names all six conditions `AutonomousMode.start` enforces, and the `autonomous:` comment in application.yml matches it
+- source: issue#258#1
+- added: 2026-12-11
+
+Why: `README.md:210-211` and `adapters/src/main/resources/application.yml:67` list only `CLAUDE_ENABLED`, `DRY_RUN=false` and `EXECUTION_MODE=AUTO`. `AutonomousMode` also refuses to start without `alpaca.enabled=true` (AUTO-20261205-15), with `portfolio.source` other than paper (AUTO-20261206-11), and with the earnings blackout above 0 while `finnhub.enabled=false` (AUTO-20261209-12). An operator who follows the docs hits startup failures they don't mention. Found by AUTO-20261209-12, reviewer, 2026-12-11.
+
+Update both texts so they list every check in `AutonomousMode.violations`, `portfolioViolation` and `earningsCalendarViolation`, each with its env var or property and the way out. The earnings one has two ways out: `FINNHUB_ENABLED=true`, or `signalbot.risk.earnings-blackout-trading-days=0`. Docs only; no code change.
+
+### AUTO-20261211-2 — Finnhub beans are created exactly when FinnhubProperties.enabled is true
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/FinnhubProperties.java`, `adapters/src/test/java/io/github/signalbot/config/FinnhubEnabledBindingTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.FinnhubEnabledBindingTest'`
+- expect: green; the new test failed before the fix. With `signalbot.finnhub.enabled=1` (also `yes`, `on`), either the context refuses to start with a message naming `signalbot.finnhub.enabled`, or `FinnhubEarningsCalendar` exists. In no case does `FinnhubProperties.enabled()` return true while no calendar bean exists.
+- source: issue#259#1
+- added: 2026-12-11
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/news/FinnhubEarningsCalendar.java:19`: `@ConditionalOnProperty(havingValue="true")` matches only the literal `true`, while the `FinnhubProperties` record binds `1`/`yes`/`on` as `true`. With `FINNHUB_ENABLED=1`, no Finnhub bean exists, yet `AutonomousMode.earningsCalendarViolation` (AUTO-20261209-12) sees `enabled=true` and lets the autonomous loop start with the D-006 blackout silently skipped. Found by AUTO-20261209-12, reviewer (dim=deep), 2026-12-11.
+
+Make the two notions of "Finnhub enabled" agree. The cheapest fix: refuse anything but the literal `true`/`false` for `signalbot.finnhub.enabled` at startup (fail fast, D-011), e.g. by binding the raw string and validating it. Pin it with a small `ApplicationContextRunner` test.
