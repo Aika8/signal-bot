@@ -5171,3 +5171,37 @@ Update both texts so they list every check in `AutonomousMode.violations`, `port
 Why: `adapters/src/main/java/io/github/signalbot/news/FinnhubEarningsCalendar.java:19`: `@ConditionalOnProperty(havingValue="true")` matches only the literal `true`, while the `FinnhubProperties` record binds `1`/`yes`/`on` as `true`. With `FINNHUB_ENABLED=1`, no Finnhub bean exists, yet `AutonomousMode.earningsCalendarViolation` (AUTO-20261209-12) sees `enabled=true` and lets the autonomous loop start with the D-006 blackout silently skipped. Found by AUTO-20261209-12, reviewer (dim=deep), 2026-12-11.
 
 Make the two notions of "Finnhub enabled" agree. The cheapest fix: refuse anything but the literal `true`/`false` for `signalbot.finnhub.enabled` at startup (fail fast, D-011), e.g. by binding the raw string and validating it. Pin it with a small `ApplicationContextRunner` test.
+
+### AUTO-20261211-3 — Open the PR for the finished chat guard from branch claude/auto-20261207-1
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotChatGuardTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, existing tests unchanged; with allowed chat `42`, `/portfolio` from chat `42` calls `accountQuery.snapshot()` and sends the text to `42`; `/portfolio` and `/pnl` from chat `999` send nothing and never call `accountQuery`; an `exec:FILL:7` or `exec:SKIP:7` callback from chat `999` never calls `executionService`; with a blank allowed chat every update is ignored
+- source: docs/backlog/proposals/2026-12-11-summary.md#1
+- added: 2026-12-11
+- priority: bug
+- replaces: AUTO-20261207-1
+
+Why: AUTO-20261207-1 was finished on branch `claude/auto-20261207-1` (commit 027c434, build green), but its run got HTTP 500 on every `POST /pulls` and parked (issue #241); the bot still answers `/portfolio`, `/pnl` and FILL/SKIP buttons from any chat
+
+Decided by the daily summary without Aika (parked issue #241, task AUTO-20261207-1). Choice: the recommendation in
+issue #241 (option 1): bring the finished change into a PR. Not taken: (2) wait for the claim to lapse and redo the
+task from scratch (the work exists; a parked task is not retaken); (3) delete the branch and start over (same).
+Undo: revert the commit; the check sits only at the top of `SignalBotTelegramBot.onUpdateReceived`.
+
+What to do:
+1. Start from `main`. Read issue #241 and `python3 scripts/backlog/backlog.py show AUTO-20261207-1` first: that task's
+   description is the specification (silent ignore with one WARN; blank chat id = nobody; `allowedChatId` is the last
+   constructor parameter, passed as `props.chatId()` in `TelegramConfig`).
+2. `git fetch origin claude/auto-20261207-1` and take only commit `027c434` ("Ignore Telegram updates from any chat
+   but the configured one"), e.g. `git cherry-pick 027c434`. Do not take the experience file from the other commit.
+   `main` has changed `SignalBotTelegramBot.java` since (AUTO-20261207-2 #242, AUTO-20261207-3 #245); a dry merge
+   was clean, but if the cherry-pick conflicts, keep both: the chat check first in `onUpdateReceived`, then main's
+   current code unchanged.
+3. Run `verify`, then `./gradlew build`. Edit no existing test; if one fails, stop and park with its name.
+4. Append one bullet at the end of `## Backlog run (December 2026)` in `DECISIONS.md`: "AUTO-20261207-1 / #241: the
+   chat guard from branch `claude/auto-20261207-1` is merged as it was finished (решено без Aika, summary
+   2026-12-10); undo: revert the commit". Do not touch any `D-NNN` entry.
+5. In the PR description say that it replaces AUTO-20261207-1 (issue #241); the issue and the old branch can then
+   be closed / deleted.
