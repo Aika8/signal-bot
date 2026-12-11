@@ -245,3 +245,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261211-1 ← issue#258#1 «Make the autonomous-mode docs list every startup check»
 - accepted: AUTO-20261211-2 ← issue#259#1 «Finnhub beans are created exactly when FinnhubProperties.enabled is true»
 - accepted: AUTO-20261211-3 ← docs/backlog/proposals/2026-12-11-summary.md#1 «Open the PR for the finished chat guard from branch claude/auto-20261207-1»
+- left for Aika: issue#262#1 «Message-less exception of an anonymous class is described as an empty string»: description empty or longer than ~1500 tokens
