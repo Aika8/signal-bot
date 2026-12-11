@@ -908,3 +908,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `getMessage()` unchanged, so the test uses `new SourceFailureException("alpaca", "down")` and expects
   `… could not be built: alpaca: down. …`. Not taken: adding a one-argument constructor (outside the task's paths);
   printing only the part after the source (hides which feed failed). Undo: change `NightlyReviewJob.reason`.
+- AUTO-20261209-18: a second BUY or model SELL verdict for a symbol that already has a PENDING execution of the
+  same action. Choice: REJECTED with "a <action> of <symbol> is already PENDING (execution <id>)", checked in
+  `LiveDecisionHandler.handle` before sizing and limits; nothing is submitted and the first prompt stays. Exit SELLs
+  (`ExitGuardHandler`) do not pass this check. Not taken: counting the PENDING BUY in the concentration cap and
+  letting 1R stack; expiring the older row and submitting the new one. Undo: delete the `samePending` check.

@@ -179,6 +179,14 @@ public class LiveDecisionHandler {
         }
         // Read once per verdict: PENDING executions count against the limits and the cash (AUTO-20261203-3).
         List<ExecutionRow> pending = executionService.pending();
+        // AUTO-20261209-18: one waiting prompt per symbol and action; a second one would stack the risk (1R + 1R and
+        // twice the concentration cap) or sell the same shares twice. The operator still has the first prompt.
+        Optional<ExecutionRow> same = samePending(symbol, verdict.action(), pending);
+        if (same.isPresent()) {
+            reject(verdict, "a " + verdict.action() + " of " + symbol + " is already PENDING (execution "
+                    + same.get().id() + ")");
+            return;
+        }
         if (verdict.action() == Action.BUY) {
             handleBuy(symbol, verdict, ctx, now, pending);
             return;
@@ -351,6 +359,13 @@ public class LiveDecisionHandler {
             }
         }
         return symbols.size();
+    }
+
+    /** The first PENDING row of {@code symbol} with {@code action}, if any. */
+    private static Optional<ExecutionRow> samePending(String symbol, Action action, List<ExecutionRow> pending) {
+        return pending.stream()
+                .filter(row -> row.action() == action && symbol.equals(row.symbol()))
+                .findFirst();
     }
 
     private boolean allowedByLimits(Verdict verdict, DecisionContext ctx, Instant now, List<ExecutionRow> pending) {
