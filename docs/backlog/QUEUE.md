@@ -5287,3 +5287,95 @@ Read `ExecutionService.sweep` and `AutoExitNoPriceTest`, which shows how the ser
 Why: application.yml:62 says "PENDING older than this becomes EXPIRED". That was true before AUTO-20261205-12 and is now false in two ways, both recorded in DECISIONS.md:830–835 and :929. First, AUTO still fills a row that has a price past the timeout. Second, since #266 (ExecutionService.java:199–203) an AUTO EXIT without a price is never expired. Someone setting `EXECUTION_TIMEOUT` for an unattended run (D-011) from this comment will expect a stuck exit to clear itself, but it stays PENDING. It also keeps counting as a waiting trade in the daily trade limit (LiveDecisionHandler.java:419, `+ pending.size()`).
 
 Edit only the comment text on the `timeout:` line, plus at most two comment lines under it. Do not change any value or key. Name the decisions (AUTO-20261205-12, AUTO-20261210-6) so the reader can find the reasons.
+
+### AUTO-20261211-10 — /pnl under a file or private portfolio source says which numbers come from where
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotSourceNoteTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged (with `PortfolioSource.PAPER`, `/pnl` still sends exactly the formatter's text and `/portfolio` exactly `Source: PAPER\n` + the formatter's text); the new test, with `PortfolioSource.FILE` and a mocked formatter returning `PNL TEXT` / `PORTFOLIO TEXT`, shows `/pnl` sends `Source: FILE\nPNL TEXT\nRealized today counts paper-wallet fills only; Total and Open positions come from source FILE.` and `/portfolio` sends `Source: FILE\nPORTFOLIO TEXT\nTrades confirmed with Executed are booked in the paper wallet and are not shown here.`; the same with `PRIVATE` names `PRIVATE`
+- source: docs/backlog/proposals/2026-12-11-user.md#1
+- added: 2026-12-11
+- priority: bug
+
+Why: `SignalBotTelegramBot.java:85` builds `/pnl` from `accountQuery.snapshot()` — whose `PortfolioReader` is the file reader when `signalbot.portfolio.source=file` (`FilePortfolioReader.java:23`) — and from `dailyPnl.realizedOn(...)`, which always reads the paper wallet's `daily_pnl` (`PaperWalletImpl.java:143`, `@Service` with no condition, `:35`). `/portfolio` at least starts with `Source: …` (`:83`); `/pnl` does not, so as the operator I read one "Total" from my file and one "Realized today" from a wallet I never see, as if they were the same account. Pressing Executed books the paper wallet whatever the source, so the trade I just confirmed never appears in `/portfolio` either.
+
+Decided without Aika: say it, change no number and no trade path; undo by removing the two notes. In
+`handleText`, only when `portfolio.source() != PortfolioSource.PAPER`: prefix `/pnl` with
+`"Source: " + portfolio.source() + "\n"` and append the realized note; append the paper-wallet note to `/portfolio`.
+Exact texts as in `expect`. PAPER output must stay byte-for-byte as today (`SignalBotCommandWhileAwaitingTest`
+pins it). Build the new test like `SignalBotCommandWhileAwaitingTest` (spy bot, stubbed `execute`, mocked sender);
+no live Telegram call. Do not touch `PaperStateFormatter` or the sizing/exit paths (that is a separate, larger
+question, listed for Aika below).
+
+### AUTO-20261211-11 — A position whose price or value is unknown shows "n/a", not 0
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterUnknownTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.PaperStateFormatter*'`
+- expect: green, `PaperStateFormatterTest` and `PaperStateFormatterEdgeTest` unchanged; the new test shows a position `AAPL` x3 @ 190 with `lastPrice`, `marketValueKzt` and `unrealizedPnlPct` all `null` formats as `- AAPL x3 @ 190 -> n/a USD (n/a) = n/a KZT`, and one with only `unrealizedPnlPct` null as `… (n/a) = …` with the other numbers as today; a position with every field present formats exactly as today
+- source: docs/backlog/proposals/2026-12-11-user.md#2
+- added: 2026-12-11
+- priority: bug
+
+Why: `PaperStateFormatter.java:53,57,61-62` turn a `null` into `"0"`, `"0"` and `"0%"`. The file source passes the YAML's values straight through (`FilePortfolioReader.java:55-57`) and the loader checks only that the file exists and is not empty (`AccountFileLoader.java:31-40`), so a position written without `lastPrice` shows in `/portfolio` as `-> 0 USD (0%) = 0.00 KZT` — I would read "my shares are worth nothing" or "flat", when the truth is "no price". D-001 says errors are not data.
+
+Decided without Aika: show `n/a` for a missing last price, market value or percent on the position line only;
+quantities, the average entry, the total and cash keep today's formatting (null there stays as today, no other
+change). Undo by restoring the three helpers. Add a small private `orNa(...)` per kind rather than changing
+`money`/`stripZeros`/`pct` for every caller, so the total and cash lines keep their pinned output. If
+AUTO-20261208-4 (price decimals) has already changed the price helper, keep its rounding for present values.
+
+### AUTO-20261211-12 — The fill-price question says "per share, in the prompt's currency" and what "ok" books
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotFillQuestionTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged; the new test presses `exec:FILL:7` on a PENDING execution and sees exactly `#7: reply with the fill price per share, in the currency shown in the prompt (e.g. 187.50), or 'ok' to book the market's last price now (not the price in the prompt).`; then typing `187.50` calls `executionService.fill(7, 187.50)` and typing `ok` (after another press) calls `fillAtLastPrice(7)`, as today
+- source: docs/backlog/proposals/2026-12-11-user.md#3
+- added: 2026-12-11
+
+Why: `SignalBotTelegramBot.java:144` asks `Reply with the fill price, or 'ok' for last price.` Three things I had to read code to learn: that the price is per share (not the order's total — I could type 937.50 for 5 shares), that it is in the instrument's currency (USD, while every amount on `/portfolio` is KZT), and that "ok" does not mean "the price you showed me" — `ExecutionService.java:161-166` takes `assembler.snapshot(...).last()` at the moment I reply, which can differ from the prompt's reference price. With two prompts open it also does not say which execution it is asking about.
+
+Decided without Aika: reword this one line (no existing test pins it — `grep -rn "Reply with the fill price"
+adapters/src/test` is empty); undo by restoring the old text. Change nothing else: "Invalid price…" and "Price must
+be positive…" are pinned by `SignalBotFillFailureTest` and stay; `ExecutionResult.message()` stays. Test like
+`SignalBotFillFailureTest` (spy bot, stubbed `execute`, mocked services); no live Telegram call.
+
+### AUTO-20261211-13 — A fill price typed on a Russian keyboard is understood: "187,5" and "ок"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/FillPriceText.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotRussianKeyboardTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged (`abc` and `-1` keep their exact replies); the new test, after pressing Executed on PENDING execution 7, shows `187,5` calls `executionService.fill(7, 187.5)`; `ок`, `ОК` and `Ок` (Cyrillic о, к) call `fillAtLastPrice(7)` like `ok`; `1,234.5`, `1,2,3` and `,5` still get the `Invalid price…` reply and call no fill
+- source: docs/backlog/proposals/2026-12-11-user.md#4
+- added: 2026-12-11
+
+Why: `SignalBotTelegramBot.java:101` accepts only Latin `ok` (`equalsIgnoreCase`) and `:111` is `new BigDecimal(text)`. As a Russian-speaking operator on a phone with the ru layout I type `187,5` (comma is the decimal separator in Russian and on the ru keyboard) and `ок` — both look right and both get `Invalid price. Reply with a number…`. Nothing in the reply says "use a dot" or "Latin letters", so I would retype the same thing.
+
+Decided without Aika: accept exactly one comma between digits as the decimal point, and the two Cyrillic letters
+"ок" in any case as "ok"; everything else as today. Undo by removing the two normalisations. If
+`FillPriceText` exists (AUTO-20261206-4), put the comma rule there, before its checks, so the exponent and
+six-decimal rules still apply to `187,1234567`; if it does not exist yet, normalise `text` in `resolveFillPrice`
+before `new BigDecimal(text)` and do not create `FillPriceText` (leave that file to AUTO-20261206-4). Test like
+`SignalBotFillFailureTest`; no live Telegram call.
+
+### AUTO-20261211-14 — Pin that a changed FX rate moves cash but not realized P&L
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/persistence/PaperWalletFxChangeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.PaperWalletFxChangeTest'`
+- expect: green; no production code changes; the test books, with `FeeModel` at zero fees, a BUY of 10 at 100 USD with `usd-kzt` 500 and then a SELL of 10 at 100 USD with a wallet built with `usd-kzt` 525, and asserts: cash adjusted by −500000.0000 then +525000.0000 KZT, the SELL's `PaperFill.realizedKzt` is 0.0000, tax 0, and `addRealizedPnl` received 0.0000 — so cash grew by 25000 KZT that no P&L line shows
+- source: docs/backlog/proposals/2026-12-11-user.md#5
+- added: 2026-12-11
+
+Why: `PaperWalletImpl.java:98` takes the BUY's KZT cost at the rate of that day and `:121` computes realized as `(fill − avg entry) × qty` converted at the SELL's rate; no rate is stored with a trade (`LedgerStore.java:16-19`). If `FX_USD_KZT` is updated between a buy and a sell (it is an environment value, `application.yml:16`), `/portfolio`'s Total moves while `/pnl`'s "Realized today" and the tax ledger say nothing happened. AUTO-20261204-4 will describe this in README; nothing pins it, so a later change to the rule would pass unnoticed.
+
+Pin today's behaviour, do not change it (whether a currency move should count is for Aika, below). Construct
+`PaperWalletImpl` directly with Mockito mocks of `PositionStore`, `CashStore`, `LedgerStore`, `TradeQueryStore`,
+a real `FxConverter` over `new FxProperties(new BigDecimal("500"), …)` for the BUY and a second wallet with 525
+for the SELL (the position row from the BUY returned by the second wallet's `positions.find`), a real `FeeModel`
+with zero fees, and `applyAt(verdict, price, null)` (no execution id → no R lookup). Capture `cash.adjust` and
+`ledger.addRealizedPnl` arguments. Read `PaperWalletImpl` and the existing persistence tests first and follow their
+setup; if a store is a final class Mockito cannot mock, use the inline mock maker already configured, or stop and
+say so in the PR.
