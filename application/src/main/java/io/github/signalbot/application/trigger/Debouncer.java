@@ -3,6 +3,7 @@ package io.github.signalbot.application.trigger;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Allows at most one dispatch per key within a window. Pure and thread-safe. */
@@ -12,6 +13,10 @@ public final class Debouncer {
     private final Map<String, Instant> lastDispatch = new ConcurrentHashMap<>();
 
     public Debouncer(Duration window) {
+        Objects.requireNonNull(window, "window must not be null");
+        if (window.isZero() || window.isNegative()) {
+            throw new IllegalArgumentException("window must be positive, was " + window);
+        }
         this.window = window;
     }
 
