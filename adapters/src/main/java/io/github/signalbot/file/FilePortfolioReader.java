@@ -52,8 +52,23 @@ public class FilePortfolioReader implements PortfolioReader {
             throw new SourceFailureException(AccountFileLoader.SOURCE,
                     "'positions[].avgEntryPrice' is missing for " + f.secCode());
         }
-        return new Position(f.secCode(), f.isin(), Venue.valueOf(f.venue()), f.quantity(), f.available(),
-                f.avgEntryPrice(), f.lastPrice(), Ccy.valueOf(f.priceCurrency()), f.marketValueKzt(),
+        Venue venue = enumField(Venue.class, f.venue(), "venue", f.secCode());
+        Ccy priceCurrency = enumField(Ccy.class, f.priceCurrency(), "priceCurrency", f.secCode());
+        return new Position(f.secCode(), f.isin(), venue, f.quantity(), f.available(),
+                f.avgEntryPrice(), f.lastPrice(), priceCurrency, f.marketValueKzt(),
                 f.unrealizedPnl(), f.unrealizedPnlPct(), f.hasTakeProfit(), f.hasStopLoss(), f.openedAt());
+    }
+
+    /** A missing or misspelled enum value in the hand-edited file is a malformed source (D-001), not a raw NPE/IAE. */
+    private static <E extends Enum<E>> E enumField(Class<E> type, String value, String field, String secCode) {
+        if (value != null) {
+            for (E constant : type.getEnumConstants()) {
+                if (constant.name().equals(value)) {
+                    return constant;
+                }
+            }
+        }
+        throw new SourceFailureException(AccountFileLoader.SOURCE,
+                "'positions[]." + field + "' is missing or unknown for " + secCode);
     }
 }
