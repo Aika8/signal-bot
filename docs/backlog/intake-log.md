@@ -242,3 +242,8 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-12-11
 - left for Aika: issue#255#1 «Intake queues proposals that an earlier AUTO task already covered»: path scripts/backlog/ is protected, visual, or build/test/contract configuration; path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration; description empty or longer than ~1500 tokens
+- accepted: AUTO-20261211-1 ← issue#258#1 «Make the autonomous-mode docs list every startup check»
+- accepted: AUTO-20261211-2 ← issue#259#1 «Finnhub beans are created exactly when FinnhubProperties.enabled is true»
+- accepted: AUTO-20261211-3 ← docs/backlog/proposals/2026-12-11-summary.md#1 «Open the PR for the finished chat guard from branch claude/auto-20261207-1»
+- left for Aika: issue#262#1 «Message-less exception of an anonymous class is described as an empty string»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261211-4 ← docs/backlog/tech-debt/2026-12-11-AUTO-20261209-28-1.md#1 «Keep the "message, else class name" failure-text rule in one helper»

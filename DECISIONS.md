@@ -913,3 +913,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `LiveDecisionHandler.handle` before sizing and limits; nothing is submitted and the first prompt stays. Exit SELLs
   (`ExitGuardHandler`) do not pass this check. Not taken: counting the PENDING BUY in the concentration cap and
   letting 1R stack; expiring the older row and submitting the new one. Undo: delete the `samePending` check.
+- AUTO-20261209-12: what autonomous mode does when the D-006 earnings blackout is on
+  (`signalbot.risk.earnings-blackout-trading-days` > 0) but there is no earnings calendar
+  (`signalbot.finnhub.enabled=false`, so `LiveDecisionHandler` silently skips the blackout on every BUY). Choice:
+  refuse to start, with a message naming both ways out (`finnhub.enabled=true` or the blackout set to 0), as D-011
+  already does for every other half-on state. Not taken: a WARN line in the startup banner (an unattended run would
+  still trade into earnings); nothing (the rule stays silently off). Undo: drop `earningsCalendarViolation` from
+  `AutonomousMode.start`.

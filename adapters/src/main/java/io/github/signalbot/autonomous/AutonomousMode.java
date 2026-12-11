@@ -5,8 +5,10 @@ import io.github.signalbot.config.AlpacaProperties;
 import io.github.signalbot.config.AutonomousProperties;
 import io.github.signalbot.config.ClaudeProperties;
 import io.github.signalbot.config.ExecutionProperties;
+import io.github.signalbot.config.FinnhubProperties;
 import io.github.signalbot.config.PortfolioProperties;
 import io.github.signalbot.config.PortfolioSource;
+import io.github.signalbot.config.RiskProperties;
 import io.github.signalbot.config.TriggerProperties;
 import io.github.signalbot.execution.ExecutionMode;
 import io.github.signalbot.persistence.TradeQueryStore;
@@ -39,7 +41,8 @@ import java.util.Optional;
  * MANUAL (nothing fills), Claude disabled (nothing decides) or no prices (nothing triggers, exits or fills) — a
  * half-on state that would silently stop trading for an unattended run. It also fails unless
  * {@code signalbot.portfolio.source} is {@code paper}: fills book the paper wallet, so exits and sizing must read it
- * too (AUTO-20261206-11).
+ * too (AUTO-20261206-11). And it fails when the D-006 earnings blackout is on but Finnhub, the only earnings
+ * calendar, is off: the blackout would otherwise be silently skipped on every BUY (AUTO-20261209-12).
  */
 @Component
 public class AutonomousMode {
@@ -55,6 +58,9 @@ public class AutonomousMode {
     private final AlpacaProperties alpaca;
     /** {@code null} means "not checked" (the five- and six-argument constructors); Spring always passes it. */
     private final PortfolioProperties portfolio;
+    /** {@code null} means "not checked" (the shorter constructors); Spring always passes both. */
+    private final RiskProperties risk;
+    private final FinnhubProperties finnhub;
 
     /** Without the Alpaca and portfolio properties: neither the market-data feed nor the source is checked. */
     public AutonomousMode(AutonomousProperties props, ClaudeProperties claude, TriggerProperties trigger,
@@ -68,10 +74,17 @@ public class AutonomousMode {
         this(props, claude, trigger, execution, tradeQuery, alpaca, null);
     }
 
-    @Autowired
+    /** Without the risk and Finnhub properties: the earnings calendar is not checked. */
     public AutonomousMode(AutonomousProperties props, ClaudeProperties claude, TriggerProperties trigger,
                           ExecutionProperties execution, TradeQueryStore tradeQuery, AlpacaProperties alpaca,
                           PortfolioProperties portfolio) {
+        this(props, claude, trigger, execution, tradeQuery, alpaca, portfolio, null, null);
+    }
+
+    @Autowired
+    public AutonomousMode(AutonomousProperties props, ClaudeProperties claude, TriggerProperties trigger,
+                          ExecutionProperties execution, TradeQueryStore tradeQuery, AlpacaProperties alpaca,
+                          PortfolioProperties portfolio, RiskProperties risk, FinnhubProperties finnhub) {
         this.props = props;
         this.claude = claude;
         this.trigger = trigger;
@@ -79,6 +92,8 @@ public class AutonomousMode {
         this.tradeQuery = tradeQuery;
         this.alpaca = alpaca;
         this.portfolio = portfolio;
+        this.risk = risk;
+        this.finnhub = finnhub;
     }
 
     /**
@@ -98,6 +113,10 @@ public class AutonomousMode {
                 : violations(claude.enabled(), trigger.dryRun(), executionAuto, alpaca.enabled()));
         if (portfolio != null) {
             portfolioViolation(portfolio.source()).ifPresent(violations::add);
+        }
+        if (risk != null && finnhub != null) {
+            earningsCalendarViolation(risk.earningsBlackoutTradingDays(), finnhub.enabled())
+                    .ifPresent(violations::add);
         }
         if (!violations.isEmpty()) {
             throw new IllegalStateException(
@@ -176,6 +195,24 @@ public class AutonomousMode {
         }
         return Optional.of("portfolio.source must be paper "
                 + "(fills book the paper wallet; exits and sizing read the portfolio source)");
+    }
+
+    /**
+     * The earnings calendar the D-006 blackout needs: {@code FinnhubEarningsCalendar} exists only with
+     * {@code finnhub.enabled=true}, and without a calendar {@code LiveDecisionHandler} skips the blackout on every
+     * BUY. Setting the blackout to 0 is the explicit opt-out. Pure, so the rule is one place and testable without a
+     * context.
+     *
+     * @param blackoutTradingDays {@code signalbot.risk.earnings-blackout-trading-days}; 0 switches the blackout off
+     * @param finnhubEnabled      {@code signalbot.finnhub.enabled} — the earnings calendar is wired
+     * @return the violation when the blackout is on and Finnhub is off, empty otherwise
+     */
+    static Optional<String> earningsCalendarViolation(int blackoutTradingDays, boolean finnhubEnabled) {
+        if (blackoutTradingDays <= 0 || finnhubEnabled) {
+            return Optional.empty();
+        }
+        return Optional.of("finnhub.enabled must be true (the earnings blackout of D-006 has no calendar), "
+                + "or set signalbot.risk.earnings-blackout-trading-days=0");
     }
 
     private static String banner() {
