@@ -920,3 +920,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   already does for every other half-on state. Not taken: a WARN line in the startup banner (an unattended run would
   still trade into earnings); nothing (the rule stays silently off). Undo: drop `earningsCalendarViolation` from
   `AutonomousMode.start`.
+- AUTO-20261210-4 — an add-on BUY filled at or below the held position's kept stop (the stop `StopNeverLowered`
+  would arm, higher than the execution's own stop). Choice: refuse it exactly like a fill at or below the
+  execution's own stop (row FAILED, "fill … at or below the stop <armed stop>", nothing booked or armed), since the
+  exit guard would otherwise sell at once for a fee-only loss (D-002). The comparison uses
+  `StopNeverLowered.stopToArm`, so a BUY with no stop of its own on a held symbol is also checked against the held
+  stop. Not taken: fill and let the guard sell (books a trade that never had a stop below its entry); lower the held
+  stop to the new one (against "the stop is never moved down"). Undo: compare with `row.stop()` again in
+  `ExecutionService.applyFill`.
