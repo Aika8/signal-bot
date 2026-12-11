@@ -5411,3 +5411,17 @@ Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:4
 In `FilePortfolioReader.read`, map each fxRates key through a check that throws
 `SourceFailureException(AccountFileLoader.SOURCE, "'portfolio.fxRates' has an unknown currency <key>")` when the key
 is not a `Ccy` constant. Add a new test file; do not edit existing ones.
+
+### AUTO-20261211-17 — A BUY already PENDING when a protective exit fires must not arm a lower stop at fill
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/PendingBuyAfterExitTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green; with a PENDING BUY of AAPL and a PENDING EXIT SELL of AAPL submitted after it (guard deleted), confirming the BUY does not upsert a stop below the fired stop (either the confirm is refused with a reason, or the fill keeps the fired level); the new test failed before the fix
+- source: issue#287#1
+- added: 2026-12-11
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:275-278` — `ExitGuardHandler.handle` deletes the stored guard when a stop/trailing exit fires (`ExitGuardHandler.java:51-53`), so a BUY that was already PENDING before the exit finds no kept stop in `stopNeverLowered` and its fill arms `entry − 2 × ATR` for the whole position, below the price that just went through the old stop (against D-002 / README "the stop is never moved down"). AUTO-20261211-7 blocks only new BUY verdicts while the exit is PENDING; found by AUTO-20261211-7, reviewer, 2026-12-11
+
+Decide (without Aika, cheapest to undo, recorded under "Backlog run (December 2026)") whether confirming a PENDING BUY while a PENDING EXIT SELL of the same symbol waits is refused (mirrors AUTO-20261211-7) or allowed. If it is allowed, the fired stop must survive. Add a new test file only and do not edit existing tests. If the choice touches money flow that DECISIONS.md does not decide, park it.

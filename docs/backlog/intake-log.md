@@ -263,3 +263,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261211-14 ← docs/backlog/proposals/2026-12-11-user.md#5 «Pin that a changed FX rate moves cash but not realized P&L»
 - accepted: AUTO-20261211-15 ← issue#284#1 «Reject an empty positions entry in the file portfolio as a source failure»
 - accepted: AUTO-20261211-16 ← docs/backlog/tech-debt/2026-12-11-AUTO-20261211-5-1.md#1 «Reject an unknown currency key in the file-portfolio fxRates as a source failure»
+- accepted: AUTO-20261211-17 ← issue#287#1 «A BUY already PENDING when a protective exit fires must not arm a lower stop at fill»
