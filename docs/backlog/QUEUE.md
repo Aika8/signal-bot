@@ -5234,3 +5234,16 @@ the inline copies. Behaviour must not change: the new test covers null, blank an
 Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:55–56` — `Venue.valueOf(f.venue())` and `Ccy.valueOf(f.priceCurrency())` throw a raw `NullPointerException` / `IllegalArgumentException` on a missing or misspelled field in the hand-edited file, instead of a D-001 source failure with a reason (same defect class as AUTO-20261210-1 for `avgEntryPrice`); found by AUTO-20261210-1, reviewer, 2026-12-11
 
 In `FilePortfolioReader.toPosition`, before building the `Position`, throw `SourceFailureException(AccountFileLoader.SOURCE, "'positions[].venue' is missing or unknown for <secCode>")` when `venue` is null or not a `Venue` constant, and the same for `priceCurrency` / `Ccy`. Add a new test file; do not edit existing ones.
+
+### AUTO-20261211-6 — Log unhandled Telegram update failures with the stack trace
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotUpdateFailureLogTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green; when `execute(AnswerCallbackQuery)` throws `TelegramApiException`, the failure is logged with the exception attached (stack trace present in the log event); the new test failed before the fix
+- source: issue#279#1
+- added: 2026-12-11
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java:62-71` — the catch-all in `onUpdateReceived` logs `e.getMessage()` at WARN without the throwable, so the failures that still reach it (checked `TelegramApiException` from answering a callback or from `sender.send`) leave no stack trace; found by AUTO-20261210-19, reviewer, 2026-12-11
+
+In `onUpdateReceived`, pass the exception itself to the logger (keep WARN or raise to ERROR, keep the message text), so the stack trace is recorded. Do not change replies to the operator. Add a new test that stubs `execute(any(AnswerCallbackQuery.class))` on a spy to throw and asserts the log event carries a throwable.
