@@ -5379,3 +5379,19 @@ with zero fees, and `applyAt(verdict, price, null)` (no execution id → no R lo
 `ledger.addRealizedPnl` arguments. Read `PaperWalletImpl` and the existing persistence tests first and follow their
 setup; if a store is a final class Mockito cannot mock, use the inline mock maker already configured, or stop and
 say so in the PR.
+
+### AUTO-20261211-15 — Reject an empty positions entry in the file portfolio as a source failure
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java`, `adapters/src/test/java/io/github/signalbot/file/FilePortfolioReaderNullPositionTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.FilePortfolioReader*'`
+- expect: green, existing tests unchanged; an account file whose `portfolio.positions` contains an empty item (a bare `- `) throws `SourceFailureException` naming `positions[]` (the new test failed before the fix)
+- source: issue#284#1
+- added: 2026-12-11
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:41-43` — a null list element reaches `toPosition(null)` and throws a raw `NullPointerException` at `f.avgEntryPrice()` instead of a D-001 source failure with a reason (same defect class as AUTO-20261211-5); found by AUTO-20261211-5, reviewer (deep), 2026-12-11
+
+In `FilePortfolioReader.toPosition` (or before mapping), throw
+`SourceFailureException(AccountFileLoader.SOURCE, "'positions[]' has an empty entry")` when the element is null.
+Add a new test file; do not edit existing ones.

@@ -261,3 +261,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261211-12 ← docs/backlog/proposals/2026-12-11-user.md#3 «The fill-price question says "per share, in the prompt's currency" and what "ok" books»
 - accepted: AUTO-20261211-13 ← docs/backlog/proposals/2026-12-11-user.md#4 «A fill price typed on a Russian keyboard is understood: "187,5" and "ок"»
 - accepted: AUTO-20261211-14 ← docs/backlog/proposals/2026-12-11-user.md#5 «Pin that a changed FX rate moves cash but not realized P&L»
+- accepted: AUTO-20261211-15 ← issue#284#1 «Reject an empty positions entry in the file portfolio as a source failure»
