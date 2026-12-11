@@ -173,43 +173,50 @@ public class LiveDecisionHandler {
         lastVerdict.put(symbol, verdict);
         Instant now = Instant.now();
 
-        if (!verdict.isTrade()) {
-            notify(verdict, "HOLD");
-            return;
+        // AUTO-20261210-7: a failure after the paid verdict (database, FX, submit) reaches the operator (D-001),
+        // never escapes to the poller's WARN.
+        try {
+            if (!verdict.isTrade()) {
+                notify(verdict, "HOLD");
+                return;
+            }
+            // Read once per verdict: PENDING executions count against the limits and the cash (AUTO-20261203-3).
+            List<ExecutionRow> pending = executionService.pending();
+            // AUTO-20261209-18: one waiting prompt per symbol and action; a second one would stack the risk (1R + 1R
+            // and twice the concentration cap) or sell the same shares twice. The operator still has the first prompt.
+            Optional<ExecutionRow> same = samePending(symbol, verdict.action(), pending);
+            if (same.isPresent()) {
+                reject(verdict, "a " + verdict.action() + " of " + symbol + " is already PENDING (execution "
+                        + same.get().id() + ")");
+                return;
+            }
+            if (verdict.action() == Action.BUY) {
+                handleBuy(symbol, verdict, ctx, now, pending);
+                return;
+            }
+            Position held = findPosition(ctx.portfolio(), symbol);
+            if (held == null || held.quantity() == null || held.quantity().signum() <= 0) {
+                // D-001: known before submitting, so a rejection with a reason, not a later FAILED fill
+                // (AUTO-20261205-13).
+                reject(verdict, "nothing held to sell");
+                return;
+            }
+            // D-003 whole shares (AUTO-20261206-13): floor, never sell more than the model asked (D-009).
+            BigDecimal whole = verdict.quantity().setScale(0, RoundingMode.FLOOR);
+            if (whole.signum() <= 0) {
+                reject(verdict, "SELL quantity " + verdict.quantity().toPlainString() + " is below one share");
+                return;
+            }
+            Verdict sell = whole.compareTo(verdict.quantity()) == 0 ? verdict
+                    : new Verdict(verdict.symbol(), verdict.action(), whole, verdict.entry(), verdict.stop(),
+                            verdict.takeProfit(), verdict.confidence(), verdict.rationale(), verdict.expiresAt());
+            if (!allowedByLimits(sell, ctx, now, pending)) {
+                return;
+            }
+            executionService.submit(sell, ExecutionSource.VERDICT, refPrice(sell, ctx));
+        } catch (RuntimeException e) {
+            fail(symbol, verdict.action() + " not handled (" + describe(e) + ")", e);
         }
-        // Read once per verdict: PENDING executions count against the limits and the cash (AUTO-20261203-3).
-        List<ExecutionRow> pending = executionService.pending();
-        // AUTO-20261209-18: one waiting prompt per symbol and action; a second one would stack the risk (1R + 1R and
-        // twice the concentration cap) or sell the same shares twice. The operator still has the first prompt.
-        Optional<ExecutionRow> same = samePending(symbol, verdict.action(), pending);
-        if (same.isPresent()) {
-            reject(verdict, "a " + verdict.action() + " of " + symbol + " is already PENDING (execution "
-                    + same.get().id() + ")");
-            return;
-        }
-        if (verdict.action() == Action.BUY) {
-            handleBuy(symbol, verdict, ctx, now, pending);
-            return;
-        }
-        Position held = findPosition(ctx.portfolio(), symbol);
-        if (held == null || held.quantity() == null || held.quantity().signum() <= 0) {
-            // D-001: known before submitting, so a rejection with a reason, not a later FAILED fill (AUTO-20261205-13).
-            reject(verdict, "nothing held to sell");
-            return;
-        }
-        // D-003 whole shares (AUTO-20261206-13): floor, never sell more than the model asked (D-009).
-        BigDecimal whole = verdict.quantity().setScale(0, RoundingMode.FLOOR);
-        if (whole.signum() <= 0) {
-            reject(verdict, "SELL quantity " + verdict.quantity().toPlainString() + " is below one share");
-            return;
-        }
-        Verdict sell = whole.compareTo(verdict.quantity()) == 0 ? verdict
-                : new Verdict(verdict.symbol(), verdict.action(), whole, verdict.entry(), verdict.stop(),
-                        verdict.takeProfit(), verdict.confidence(), verdict.rationale(), verdict.expiresAt());
-        if (!allowedByLimits(sell, ctx, now, pending)) {
-            return;
-        }
-        executionService.submit(sell, ExecutionSource.VERDICT, refPrice(sell, ctx));
     }
 
     /**
