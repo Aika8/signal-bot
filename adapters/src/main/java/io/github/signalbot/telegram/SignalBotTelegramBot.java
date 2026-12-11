@@ -36,12 +36,15 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     private final DailyPnlStore dailyPnl;
     private final ExecutionService executionService;
     private final PortfolioProperties portfolio;
+    /** The only chat the bot acts for ({@code signalbot.telegram.chat-id}); blank means none. */
+    private final String allowedChatId;
     /** chatId -> execution id awaiting a fill-price reply. */
     private final Map<String, Long> awaitingPrice = new ConcurrentHashMap<>();
 
     public SignalBotTelegramBot(String token, String username, AccountQueryService accountQuery,
                                 PaperStateFormatter formatter, TelegramSender sender, DailyPnlStore dailyPnl,
-                                ExecutionService executionService, PortfolioProperties portfolio) {
+                                ExecutionService executionService, PortfolioProperties portfolio,
+                                String allowedChatId) {
         super(token);
         this.username = username;
         this.accountQuery = accountQuery;
@@ -50,6 +53,7 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         this.dailyPnl = dailyPnl;
         this.executionService = executionService;
         this.portfolio = portfolio;
+        this.allowedChatId = allowedChatId;
     }
 
     @Override
@@ -60,6 +64,9 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     @Override
     public void onUpdateReceived(Update update) {
         try {
+            if (!fromAllowedChat(update)) {
+                return;
+            }
             if (update.hasCallbackQuery()) {
                 handleCallback(update.getCallbackQuery());
             } else if (update.hasMessage() && update.getMessage().hasText()) {
@@ -68,6 +75,28 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         } catch (Exception e) {
             LOG.warn("Failed to handle Telegram update: {}", e.getMessage());
         }
+    }
+
+    /**
+     * AUTO-20261207-1: only the configured chat is served. A foreign chat gets no reply at all (a reply would
+     * confirm the bot exists); a blank configured chat id serves nobody.
+     */
+    private boolean fromAllowedChat(Update update) {
+        Long chatId = null;
+        if (update.hasCallbackQuery()) {
+            CallbackQuery query = update.getCallbackQuery();
+            if (query.getMessage() != null) {
+                chatId = query.getMessage().getChatId();
+            }
+        } else if (update.hasMessage()) {
+            chatId = update.getMessage().getChatId();
+        }
+        if (allowedChatId == null || allowedChatId.isBlank() || chatId == null
+                || !allowedChatId.trim().equals(chatId.toString())) {
+            LOG.warn("Ignoring Telegram update from chat {} (not the configured chat).", chatId);
+            return false;
+        }
+        return true;
     }
 
     private void handleText(String chatId, String text) throws Exception {

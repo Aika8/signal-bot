@@ -27,7 +27,8 @@ public class TelegramConfig {
                                                      DailyPnlStore dailyPnl, ExecutionService executionService,
                                                      PortfolioProperties portfolio) throws TelegramApiException {
         SignalBotTelegramBot bot = new SignalBotTelegramBot(
-                props.token(), props.username(), accountQuery, formatter, sender, dailyPnl, executionService, portfolio);
+                props.token(), props.username(), accountQuery, formatter, sender, dailyPnl, executionService, portfolio,
+                props.chatId());
         new TelegramBotsApi(DefaultBotSession.class).registerBot(bot);
         LOG.info("Telegram bot '{}' registered (long polling).", props.username());
         return bot;
