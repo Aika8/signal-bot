@@ -194,7 +194,14 @@ public class ExecutionService {
             }
             if (autoDue) {
                 ExecutionResult result = fillAtLastPrice(row.id());
-                if (result.outcome() == Outcome.NO_PRICE && age.compareTo(props.timeout()) >= 0) {
+                boolean noPriceAtTimeout = result.outcome() == Outcome.NO_PRICE
+                        && age.compareTo(props.timeout()) >= 0;
+                if (noPriceAtTimeout && row.source() == ExecutionSource.EXIT) {
+                    // A protective exit has no guard left behind it (ExitGuardHandler disarmed and deleted it):
+                    // keep retrying until a price comes instead of leaving the position unguarded.
+                    LOG.warn("Exit {} for {} still has no price after {}; kept PENDING", row.id(), row.symbol(),
+                            age);
+                } else if (noPriceAtTimeout) {
                     // No price until the timeout: expire like MANUAL does, never fill hours later.
                     if (store.markExpired(row.id(), now)) {
                         LOG.info("Execution {} EXPIRED: no price until the timeout ({} {} x{})", row.id(),
