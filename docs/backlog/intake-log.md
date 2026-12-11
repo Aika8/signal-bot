@@ -249,3 +249,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261211-4 ← docs/backlog/tech-debt/2026-12-11-AUTO-20261209-28-1.md#1 «Keep the "message, else class name" failure-text rule in one helper»
 - accepted: AUTO-20261211-5 ← issue#267#1 «Reject a file-portfolio position with a missing or unknown venue or priceCurrency as a source failure»
 - left for Aika: issue#268#1 «Reject a blank positions[] entry in the portfolio file as a source failure»: description empty or longer than ~1500 tokens
+- left for Aika: issue#272#1 «A PENDING row whose confirmation prompt failed is left behind without a prompt»: description empty or longer than ~1500 tokens
