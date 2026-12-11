@@ -12,6 +12,8 @@ import java.math.RoundingMode;
 @Component
 public class PaperStateFormatter {
 
+    private static final String NA = "n/a";
+
     public String format(AccountSnapshot snapshot) {
         StringBuilder sb = new StringBuilder();
         sb.append("Paper portfolio\n");
@@ -25,10 +27,10 @@ public class PaperStateFormatter {
                 sb.append("- ").append(p.secCode())
                         .append(" x").append(stripZeros(p.quantity()))
                         .append(" @ ").append(stripZeros(p.avgEntryPrice()))
-                        .append(" -> ").append(stripZeros(p.lastPrice()))
+                        .append(" -> ").append(priceOrNa(p.lastPrice()))
                         .append(" ").append(p.priceCurrency())
-                        .append(" (").append(pct(p.unrealizedPnlPct())).append(")")
-                        .append(" = ").append(money(p.marketValueKzt())).append(" KZT\n");
+                        .append(" (").append(pctOrNa(p.unrealizedPnlPct())).append(")")
+                        .append(" = ").append(moneyOrNa(p.marketValueKzt())).append(" KZT\n");
             }
         }
 
@@ -47,6 +49,21 @@ public class PaperStateFormatter {
         sb.append("Realized today: ").append(money(realizedToday)).append(" KZT\n");
         sb.append("Open positions: ").append(snapshot.portfolio().positions().size());
         return sb.toString();
+    }
+
+    /** Position line only: an unknown last price is "n/a", not 0 (AUTO-20261211-11, D-001). */
+    private static String priceOrNa(BigDecimal value) {
+        return value == null ? NA : stripZeros(value);
+    }
+
+    /** Position line only: an unknown market value is "n/a", not 0. */
+    private static String moneyOrNa(BigDecimal value) {
+        return value == null ? NA : money(value);
+    }
+
+    /** Position line only: an unknown P&amp;L percent is "n/a", not 0%. */
+    private static String pctOrNa(BigDecimal fraction) {
+        return fraction == null ? NA : pct(fraction);
     }
 
     private static String money(BigDecimal value) {
