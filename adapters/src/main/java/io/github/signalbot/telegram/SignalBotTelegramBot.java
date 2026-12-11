@@ -2,6 +2,7 @@ package io.github.signalbot.telegram;
 
 import io.github.signalbot.application.account.AccountQueryService;
 import io.github.signalbot.config.PortfolioProperties;
+import io.github.signalbot.config.PortfolioSource;
 import io.github.signalbot.domain.port.SourceFailureException;
 import io.github.signalbot.execution.ExecutionResult;
 import io.github.signalbot.execution.ExecutionService;
@@ -80,9 +81,11 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         try {
             switch (text) {
                 case "/portfolio" -> sender.send(this, chatId,
-                        "Source: " + portfolio.source() + "\n" + formatter.format(accountQuery.snapshot()));
-                case "/pnl" -> sender.send(this, chatId,
-                        formatter.formatPnl(accountQuery.snapshot(), dailyPnl.realizedOn(LocalDate.now(ALMATY))));
+                        "Source: " + portfolio.source() + "\n" + formatter.format(accountQuery.snapshot())
+                                + portfolioSourceNote());
+                case "/pnl" -> sender.send(this, chatId, pnlSourcePrefix()
+                        + formatter.formatPnl(accountQuery.snapshot(), dailyPnl.realizedOn(LocalDate.now(ALMATY)))
+                        + pnlSourceNote());
                 default -> { /* ignore */ }
             }
         } catch (SourceFailureException e) {
@@ -94,6 +97,28 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
             sender.send(this, chatId, "\u26a0\ufe0f " + text + " unavailable: internal error ("
                     + e.getClass().getSimpleName() + "); see the log");
         }
+    }
+
+    // AUTO-20261211-10: under a file or private source, say which numbers come from where; PAPER output is unchanged.
+    private boolean nonPaperSource() {
+        return portfolio.source() != PortfolioSource.PAPER;
+    }
+
+    private String pnlSourcePrefix() {
+        return nonPaperSource() ? "Source: " + portfolio.source() + "\n" : "";
+    }
+
+    private String pnlSourceNote() {
+        return nonPaperSource()
+                ? "\nRealized today counts paper-wallet fills only; Total and Open positions come from source "
+                        + portfolio.source() + "."
+                : "";
+    }
+
+    private String portfolioSourceNote() {
+        return nonPaperSource()
+                ? "\nTrades confirmed with Executed are booked in the paper wallet and are not shown here."
+                : "";
     }
 
     private void resolveFillPrice(String chatId, long executionId, String text) throws Exception {
