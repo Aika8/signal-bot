@@ -53,7 +53,10 @@ public class ClaudeDecisionEngine implements DecisionEngine {
         try {
             responseText = claude.complete(system, user);
         } catch (Exception e) {
-            String reason = "Claude call failed: " + e.getMessage();
+            // A message-less cause is named by its class, never "null" (same rule as LiveDecisionHandler.describe).
+            String message = e.getMessage();
+            String reason = "Claude call failed: "
+                    + (message == null || message.isBlank() ? e.getClass().getSimpleName() : message);
             store(context, user, null, ERROR_ACTION, null, reason);
             throw new DecisionFailedException(reason, e);
         }
