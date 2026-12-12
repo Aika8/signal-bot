@@ -267,3 +267,8 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: issue#288#1 «A protective exit fired between `pending()` and `submit` does not stop a BUY»: description empty or longer than ~1500 tokens
 - left for Aika: issue#292#1 «Reject an empty or unknown-currency cash entry in the file account as a source failure»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261211-18 ← issue#294#1 «Reject an empty fxRates value in the file portfolio as a source failure»
+
+## 2026-12-12
+- accepted: AUTO-20261212-1 ← issue#296#1 «Keep a fired exit's level guarding until its EXIT SELL row exists»
+- accepted: AUTO-20261212-2 ← docs/backlog/proposals/2026-12-12-summary.md#1 «Record AUTO-20261210-4 as done by #257 and leave PR #265 unmerged»
+- accepted: AUTO-20261212-3 ← docs/backlog/proposals/2026-12-12-summary.md#2 «Record AUTO-20261209-29 as already fixed by #222»

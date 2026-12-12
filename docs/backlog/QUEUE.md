@@ -5440,3 +5440,75 @@ Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:4
 
 In `FilePortfolioReader.read`, check each fxRates value before collecting. A null value throws
 `SourceFailureException(AccountFileLoader.SOURCE, "'portfolio.fxRates' has no rate for <key>")`. Add a new test file; do not edit existing ones.
+
+### AUTO-20261212-1 — Keep a fired exit's level guarding until its EXIT SELL row exists
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitGuardHandlerOrderTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green; a BUY of the symbol filled after `ExitGuardHandler.handle` deleted the stored guard but before the EXIT SELL was submitted (or when the portfolio read or the submit throws) does not arm a stop below the fired level; the new test failed before the fix
+- source: issue#296#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java:50-87` — the stored guard is deleted before the portfolio read, the blocking Telegram push and `executionService.submit(..., ExecutionSource.EXIT, ...)`. A BUY confirmed or AUTO-filled in that window, or after a failed portfolio read or submit (no EXIT row ever exists), finds neither a kept stop (`StopNeverLowered`) nor a PENDING EXIT (`ExecutionService.pendingExitBeforeFill`, AUTO-20261211-17), so it arms `entry − 2 × ATR` below the stop that just fired (against D-002); found by AUTO-20261211-17, reviewer, 2026-12-12
+
+Make the EXIT row (or another visible record of the fired level) exist before the stored guard goes away, or have the BUY fill see the fired level, so a BUY fill cannot slip between the delete and the submit. Pick the cheapest option to undo and record it under "Backlog run (December 2026)". If it needs a migration or touches money flow that DECISIONS.md does not decide, park it. Add a new test file only.
+
+### AUTO-20261212-2 — Record AUTO-20261210-4 as done by #257 and leave PR #265 unmerged
+- status: todo
+- size: S
+- paths: `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.AddOnBuyBelowKeptStopTest'`
+- expect: green on `main` with no code change (the rule from #257 is already there: `ExecutionService.keptStopBeforeFill` + `fillAtOrBelowKeptStop`); the PR changes only `DECISIONS.md` (one bullet) and adds no test and no production code
+- source: docs/backlog/proposals/2026-12-12-summary.md#1
+- added: 2026-12-12
+- replaces: AUTO-20261210-4
+
+Why: PR #265 (AUTO-20261210-4) and PR #257 (AUTO-20261209-19, merged 2026-12-11) implement the same rule — refuse an add-on BUY filled at or below the held position's kept stop. #257 reached `main` first; #265 adds a second copy in front of it and breaks #257's tests (CI `test` red on aa6ebf3), against CLAUDE.md "one business rule lives in one place". #265 is parked
+
+Decided by the daily summary without Aika (parked PR #265, task AUTO-20261210-4). Choice: the recommendation in the
+park comment on #265 (option 1): treat AUTO-20261210-4 as done by #257, which is on `main` with its tests. Not taken:
+(2) cut #265 down to its test `AddOnFillBelowKeptStopTest` with #257's wording (test coverage only, a second test of
+the same rule); (3) keep #265's version (`StopNeverLowered.stopToArm`, also covers a BUY with no stop of its own) and
+remove #257's (removes merged behaviour and its tests). Undo: revert this bullet and set AUTO-20261210-4 back to
+`todo` in `QUEUE.md`; branch `claude/auto-20261210-4` still holds the alternative.
+
+What to do:
+1. Start from `main`. Read PR #265's description and its last comment ("Parked: this PR duplicates …"), and the
+   AUTO-20261209-19 bullet in `DECISIONS.md` under `## Backlog run (December 2026)`.
+2. Run `verify`. If it is not green, stop and park with the failing test names; do not change code.
+3. Append one bullet at the end of `## Backlog run (December 2026)` in `DECISIONS.md`: "AUTO-20261210-4 / PR #265:
+   done by AUTO-20261209-19 (#257), which refuses an add-on BUY filled at or below the kept stop; #265 is not merged
+   (решено без Aika, summary 2026-12-11); undo: revert this bullet and requeue AUTO-20261210-4". Do not touch any
+   `D-NNN` entry. Change no other file.
+4. In the PR description say that it replaces AUTO-20261210-4 and that PR #265 can be closed as a duplicate of #257.
+   Do not close #265 or delete its branch yourself.
+
+### AUTO-20261212-3 — Record AUTO-20261209-29 as already fixed by #222
+- status: todo
+- size: S
+- paths: `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecisionSellGainPriceTest'`
+- expect: green on `main` with no code change (`LiveDecisionHandler.riskContext` computes `sellRealizesGain` from `refPrice(verdict, ctx)`, market price first, since AUTO-20261205-14 #222); the PR changes only `DECISIONS.md` (one bullet)
+- source: docs/backlog/proposals/2026-12-12-summary.md#2
+- added: 2026-12-12
+- replaces: AUTO-20261209-29
+
+Why: AUTO-20261209-29 asks to decide a SELL's "realises a gain" from the market price, but #222 already does this and already added the task's test file `LiveDecisionSellGainPriceTest.java`; the task's `expect` ("the new test failed before the fix") cannot be met. Parked as issue #263
+
+Decided by the daily summary without Aika (parked issue #263, task AUTO-20261209-29). Choice: the recommendation in
+issue #263 (option 1): close the task as already done by #222. Not taken: (2) re-scope it to price
+`orderNotionalKzt` from the market first (changes no outcome; its test could not fail before the change); (3) add a
+`MAX_TRADES_PER_DAY` regression test in a new file with no code change (useful coverage, but not the recommendation;
+it can still come later as a normal proposal). Undo: revert this bullet and set AUTO-20261209-29 back to `todo`.
+
+What to do:
+1. Start from `main`. Read issue #263 and `LiveDecisionHandler.riskContext` (the `sellRealizesGain` line and its
+   D-009 comment).
+2. Run `verify`. If it is not green, stop and park with the failing test names; do not change code.
+3. Append one bullet at the end of `## Backlog run (December 2026)` in `DECISIONS.md`: "AUTO-20261209-29 / #263:
+   already fixed by AUTO-20261205-14 (#222), `sellRealizesGain` uses the market price first; no code change
+   (решено без Aika, summary 2026-12-11); undo: revert this bullet and requeue AUTO-20261209-29". Do not touch any
+   `D-NNN` entry. Change no other file.
+4. In the PR description say that it replaces AUTO-20261209-29 and that issue #263 can be closed.

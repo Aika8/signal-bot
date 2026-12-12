@@ -955,3 +955,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: (b) let the BUY through and have its fill keep the fired stop (touches `ExecutionService` and the guard
   store); (c) leave it as is (the stop can move down). Undo: delete the `pendingExit` check in
   `LiveDecisionHandler.handle`.
+- **AUTO-20261211-17 — Confirming a BUY that was PENDING before a protective exit of the same symbol fired
+  (2026-12-11, decided without Aika).** The fired exit deleted the stored guard, so the BUY's fill found no kept stop
+  and armed its own, lower stop for the whole position (against D-002). Choice: `ExecutionService` refuses the fill
+  (row FAILED, "a protective exit of … is PENDING (execution …)") while a PENDING SELL of the symbol with source `EXIT`
+  waits, by operator reply and by AUTO alike; it mirrors AUTO-20261211-7. A failed read of the PENDING rows does not
+  block the fill (as the kept-stop read before it). Not taken: let the fill through and keep the fired level as its
+  stop (needs the fired level stored somewhere after the guard is deleted; touches the guard store); keep the BUY
+  PENDING until the exit settles (AUTO would retry it every sweep). Undo: delete the `pendingExitBeforeFill` check in
+  `ExecutionService.applyFill`.
