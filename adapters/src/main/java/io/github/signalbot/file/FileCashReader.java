@@ -29,8 +29,21 @@ public class FileCashReader implements CashReader {
             throw new SourceFailureException(AccountFileLoader.SOURCE, "'cash' section is missing");
         }
         return cash.stream()
-                .map(c -> new CashBalance(Ccy.valueOf(c.currency()), c.balance(), c.balanceKzt(),
+                .map(c -> new CashBalance(currency(c.currency()), c.balance(), c.balanceKzt(),
                         c.reservedByOpenBuyOrders()))
                 .toList();
+    }
+
+    /** A missing or misspelled cash currency in the hand-edited file is a malformed source (D-001), not a raw NPE/IAE. */
+    private static Ccy currency(String value) {
+        if (value != null) {
+            for (Ccy ccy : Ccy.values()) {
+                if (ccy.name().equals(value)) {
+                    return ccy;
+                }
+            }
+        }
+        throw new SourceFailureException(AccountFileLoader.SOURCE,
+                "'cash[].currency' is missing or unknown: " + value);
     }
 }

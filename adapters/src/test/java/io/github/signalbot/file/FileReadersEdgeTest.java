@@ -106,16 +106,18 @@ class FileReadersEdgeTest {
     @Test
     void cashCurrencyGbpEscapesAsBareIllegalArgumentException(@TempDir Path dir) throws Exception {
         FileCashReader reader = new FileCashReader(loader(dir, cash("currency: GBP")));
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, reader::read);
-        assertEquals(IllegalArgumentException.class, e.getClass()); // exact type: not wrapped as a source failure
+        SourceFailureException e = assertThrows(SourceFailureException.class, reader::read);
+        assertEquals(AccountFileLoader.SOURCE, e.source());
+        assertTrue(e.getMessage().contains("cash[].currency"), e.getMessage());
         assertTrue(e.getMessage().contains("GBP"), e.getMessage());
     }
 
     @Test
     void cashCurrencyMissingEscapesAsBareNullPointerException(@TempDir Path dir) throws Exception {
         FileCashReader reader = new FileCashReader(loader(dir, cash("balanceUsd: 1")));
-        NullPointerException e = assertThrows(NullPointerException.class, reader::read);
-        assertEquals(NullPointerException.class, e.getClass());
+        SourceFailureException e = assertThrows(SourceFailureException.class, reader::read);
+        assertEquals(AccountFileLoader.SOURCE, e.source());
+        assertTrue(e.getMessage().contains("cash[].currency"), e.getMessage());
     }
 
     @Test
