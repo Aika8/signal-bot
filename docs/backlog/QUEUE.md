@@ -5614,3 +5614,91 @@ In `FileCashReader`, map the currency the way `FilePortfolioReader.enumField` / 
 unknown: <value>")`. Add the new test file. In `FileReadersEdgeTest`, only the two tests
 `cashCurrencyGbpEscapesAsBareIllegalArgumentException` and `cashCurrencyMissingEscapesAsBareNullPointerException`
 change their assertions to the new exception.
+
+### AUTO-20261212-11 — A failure after Claude's verdict says what the verdict was and that nothing was submitted
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionLostVerdictTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `LiveDecisionAfterVerdictFailureTest` and `LiveDecisionNoVerdictTextTest` unchanged; the new test, with an engine returning BUY AAPL quantity 5 and `executionService.pending()` throwing `new IllegalStateException("db down")`, sees exactly one alert `NO VERDICT: Claude's BUY x5 was not handled (db down); nothing was submitted and this verdict is dropped`; the same with a SELL quantity 3 says `Claude's SELL x3`; a message-less exception names its class instead of `db down`; the context and decision failures (`context unavailable (…)`, `decision failed (…)`) are byte-for-byte as today
+- source: docs/backlog/proposals/2026-12-12-user.md#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `LiveDecisionHandler.java:225-226` catches any failure after the paid verdict and alerts `NO VERDICT: BUY not handled (db down)`. As the operator I read "NO VERDICT" as "Claude did not answer" (that is what it means at `:164` and `:170`), yet here Claude did answer — BUY, with a quantity and a reason — and I am told neither the quantity nor that no prompt will come. I would wait for an Executed/Skipped prompt that never arrives.
+
+Decided without Aika: keep the `NO VERDICT:` prefix (pinned by `LiveDecisionAfterVerdictFailureTest:105-152` as
+`startsWith("NO VERDICT:")` and `contains("db down")`), change only the rest of the text built at `:226`:
+`"Claude's " + verdict.action() + " x" + verdict.quantity().stripTrailingZeros().toPlainString() + " was not handled
+(" + describe(e) + "); nothing was submitted and this verdict is dropped"`. Use the existing `describe`. Undo by
+restoring the old string. Build the test like `LiveDecisionAfterVerdictFailureTest` (mocked engine, assembler,
+execution service and notifier, capture `notifier.alert`); no live call. Renaming the prefix is listed for Aika below.
+
+### AUTO-20261212-12 — An exit alert whose SELL prompt cannot follow says so
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitAlertNoPromptTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `ExitHandlerFailureTest`, `ExitGuardHandlerTest`, `ExitGuardDeleteFailureTest` and `TrailingExitHandlerTest` unchanged (the `send` summary stays exactly `SELL AAPL now — EXIT_STOP hit at 89 (position not checked)` / `… hit at 89`, and a symbol not held still touches no notifier); the new test shows: a portfolio read throwing `IllegalStateException("broker down")` additionally calls `notifier.alert("AAPL", "no SELL prompt follows: the portfolio could not be read (broker down). The stop guard for AAPL is removed and will not fire again; sell by hand if you hold it.")`; a `submit` throwing `IllegalStateException("db down")` calls `notifier.alert("AAPL", "no SELL prompt follows: the SELL could not be created (db down). The stop guard for AAPL is removed and will not fire again; sell by hand if you hold it.")` and the exception still leaves `handle`; a normal exit calls no `alert`
+- source: docs/backlog/proposals/2026-12-12-user.md#2
+- added: 2026-12-12
+- priority: bug
+
+Why: `ExitGuardHandler.java:61-71`: when the portfolio read fails the alert says `SELL AAPL now — … (position not checked)` and returns without a SELL; `:80-86`: when `submit` throws, the alert has already gone out and nothing follows. In both cases the guard was deleted at `:51-53`, so no later tick re-fires. As the operator I read "SELL AAPL now" and wait for the Executed/Skipped buttons I always get with an exit — they never come, and nothing tells me the stop is now gone.
+
+Decided without Aika: say it with a second, separate `Notifier.alert` (so the pinned `send` text stays), change no
+trading path; undo by removing the two `alert` calls. In the read-failure branch add the alert after `push`; wrap
+the two `submit` calls in try/catch(RuntimeException), alert, then rethrow the same exception
+(`ExitHandlerFailureTest.failedSellSubmitHasAlreadyAlerted` expects it to escape). Take the reason as the message,
+else the exception's simple class name. Use `notifier.getIfAvailable()` (null → log only). Test with Mockito as
+`ExitHandlerFailureTest` does; no live call.
+
+### AUTO-20261212-13 — A fill refused by a risk rule says "Refused" and that the trade is closed, not "Fill failed"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionResult.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/ExecutionRefusedMessageTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing execution and telegram test unchanged (outcome stays `FAILED`, state `FAILED`, `detail` the same reason; `ExecutionResultMessageTest` and `ExecutionFailedReasonTest` keep `Fill failed: … marked FAILED; paper wallet unchanged.` for a wallet failure); the new test shows a BUY filled at or below its stop returns the message `Refused: fill 180 at or below the stop 182.40. Execution 7 is closed (FAILED); nothing was booked and this trade is not taken.`, and the same `Refused: … closed` form for the hard-cap, PENDING-exit and kept-stop refusals
+- source: docs/backlog/proposals/2026-12-12-user.md#3
+- added: 2026-12-12
+
+Why: `ExecutionService.java:388`, `:331`, `:435`, `:450` are deliberate refusals by the D-002/D-003 rules, but all four return `Outcome.FAILED`, which `ExecutionResult.java:36-37` turns into `Fill failed: fill 180 at or below the stop 182.40. Execution 7 marked FAILED; paper wallet unchanged.` — the same words as a crashed database. As the operator I read "failed" as "try again", but the execution is closed (`markFailed`) and `SignalBotTelegramBot.java:147` has already dropped the price question, so a retry gets `already FAILED; nothing changed.`
+
+Decided without Aika: wording only, no rule changes; undo by removing the flag. Add a `boolean refused` component
+to `ExecutionResult` with a 5-argument constructor that passes `false` (every existing `new ExecutionResult(…)`
+compiles unchanged), and in `message()` print the `Refused:` text when `refused` is true. Set it to true only in
+the four refusal methods (`fillAtOrBelowStop`, the hard-cap branch, `fillWhileExitPending`,
+`fillAtOrBelowKeptStop`); `failed(...)` stays as is. Build the test like `BuyFillBelowStopTest` and
+`AddOnBuyBelowKeptStopTest` (mocked stores, no live call).
+
+### AUTO-20261212-14 — A verdict Claude gave no reason for says so instead of an empty line
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramNotifier.java`, `adapters/src/test/java/io/github/signalbot/telegram/TelegramNotifierNoReasonTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing TelegramNotifier test unchanged; the new test sends a HOLD AAPL verdict with rationale `""` and summary `HOLD` and sees `HOLD AAPL\nconfidence: 0.5\n(Claude gave no reason)\nHOLD`; a REJECTED BUY with rationale `"   "` shows `(Claude gave no reason)` on the rationale line; a null rationale the same; a verdict with a rationale is byte-for-byte as today
+- source: docs/backlog/proposals/2026-12-12-user.md#4
+- added: 2026-12-12
+
+Why: `ClaudeVerdictParser.java:69` turns a missing `rationale` into `""` and accepts the verdict, and `TelegramNotifier.java:85` appends it as is. The message then has an empty line exactly where I look for "why" — I cannot tell whether Claude gave no reason or the bot lost it.
+
+Decided without Aika: show `(Claude gave no reason)` for a null or blank rationale, in the verdict body only; do
+not reject such a verdict (that would change the verdict path). Also make the "repeated line" check at `:74` treat a
+blank rationale as no rationale so a blank summary is not compared with it. Undo by restoring `:85`. Test with a
+mocked `TelegramSender` as the existing `TelegramNotifier*Test` files do; no live Telegram call.
+
+### AUTO-20261212-15 — /portfolio and /pnl also answer when Telegram sends them as "/portfolio@BotName" or in capitals
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotCommandFormTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged; the new test shows `/portfolio@SignalBot`, `/Portfolio` and `/PNL` produce exactly the same reply as `/portfolio` / `/pnl`; `/portfolio@SignalBot` while a fill price is awaited still runs the command and keeps the execution waiting; plain text such as `portfolio` (no slash) still gets no reply
+- source: docs/backlog/proposals/2026-12-12-user.md#5
+- added: 2026-12-12
+
+Why: `SignalBotTelegramBot.java:81-89` switches on the exact text, `default -> { /* ignore */ }`. Telegram's command menu sends `/portfolio@<botname>` in a group chat, and a phone keyboard often capitalises the first letter; both are ignored in silence, so as the operator I think the bot is down.
+
+Decided without Aika: before the `switch`, for text starting with `/`, drop everything from the first `@` in the
+first word and lower-case that word; nothing else changes. Undo by removing the normalisation. If AUTO-20261207-7
+(/help, unknown command) has landed, its cases get the same normalisation for free; do not add commands here. Build
+the test like `SignalBotCommandWhileAwaitingTest` (spy bot, stubbed `execute`, mocked sender); no live Telegram call.
