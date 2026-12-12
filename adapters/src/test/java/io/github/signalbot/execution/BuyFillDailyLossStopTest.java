@@ -91,7 +91,7 @@ class BuyFillDailyLossStopTest {
                 provider((PositionStore) null), provider((MarketClock) null));
     }
 
-    private void pending(Action action) {
+    private void pendingRow(Action action) {
         BigDecimal stop = action == Action.BUY ? new BigDecimal("88") : null;
         ExecutionRow row = new ExecutionRow(ID, SYMBOL, action, ExecutionSource.VERDICT, new BigDecimal("2"), stop,
                 null, new BigDecimal("96"), ExecutionState.PENDING, Instant.now().minusSeconds(60));
@@ -131,7 +131,7 @@ class BuyFillDailyLossStopTest {
 
     @Test
     void operatorFillAfterTheStopWasHitIsRefused() {
-        pending(Action.BUY);
+        pendingRow(Action.BUY);
         realizedToday("-31500");
 
         assertRefused(service().fill(ID, new BigDecimal("96")), "daily loss stop");
@@ -139,7 +139,7 @@ class BuyFillDailyLossStopTest {
 
     @Test
     void autoFillAtTheLastPriceAfterTheStopWasHitIsRefused() {
-        pending(Action.BUY);
+        pendingRow(Action.BUY);
         realizedToday("-31500");
         when(assembler.snapshot(SYMBOL)).thenReturn(
                 new PriceSnapshot(SYMBOL, new BigDecimal("96"), new BigDecimal("96.1"), Instant.now()));
@@ -149,7 +149,7 @@ class BuyFillDailyLossStopTest {
 
     @Test
     void lossAboveTheStopFillsAsBefore() {
-        pending(Action.BUY);
+        pendingRow(Action.BUY);
         realizedToday("-29000");
 
         assertFilled(service().fill(ID, new BigDecimal("96")));
@@ -158,7 +158,7 @@ class BuyFillDailyLossStopTest {
 
     @Test
     void dayWithoutALossFillsWithoutReadingThePortfolio() {
-        pending(Action.BUY);
+        pendingRow(Action.BUY);
         when(dailyPnl.realizedOn(any())).thenReturn(new BigDecimal("1200"));
 
         assertFilled(service().fill(ID, new BigDecimal("96")));
@@ -167,7 +167,7 @@ class BuyFillDailyLossStopTest {
 
     @Test
     void flatDayFillsWithoutReadingThePortfolio() {
-        pending(Action.BUY);
+        pendingRow(Action.BUY);
         when(dailyPnl.realizedOn(any())).thenReturn(BigDecimal.ZERO);
 
         assertFilled(service().fill(ID, new BigDecimal("96")));
@@ -176,7 +176,7 @@ class BuyFillDailyLossStopTest {
 
     @Test
     void sellIsNeverChecked() {
-        pending(Action.SELL);
+        pendingRow(Action.SELL);
         realizedToday("-50000");
 
         assertFilled(service().fill(ID, new BigDecimal("96")));
@@ -185,7 +185,7 @@ class BuyFillDailyLossStopTest {
 
     @Test
     void failedPortfolioReadOnALossDayRefusesTheBuy() {
-        pending(Action.BUY);
+        pendingRow(Action.BUY);
         when(dailyPnl.realizedOn(any())).thenReturn(new BigDecimal("-31500"));
         when(portfolioReader.read()).thenThrow(new IllegalStateException("portfolio unavailable"));
 
@@ -194,7 +194,7 @@ class BuyFillDailyLossStopTest {
 
     @Test
     void serviceBuiltWithTheOlderConstructorDoesNotCheck() {
-        pending(Action.BUY);
+        pendingRow(Action.BUY);
         realizedToday("-31500");
 
         assertFilled(legacyService().fill(ID, new BigDecimal("96")));
