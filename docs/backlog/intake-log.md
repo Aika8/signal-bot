@@ -283,3 +283,9 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261212-9 ← docs/backlog/proposals/2026-12-12-analyst.md#5 «A test keeps README's migration table in step with the Flyway folder»
 - left for Aika: issue#319#1 «Dedupe the cash-currency source-failure fix: issue #292 vs SB-224-1»: path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration
 - accepted: AUTO-20261212-10 ← docs/backlog/tech-debt/2026-12-12-SB-224-1.md#1 «Fail the cash source on an unknown or missing cash currency»
+- accepted: AUTO-20261212-11 ← docs/backlog/proposals/2026-12-12-user.md#1 «A failure after Claude's verdict says what the verdict was and that nothing was submitted»
+- accepted: AUTO-20261212-12 ← docs/backlog/proposals/2026-12-12-user.md#2 «An exit alert whose SELL prompt cannot follow says so»
+- accepted: AUTO-20261212-13 ← docs/backlog/proposals/2026-12-12-user.md#3 «A fill refused by a risk rule says "Refused" and that the trade is closed, not "Fill failed"»
+- accepted: AUTO-20261212-14 ← docs/backlog/proposals/2026-12-12-user.md#4 «A verdict Claude gave no reason for says so instead of an empty line»
+- accepted: AUTO-20261212-15 ← docs/backlog/proposals/2026-12-12-user.md#5 «/portfolio and /pnl also answer when Telegram sends them as "/portfolio@BotName" or in capitals»
+- accepted: AUTO-20261212-16 ← docs/backlog/tech-debt/2026-12-12-SB-226-1.md#1 «Make the even-sample latency median overflow-safe»
