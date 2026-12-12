@@ -3,6 +3,8 @@ package io.github.signalbot.application.risk;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Verdict;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 
 /**
@@ -54,7 +56,30 @@ public final class RiskLimitEvaluator {
     }
 
     private boolean breachesDailyLossStop(RiskContext ctx) {
-        return ctx.dailyPnlPct().compareTo(limits.dailyLossStopPct().negate()) <= 0;
+        return atOrBelowLossStop(ctx.dailyPnlPct());
+    }
+
+    /**
+     * Whether today's realized P&amp;L of {@code realizedTodayKzt} against a total value of {@code totalKzt} has
+     * reached the daily loss stop: the same comparison {@link #evaluate} uses for a BUY verdict, so the fill-time check
+     * cannot drift from it (AUTO-20261212-6).
+     */
+    public boolean dailyLossStopHit(BigDecimal realizedTodayKzt, BigDecimal totalKzt) {
+        return atOrBelowLossStop(dailyPnlPct(realizedTodayKzt, totalKzt));
+    }
+
+    /**
+     * Today's realized P&amp;L as a fraction of the total value: scale 6, HALF_UP; {@code 0} when the total is not
+     * positive.
+     */
+    public static BigDecimal dailyPnlPct(BigDecimal realizedTodayKzt, BigDecimal totalKzt) {
+        return totalKzt.signum() > 0
+                ? realizedTodayKzt.divide(totalKzt, 6, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+    }
+
+    private boolean atOrBelowLossStop(BigDecimal dailyPnlPct) {
+        return dailyPnlPct.compareTo(limits.dailyLossStopPct().negate()) <= 0;
     }
 
     private boolean violatesMinHolding(RiskContext ctx) {

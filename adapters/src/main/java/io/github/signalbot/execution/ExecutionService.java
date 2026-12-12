@@ -1,5 +1,6 @@
 package io.github.signalbot.execution;
 
+import io.github.signalbot.application.risk.RiskLimitEvaluator;
 import io.github.signalbot.application.risk.RiskLimits;
 import io.github.signalbot.application.trigger.ExitGuard;
 import io.github.signalbot.application.trigger.TrailingLevels;
@@ -13,7 +14,9 @@ import io.github.signalbot.domain.model.Venue;
 import io.github.signalbot.domain.model.Verdict;
 import io.github.signalbot.domain.port.MarketClock;
 import io.github.signalbot.domain.port.PaperWallet;
+import io.github.signalbot.domain.port.PortfolioReader;
 import io.github.signalbot.execution.ExecutionResult.Outcome;
+import io.github.signalbot.persistence.DailyPnlStore;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
 import io.github.signalbot.persistence.PositionGuardStore;
@@ -30,6 +33,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -41,6 +46,7 @@ import java.util.Optional;
 public class ExecutionService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ExecutionService.class);
+    private static final ZoneId ALMATY = ZoneId.of("Asia/Almaty");
 
     private final ExecutionStore store;
     private final PaperWallet paperWallet;
@@ -55,6 +61,12 @@ public class ExecutionService {
     private final ObjectProvider<PositionStore> positions;
     /** The US market clock; {@code null} or no bean = AUTO fills a BUY whatever the hour (as before). */
     private final ObjectProvider<MarketClock> marketClock;
+    /** Today's realized P&amp;L, for the daily loss stop at a BUY fill; {@code null} = not checked (as before). */
+    private final ObjectProvider<DailyPnlStore> dailyPnl;
+    /** The portfolio total, for the daily loss stop at a BUY fill; {@code null} = not checked (as before). */
+    private final ObjectProvider<PortfolioReader> portfolioReader;
+    /** The daily loss stop rule; {@code null} = not checked at the fill (as before). */
+    private final RiskLimitEvaluator riskEvaluator;
 
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
@@ -78,11 +90,25 @@ public class ExecutionService {
      * As the other constructors, plus the market clock: in AUTO a BUY is not filled while the US market is closed
      * (or the clock cannot tell); it waits and expires at the timeout. SELLs are filled at any hour.
      */
-    @Autowired
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
                             TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
                             ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock) {
+        this(store, paperWallet, gateway, props, exitGuard, guardStore, triggerEvaluator, assembler, tx, positions,
+                marketClock, null, null, null);
+    }
+
+    /**
+     * As the other constructors, plus the daily loss stop at the fill (AUTO-20261212-6): a BUY confirmed after today's
+     * realized loss reached the stop is refused, by operator reply and AUTO alike. SELLs are never checked.
+     */
+    @Autowired
+    public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
+                            ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
+                            TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
+                            ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock,
+                            ObjectProvider<DailyPnlStore> dailyPnl, ObjectProvider<PortfolioReader> portfolioReader,
+                            RiskLimitEvaluator riskEvaluator) {
         this.store = store;
         this.paperWallet = paperWallet;
         this.gateway = gateway;
@@ -94,6 +120,9 @@ public class ExecutionService {
         this.tx = tx;
         this.positions = positions;
         this.marketClock = marketClock;
+        this.dailyPnl = dailyPnl;
+        this.portfolioReader = portfolioReader;
+        this.riskEvaluator = riskEvaluator;
     }
 
     /** Submit without sizing facts (exits, SELLs). */
@@ -263,6 +292,10 @@ public class ExecutionService {
             BigDecimal kept = keptStopBeforeFill(row);
             if (kept != null && fillPrice.compareTo(kept) <= 0) {
                 return fillAtOrBelowKeptStop(row, fillPrice, kept, now);
+            }
+            String lossStop = dailyLossStopBeforeFill(row);
+            if (lossStop != null) {
+                return refuseBuy(row, lossStop, now);
             }
         }
         Applied applied;
@@ -448,6 +481,44 @@ public class ExecutionService {
     private ExecutionResult fillAtOrBelowKeptStop(ExecutionRow row, BigDecimal fillPrice, BigDecimal kept,
                                                   Instant now) {
         String reason = "fill " + fillPrice + " at or below the kept stop " + kept + " of the held position";
+        LOG.warn("BUY {} (execution {}) refused: {}", row.symbol(), row.id(), reason);
+        if (!store.markFailed(row.id(), reason, now)) {
+            return unchanged(row.id(), store.find(row.id()));
+        }
+        return new ExecutionResult(row.id(), Outcome.FAILED, ExecutionState.FAILED, null, reason);
+    }
+
+    /**
+     * Why a BUY may not be filled under the daily loss stop (AUTO-20261212-6), or {@code null} when it may (or the
+     * check is not wired). The portfolio is read only on a loss day. A failed read refuses the BUY: the limit lives in
+     * code and an unchecked limit is not a pass.
+     */
+    private String dailyLossStopBeforeFill(ExecutionRow row) {
+        DailyPnlStore pnlStore = dailyPnl == null ? null : dailyPnl.getIfAvailable();
+        PortfolioReader reader = portfolioReader == null ? null : portfolioReader.getIfAvailable();
+        if (riskEvaluator == null || pnlStore == null || reader == null) {
+            return null;
+        }
+        try {
+            BigDecimal realized = pnlStore.realizedOn(LocalDate.now(ALMATY));
+            if (realized == null || realized.signum() >= 0) {
+                return null;
+            }
+            BigDecimal total = reader.read().totalValueKzt();
+            if (!riskEvaluator.dailyLossStopHit(realized, total)) {
+                return null;
+            }
+            return "daily loss stop hit (realized today " + realized.toPlainString() + " KZT of total "
+                    + total.toPlainString() + " KZT): new BUYs blocked until next day";
+        } catch (RuntimeException e) {
+            LOG.warn("BUY {} (execution {}): cannot check the daily loss stop before the fill ({})", row.symbol(),
+                    row.id(), e.toString());
+            return "the daily loss stop could not be checked: " + e;
+        }
+    }
+
+    /** A BUY refused before the fill: nothing is booked, no guard is stored or armed, and the row is marked FAILED. */
+    private ExecutionResult refuseBuy(ExecutionRow row, String reason, Instant now) {
         LOG.warn("BUY {} (execution {}) refused: {}", row.symbol(), row.id(), reason);
         if (!store.markFailed(row.id(), reason, now)) {
             return unchanged(row.id(), store.find(row.id()));
