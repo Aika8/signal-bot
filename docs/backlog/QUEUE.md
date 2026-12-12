@@ -5596,3 +5596,21 @@ Read `FilePortfolioReader` and `FilePortfolioReaderAvgEntryTest`, which shows ho
 Why: README.md:152–165 documents each migration (V1–V7), and CLAUDE.md treats migrations as append-only. Queued work will add V8+ (for example the guard and fee changes around AUTO-20261201-3). Nothing ties the table to the folder, so the first new migration can leave the operator's only schema overview silently out of date. This cheap check needs no Docker and no main-code change.
 
 Plain JUnit 5 and `java.nio.file`. Paths are relative to the `adapters` module directory, as Gradle runs tests there. Do not edit README.md, any migration or any build file.
+
+### AUTO-20261212-10 — Fail the cash source on an unknown or missing cash currency
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FileCashReader.java`, `adapters/src/test/java/io/github/signalbot/file/FileCashReaderCurrencyTest.java`, `adapters/src/test/java/io/github/signalbot/file/FileReadersEdgeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.*'`
+- expect: green; the new test (cash `currency: GBP` and an absent `currency` → `SourceFailureException` with source `portfolio-file` naming `cash[].currency`) failed before the fix
+- source: docs/backlog/tech-debt/2026-12-12-SB-224-1.md#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/file/FileCashReader.java:33` — `Ccy.valueOf(c.currency())` lets a hand-edited `GBP` escape as a bare `IllegalArgumentException` and a missing currency as a `NullPointerException`, not a `SourceFailureException` (D-001), unlike `FilePortfolioReader` which maps every enum field; found by SB-224, executor, 2026-12-12
+
+In `FileCashReader`, map the currency the way `FilePortfolioReader.enumField` / `fxCurrency` do: an exact match on
+`Ccy` names, otherwise throw `SourceFailureException(AccountFileLoader.SOURCE, "'cash[].currency' is missing or
+unknown: <value>")`. Add the new test file. In `FileReadersEdgeTest`, only the two tests
+`cashCurrencyGbpEscapesAsBareIllegalArgumentException` and `cashCurrencyMissingEscapesAsBareNullPointerException`
+change their assertions to the new exception.
