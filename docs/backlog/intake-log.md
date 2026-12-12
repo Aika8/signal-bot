@@ -288,3 +288,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261212-13 ← docs/backlog/proposals/2026-12-12-user.md#3 «A fill refused by a risk rule says "Refused" and that the trade is closed, not "Fill failed"»
 - accepted: AUTO-20261212-14 ← docs/backlog/proposals/2026-12-12-user.md#4 «A verdict Claude gave no reason for says so instead of an empty line»
 - accepted: AUTO-20261212-15 ← docs/backlog/proposals/2026-12-12-user.md#5 «/portfolio and /pnl also answer when Telegram sends them as "/portfolio@BotName" or in capitals»
+- accepted: AUTO-20261212-16 ← docs/backlog/tech-debt/2026-12-12-SB-226-1.md#1 «Make the even-sample latency median overflow-safe»
