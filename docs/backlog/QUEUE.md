@@ -5440,3 +5440,17 @@ Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:4
 
 In `FilePortfolioReader.read`, check each fxRates value before collecting. A null value throws
 `SourceFailureException(AccountFileLoader.SOURCE, "'portfolio.fxRates' has no rate for <key>")`. Add a new test file; do not edit existing ones.
+
+### AUTO-20261212-1 — Keep a fired exit's level guarding until its EXIT SELL row exists
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitGuardHandlerOrderTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green; a BUY of the symbol filled after `ExitGuardHandler.handle` deleted the stored guard but before the EXIT SELL was submitted (or when the portfolio read or the submit throws) does not arm a stop below the fired level; the new test failed before the fix
+- source: issue#296#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java:50-87` — the stored guard is deleted before the portfolio read, the blocking Telegram push and `executionService.submit(..., ExecutionSource.EXIT, ...)`. A BUY confirmed or AUTO-filled in that window, or after a failed portfolio read or submit (no EXIT row ever exists), finds neither a kept stop (`StopNeverLowered`) nor a PENDING EXIT (`ExecutionService.pendingExitBeforeFill`, AUTO-20261211-17), so it arms `entry − 2 × ATR` below the stop that just fired (against D-002); found by AUTO-20261211-17, reviewer, 2026-12-12
+
+Make the EXIT row (or another visible record of the fired level) exist before the stored guard goes away, or have the BUY fill see the fired level, so a BUY fill cannot slip between the delete and the submit. Pick the cheapest option to undo and record it under "Backlog run (December 2026)". If it needs a migration or touches money flow that DECISIONS.md does not decide, park it. Add a new test file only.
