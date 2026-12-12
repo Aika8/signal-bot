@@ -43,11 +43,25 @@ public class FilePortfolioReader implements PortfolioReader {
                 .toList();
         Map<Ccy, BigDecimal> fxRates = p.fxRates() == null ? Map.of()
                 : p.fxRates().entrySet().stream()
-                        .collect(Collectors.toMap(e -> Ccy.valueOf(e.getKey()), Map.Entry::getValue));
+                        .collect(Collectors.toMap(e -> fxCurrency(e.getKey()), Map.Entry::getValue));
         return new Portfolio(positions, p.totalValueKzt(), fxRates, p.asOf() != null ? p.asOf() : Instant.now());
     }
 
+    /** A misspelled currency key in the hand-edited fxRates is a malformed source (D-001), not a raw IAE. */
+    private static Ccy fxCurrency(String key) {
+        for (Ccy ccy : Ccy.values()) {
+            if (ccy.name().equals(key)) {
+                return ccy;
+            }
+        }
+        throw new SourceFailureException(AccountFileLoader.SOURCE,
+                "'portfolio.fxRates' has an unknown currency " + key);
+    }
+
     private static Position toPosition(FilePosition f) {
+        if (f == null) {
+            throw new SourceFailureException(AccountFileLoader.SOURCE, "'positions[]' has an empty entry");
+        }
         if (f.avgEntryPrice() == null) {
             throw new SourceFailureException(AccountFileLoader.SOURCE,
                     "'positions[].avgEntryPrice' is missing for " + f.secCode());
