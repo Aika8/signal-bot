@@ -256,6 +256,10 @@ public class ExecutionService {
             return fillAtOrBelowStop(row, fillPrice, now);
         }
         if (row.action() == Action.BUY) {
+            Optional<ExecutionRow> exit = pendingExitBeforeFill(row);
+            if (exit.isPresent()) {
+                return fillWhileExitPending(row, exit.get(), now);
+            }
             BigDecimal kept = keptStopBeforeFill(row);
             if (kept != null && fillPrice.compareTo(kept) <= 0) {
                 return fillAtOrBelowKeptStop(row, fillPrice, kept, now);
@@ -402,6 +406,38 @@ public class ExecutionService {
                     + "kept stop", row.symbol(), row.id(), e.toString());
             return null;
         }
+    }
+
+    /**
+     * The first PENDING protective exit (an {@link ExecutionSource#EXIT} SELL) of the BUY's symbol, read before the
+     * fill; empty when there is none or the read fails (then the fill goes on as before). The fired exit already
+     * deleted the stored guard, so {@link StopNeverLowered} would find no kept stop (AUTO-20261211-17).
+     */
+    private Optional<ExecutionRow> pendingExitBeforeFill(ExecutionRow row) {
+        try {
+            return store.findPending().stream()
+                    .filter(p -> p.id() != row.id() && p.action() == Action.SELL
+                            && p.source() == ExecutionSource.EXIT && row.symbol().equals(p.symbol()))
+                    .findFirst();
+        } catch (RuntimeException e) {
+            LOG.warn("BUY {} (execution {}): cannot read the PENDING executions before the fill ({}); not checking "
+                    + "for a PENDING protective exit", row.symbol(), row.id(), e.toString());
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * A BUY confirmed while a protective exit of the same symbol is PENDING is refused (D-002, AUTO-20261211-17):
+     * the fired stop's guard is gone, so the fill would arm the BUY's own, lower stop for the whole position. Nothing
+     * is booked, no guard is stored or armed, and the row is marked FAILED.
+     */
+    private ExecutionResult fillWhileExitPending(ExecutionRow row, ExecutionRow exit, Instant now) {
+        String reason = "a protective exit of " + row.symbol() + " is PENDING (execution " + exit.id() + ")";
+        LOG.warn("BUY {} (execution {}) refused: {}", row.symbol(), row.id(), reason);
+        if (!store.markFailed(row.id(), reason, now)) {
+            return unchanged(row.id(), store.find(row.id()));
+        }
+        return new ExecutionResult(row.id(), Outcome.FAILED, ExecutionState.FAILED, null, reason);
     }
 
     /**

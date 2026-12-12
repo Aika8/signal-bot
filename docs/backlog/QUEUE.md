@@ -5425,3 +5425,32 @@ is not a `Ccy` constant. Add a new test file; do not edit existing ones.
 Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:275-278` — `ExitGuardHandler.handle` deletes the stored guard when a stop/trailing exit fires (`ExitGuardHandler.java:51-53`), so a BUY that was already PENDING before the exit finds no kept stop in `stopNeverLowered` and its fill arms `entry − 2 × ATR` for the whole position, below the price that just went through the old stop (against D-002 / README "the stop is never moved down"). AUTO-20261211-7 blocks only new BUY verdicts while the exit is PENDING; found by AUTO-20261211-7, reviewer, 2026-12-11
 
 Decide (without Aika, cheapest to undo, recorded under "Backlog run (December 2026)") whether confirming a PENDING BUY while a PENDING EXIT SELL of the same symbol waits is refused (mirrors AUTO-20261211-7) or allowed. If it is allowed, the fired stop must survive. Add a new test file only and do not edit existing tests. If the choice touches money flow that DECISIONS.md does not decide, park it.
+
+### AUTO-20261211-18 — Reject an empty fxRates value in the file portfolio as a source failure
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java`, `adapters/src/test/java/io/github/signalbot/file/FilePortfolioReaderFxRateValueTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.FilePortfolioReader*'`
+- expect: green, existing tests unchanged; an account file whose `portfolio.fxRates` has an entry with no value (`USD:`) throws `SourceFailureException` naming `fxRates` and the key (the new test failed before the fix)
+- source: issue#294#1
+- added: 2026-12-11
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java:46`: `Collectors.toMap` throws a raw `NullPointerException` on a null value in the hand-edited file instead of a D-001 source failure with a reason. Same defect class as AUTO-20261211-16 (unknown key). Found by the review of PR #290, 2026-12-11
+
+In `FilePortfolioReader.read`, check each fxRates value before collecting. A null value throws
+`SourceFailureException(AccountFileLoader.SOURCE, "'portfolio.fxRates' has no rate for <key>")`. Add a new test file; do not edit existing ones.
+
+### AUTO-20261212-1 — Keep a fired exit's level guarding until its EXIT SELL row exists
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitGuardHandlerOrderTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green; a BUY of the symbol filled after `ExitGuardHandler.handle` deleted the stored guard but before the EXIT SELL was submitted (or when the portfolio read or the submit throws) does not arm a stop below the fired level; the new test failed before the fix
+- source: issue#296#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java:50-87` — the stored guard is deleted before the portfolio read, the blocking Telegram push and `executionService.submit(..., ExecutionSource.EXIT, ...)`. A BUY confirmed or AUTO-filled in that window, or after a failed portfolio read or submit (no EXIT row ever exists), finds neither a kept stop (`StopNeverLowered`) nor a PENDING EXIT (`ExecutionService.pendingExitBeforeFill`, AUTO-20261211-17), so it arms `entry − 2 × ATR` below the stop that just fired (against D-002); found by AUTO-20261211-17, reviewer, 2026-12-12
+
+Make the EXIT row (or another visible record of the fired level) exist before the stored guard goes away, or have the BUY fill see the fired level, so a BUY fill cannot slip between the delete and the submit. Pick the cheapest option to undo and record it under "Backlog run (December 2026)". If it needs a migration or touches money flow that DECISIONS.md does not decide, park it. Add a new test file only.
