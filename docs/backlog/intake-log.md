@@ -275,3 +275,10 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: issue#304#1 «Make CLAUDE.md stop saying there are only two Testcontainers tests»: path CLAUDE.md is protected, visual, or build/test/contract configuration
 - left for Aika: issue#311#1 «A zero-priced tick becomes the T1 reference and makes later ticks throw»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261212-4 ← docs/backlog/tech-debt/2026-12-12-SB-221-1.md#1 «Keep the news `since` mark per symbol and do not advance it for a symbol whose poll failed»
+- left for Aika: docs/backlog/tech-debt/2026-12-12-SB-222-1.md#1 «Stop the skip check from flagging Java calls to a method named pending»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_backlog.py is protected, visual, or build/test/contract configuration
+- accepted: AUTO-20261212-5 ← docs/backlog/proposals/2026-12-12-analyst.md#1 «Two verdicts handled at the same time cannot both pass the trade, position and cash limits»
+- accepted: AUTO-20261212-6 ← docs/backlog/proposals/2026-12-12-analyst.md#2 «A BUY confirmed after the daily loss stop was hit is refused at the fill»
+- accepted: AUTO-20261212-7 ← docs/backlog/proposals/2026-12-12-analyst.md#3 «In AUTO, a fill the service refuses reaches the operator»
+- accepted: AUTO-20261212-8 ← docs/backlog/proposals/2026-12-12-analyst.md#4 «A file-portfolio position without a symbol or a positive quantity, or listed twice, is a source failure»
+- accepted: AUTO-20261212-9 ← docs/backlog/proposals/2026-12-12-analyst.md#5 «A test keeps README's migration table in step with the Flyway folder»
+- left for Aika: issue#319#1 «Dedupe the cash-currency source-failure fix: issue #292 vs SB-224-1»: path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration
