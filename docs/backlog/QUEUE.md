@@ -5702,3 +5702,17 @@ Decided without Aika: before the `switch`, for text starting with `/`, drop ever
 first word and lower-case that word; nothing else changes. Undo by removing the normalisation. If AUTO-20261207-7
 (/help, unknown command) has landed, its cases get the same normalisation for free; do not add commands here. Build
 the test like `SignalBotCommandWhileAwaitingTest` (spy bot, stubbed `execute`, mocked sender); no live Telegram call.
+
+### AUTO-20261212-16 — Make the even-sample latency median overflow-safe
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/LatencyStats.java`, `adapters/src/test/java/io/github/signalbot/execution/LatencyStatsOverflowTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.LatencyStats*'`
+- expect: green; `[Long.MAX_VALUE - 1, Long.MAX_VALUE]` gives `9223372036854775806` and `[Long.MAX_VALUE, Long.MAX_VALUE]` gives `Long.MAX_VALUE` (new test failed before the fix); `[1, 2]` still gives `1`
+- source: docs/backlog/tech-debt/2026-12-12-SB-226-1.md#1
+- added: 2026-12-12
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/LatencyStats.java:24` — `(a + b) / 2` overflows `long` for two large middle values and returns `-1`; found by SB-226, executor, 2026-12-12
+
+Compute the mean of the two middle values without overflow while keeping truncation for non-negative inputs, e.g.
+`a + (b - a) / 2` with `a <= b` (sorted). Keep `LatencyStatsTest` and `LatencyStatsEdgeTest` green unchanged.

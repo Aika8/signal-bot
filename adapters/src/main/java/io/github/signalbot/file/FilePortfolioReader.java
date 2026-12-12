@@ -14,9 +14,12 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /** Reads the portfolio from a hand-edited YAML file. Active when portfolio.source=file. */
 @Component
@@ -38,9 +41,11 @@ public class FilePortfolioReader implements PortfolioReader {
         if (p.totalValueKzt() == null) {
             throw new SourceFailureException(AccountFileLoader.SOURCE, "'portfolio.totalValueKzt' is missing");
         }
-        List<Position> positions = (p.positions() == null ? List.<FilePosition>of() : p.positions()).stream()
-                .map(FilePortfolioReader::toPosition)
+        List<FilePosition> filePositions = p.positions() == null ? List.of() : p.positions();
+        List<Position> positions = IntStream.range(0, filePositions.size())
+                .mapToObj(i -> toPosition(filePositions.get(i), i))
                 .toList();
+        rejectDuplicates(positions);
         Map<Ccy, BigDecimal> fxRates = p.fxRates() == null ? Map.of()
                 : p.fxRates().entrySet().stream()
                         .collect(Collectors.toMap(e -> fxCurrency(e.getKey()), FilePortfolioReader::fxRate));
@@ -67,9 +72,28 @@ public class FilePortfolioReader implements PortfolioReader {
         return entry.getValue();
     }
 
-    private static Position toPosition(FilePosition f) {
+    /** Every consumer looks a symbol up with findFirst, so a second line for the same symbol would be invisible (D-001). */
+    private static void rejectDuplicates(List<Position> positions) {
+        Set<String> seen = new HashSet<>();
+        for (Position position : positions) {
+            if (!seen.add(position.secCode())) {
+                throw new SourceFailureException(AccountFileLoader.SOURCE,
+                        "'positions[]' lists " + position.secCode() + " twice");
+            }
+        }
+    }
+
+    private static Position toPosition(FilePosition f, int index) {
         if (f == null) {
             throw new SourceFailureException(AccountFileLoader.SOURCE, "'positions[]' has an empty entry");
+        }
+        if (f.secCode() == null || f.secCode().isBlank()) {
+            throw new SourceFailureException(AccountFileLoader.SOURCE,
+                    "'positions[].secCode' is missing or blank at index " + index);
+        }
+        if (f.quantity() == null || f.quantity().signum() <= 0) {
+            throw new SourceFailureException(AccountFileLoader.SOURCE,
+                    "'positions[].quantity' is missing or not positive for " + f.secCode());
         }
         if (f.avgEntryPrice() == null) {
             throw new SourceFailureException(AccountFileLoader.SOURCE,
