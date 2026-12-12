@@ -276,3 +276,15 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: issue#311#1 «A zero-priced tick becomes the T1 reference and makes later ticks throw»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261212-4 ← docs/backlog/tech-debt/2026-12-12-SB-221-1.md#1 «Keep the news `since` mark per symbol and do not advance it for a symbol whose poll failed»
 - left for Aika: docs/backlog/tech-debt/2026-12-12-SB-222-1.md#1 «Stop the skip check from flagging Java calls to a method named pending»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_backlog.py is protected, visual, or build/test/contract configuration
+- accepted: AUTO-20261212-5 ← docs/backlog/proposals/2026-12-12-analyst.md#1 «Two verdicts handled at the same time cannot both pass the trade, position and cash limits»
+- accepted: AUTO-20261212-6 ← docs/backlog/proposals/2026-12-12-analyst.md#2 «A BUY confirmed after the daily loss stop was hit is refused at the fill»
+- accepted: AUTO-20261212-7 ← docs/backlog/proposals/2026-12-12-analyst.md#3 «In AUTO, a fill the service refuses reaches the operator»
+- accepted: AUTO-20261212-8 ← docs/backlog/proposals/2026-12-12-analyst.md#4 «A file-portfolio position without a symbol or a positive quantity, or listed twice, is a source failure»
+- accepted: AUTO-20261212-9 ← docs/backlog/proposals/2026-12-12-analyst.md#5 «A test keeps README's migration table in step with the Flyway folder»
+- left for Aika: issue#319#1 «Dedupe the cash-currency source-failure fix: issue #292 vs SB-224-1»: path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration
+- accepted: AUTO-20261212-10 ← docs/backlog/tech-debt/2026-12-12-SB-224-1.md#1 «Fail the cash source on an unknown or missing cash currency»
+- accepted: AUTO-20261212-11 ← docs/backlog/proposals/2026-12-12-user.md#1 «A failure after Claude's verdict says what the verdict was and that nothing was submitted»
+- accepted: AUTO-20261212-12 ← docs/backlog/proposals/2026-12-12-user.md#2 «An exit alert whose SELL prompt cannot follow says so»
+- accepted: AUTO-20261212-13 ← docs/backlog/proposals/2026-12-12-user.md#3 «A fill refused by a risk rule says "Refused" and that the trade is closed, not "Fill failed"»
+- accepted: AUTO-20261212-14 ← docs/backlog/proposals/2026-12-12-user.md#4 «A verdict Claude gave no reason for says so instead of an empty line»
+- accepted: AUTO-20261212-15 ← docs/backlog/proposals/2026-12-12-user.md#5 «/portfolio and /pnl also answer when Telegram sends them as "/portfolio@BotName" or in capitals»
