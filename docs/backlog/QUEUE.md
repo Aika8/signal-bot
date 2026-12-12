@@ -5512,3 +5512,19 @@ What to do:
    (решено без Aika, summary 2026-12-11); undo: revert this bullet and requeue AUTO-20261209-29". Do not touch any
    `D-NNN` entry. Change no other file.
 4. In the PR description say that it replaces AUTO-20261209-29 and that issue #263 can be closed.
+
+### AUTO-20261212-4 — Keep the news `since` mark per symbol and do not advance it for a symbol whose poll failed
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/NewsPollerRetryTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.NewsPoller*'`
+- expect: green; a headline for a symbol whose `newsSince` threw, published inside the failed poll's window, is dispatched on the next successful poll (the new test fails before the fix); symbols that did not fail advance as before; `NewsPollerTest` stays unchanged except the assertions of `sinceMovesForwardForEverySymbolAfterAPollEvenWhenOneFailed` and `newsOfTheFailedSymbolPublishedBetweenTwoPollsIsLostOnTheNextPoll` (name it in `rewrites`)
+- source: docs/backlog/tech-debt/2026-12-12-SB-221-1.md#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java:52` — one `since` for the whole watchlist is set to `now` after every poll, also when the feed threw for a symbol (`:48` only logs), so that symbol's news from the failed window is never requested again and its T2 triggers are silently lost; found by SB-221, executor, 2026-12-12
+
+Replace the single `since` field with a per-symbol map (initial value: the poller's start time). After a successful
+`newsSince` for a symbol, set its mark to the poll's `now`; after a failure, leave it. A symbol that keeps failing
+then asks for a longer window next time, which the feed can answer. Do not add retries inside one poll.

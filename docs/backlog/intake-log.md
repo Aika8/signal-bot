@@ -274,3 +274,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261212-3 ← docs/backlog/proposals/2026-12-12-summary.md#2 «Record AUTO-20261209-29 as already fixed by #222»
 - left for Aika: issue#304#1 «Make CLAUDE.md stop saying there are only two Testcontainers tests»: path CLAUDE.md is protected, visual, or build/test/contract configuration
 - left for Aika: issue#311#1 «A zero-priced tick becomes the T1 reference and makes later ticks throw»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261212-4 ← docs/backlog/tech-debt/2026-12-12-SB-221-1.md#1 «Keep the news `since` mark per symbol and do not advance it for a symbol whose poll failed»
