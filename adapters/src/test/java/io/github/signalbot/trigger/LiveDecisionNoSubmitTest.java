@@ -80,7 +80,7 @@ class LiveDecisionNoSubmitTest {
     LiveDecisionNoSubmitTest() {
         when(dailyPnl.realizedOn(any(LocalDate.class))).thenReturn(BigDecimal.ZERO);
         when(tradeQuery.countBetween(any(), any())).thenReturn(0);
-        when(executions.pending()).thenReturn(List.of());
+        // ExecutionService.pending is unstubbed: a Mockito mock returns an empty list (no PENDING executions).
         givenContextHolding("10");
     }
 
