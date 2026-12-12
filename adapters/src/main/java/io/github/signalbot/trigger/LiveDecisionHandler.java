@@ -234,8 +234,15 @@ public class LiveDecisionHandler {
                 executionService.submit(sell, ExecutionSource.VERDICT, refPrice(sell, ctx));
             }
         } catch (RuntimeException e) {
-            fail(symbol, verdict.action() + " not handled (" + describe(e) + ")", e);
+            // AUTO-20261212-11: Claude did answer; say what it said and that no prompt will follow.
+            fail(symbol, "Claude's " + verdict.action() + quantityLabel(verdict) + " was not handled ("
+                    + describe(e) + "); nothing was submitted and this verdict is dropped", e);
         }
+    }
+
+    private static String quantityLabel(Verdict verdict) {
+        BigDecimal quantity = verdict.quantity();
+        return quantity == null ? "" : " x" + quantity.stripTrailingZeros().toPlainString();
     }
 
     /**
