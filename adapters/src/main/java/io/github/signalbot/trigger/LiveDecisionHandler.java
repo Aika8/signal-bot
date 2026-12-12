@@ -423,9 +423,7 @@ public class LiveDecisionHandler {
         LocalDate today = LocalDate.now(ALMATY);
         Instant dayStart = today.atStartOfDay(ALMATY).toInstant();
         Instant dayEnd = today.plusDays(1).atStartOfDay(ALMATY).toInstant();
-        BigDecimal dailyPnlPct = total.signum() > 0
-                ? dailyPnl.realizedOn(today).divide(total, 6, RoundingMode.HALF_UP)
-                : BigDecimal.ZERO;
+        BigDecimal dailyPnlPct = RiskLimitEvaluator.dailyPnlPct(dailyPnl.realizedOn(today), total);
         // D-009: the gain test uses the price the SELL is submitted at (market first), so a model-written entry below
         // the average entry cannot let a gain-taking SELL escape the holding period (AUTO-20261205-14).
         boolean sellRealizesGain = verdict.action() == Action.SELL

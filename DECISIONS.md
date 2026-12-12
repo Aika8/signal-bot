@@ -964,3 +964,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   stop (needs the fired level stored somewhere after the guard is deleted; touches the guard store); keep the BUY
   PENDING until the exit settles (AUTO would retry it every sweep). Undo: delete the `pendingExitBeforeFill` check in
   `ExecutionService.applyFill`.
+- AUTO-20261212-6: does the daily loss stop also hold when a PENDING BUY is filled? Chosen: yes — `ExecutionService.applyFill`
+  refuses a BUY (row FAILED, reason `daily loss stop …`) when today's realized P&L (Asia/Almaty) is at or below −3 % of
+  the portfolio total, by operator reply and AUTO alike; the rule is `RiskLimitEvaluator.dailyLossStopHit` /
+  `dailyPnlPct`, shared with the verdict-time check. The portfolio is read only on a loss day; a failed read on a loss
+  day refuses the BUY ("could not be checked"). SELLs are never checked; a service built with the older constructors
+  does not check. Not taken: only in AUTO (the README says the limits live in code, not with the operator); leave it
+  (the gap the task describes). Undo: delete the `dailyLossStopBeforeFill` check in `ExecutionService.applyFill`.
