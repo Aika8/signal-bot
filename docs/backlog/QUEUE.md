@@ -5528,3 +5528,177 @@ Why: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java:52` —
 Replace the single `since` field with a per-symbol map (initial value: the poller's start time). After a successful
 `newsSince` for a symbol, set its mark to the poll's `now`; after a failure, leave it. A symbol that keeps failing
 then asks for a longer window next time, which the feed can answer. Do not add retries inside one poll.
+
+### AUTO-20261212-5 — Two verdicts handled at the same time cannot both pass the trade, position and cash limits
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionConcurrentVerdictsTest.java`, `DECISIONS.md`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged. In the new test, 1 trade is already booked today (limit 2) and two BUY verdicts, AAPL and MSFT, are handled on two threads. The AAPL handling is held inside its post-verdict work (its earnings calendar call waits on a latch) while MSFT is handled. Result: `executionService.submit` is called exactly once, and the other verdict is REJECTED with a message containing `Max 2 executed trades`. Before the fix, the test shows two submits. A single verdict is handled exactly as today.
+- source: docs/backlog/proposals/2026-12-12-analyst.md#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `LiveDecisionHandler.handle` reads the PENDING executions once (LiveDecisionHandler.java:184). It then checks the limits against that list (`riskContext`, :435–437, and `spendableKzt`, :349–360) and submits at :224 or :306. Nothing makes this read-check-submit sequence atomic. `SignalDispatcher.dispatch` (SignalDispatcher.java:29–38) calls the handler on the caller's thread, and the debouncer is per symbol. So a price trigger on the Alpaca WebSocket thread (PriceStreamRunner.java:53–62) and a news or earnings trigger on the scheduler thread (NewsPoller.java:35, EarningsPoller.java:77) can be inside `handle` at the same time for two symbols. Each sees the other's BUY as not yet PENDING. Both pass "max 2 trades per day", "max 5 open positions" and the cash cap, and both are submitted. This breaks the README risk limits (README.md:88–94), which count "a trade still waiting for its fill". The window is not tiny: it covers the earnings-calendar REST call and the price-history fallback inside `handleBuy` (:246, :262). This is not the same as issue #288, which is about an exit firing during a verdict. Decided without Aika: how to make the limit check see every other verdict. Options: (a) one lock around the post-verdict part of `handle`; (b) re-read the PENDING rows just before submit (still racy); (c) a database constraint (needs a migration). Chosen (a): one `synchronized` block, no schema change. Verdicts are rare, so a few seconds of waiting costs nothing. Undo by removing the block.
+
+Read `LiveDecisionHandler.handle` and `LiveDecisionPendingLimitsTest`, which shows how the handler is built and how PENDING rows are stubbed. Stub the method by name, as its helper at line 198 does: the backlog path gate reads the call's text as a skip marker. Add `private final Object tradeGate = new Object();`. Wrap everything from `List<ExecutionRow> pending = executionService.pending();` up to and including both `submit` calls in `synchronized (tradeGate) { … }`. The HOLD branch, the context assembly and the Claude call stay outside the lock, so a slow Claude call never blocks another verdict. Do not touch `ExitGuardHandler` or `ExecutionService`. In the new test, the mocked `pending` answers a thread-safe list, and the mocked `submit` adds a row to that list. Turn the earnings blackout on (`RiskProperties` with 2 days) and use a calendar mock that blocks on a latch for AAPL only. Start MSFT once AAPL is waiting, give it up to 500 ms, then release the latch and join both threads with a timeout. Add one bullet under `## Backlog run (December 2026)` in DECISIONS.md with the question, the options, the choice and the undo.
+
+### AUTO-20261212-6 — A BUY confirmed after the daily loss stop was hit is refused at the fill
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/risk/RiskLimitEvaluator.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillDailyLossStopTest.java`, `application/src/test/java/io/github/signalbot/application/risk/DailyLossStopCheckTest.java`, `DECISIONS.md`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.*' && ./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing risk, execution and trigger test unchanged. A PENDING BUY is filled after today's realized P&L has reached −3 % of the total value (realized −31 500 KZT, total 1 000 000 KZT). The fill is refused: the row becomes FAILED, the reason contains `daily loss stop`, nothing is booked and no guard is stored or armed. The same BUY with realized −29 000 KZT, or with realized ≥ 0, fills as today, and with realized ≥ 0 the portfolio is not read. A SELL fill is never checked. When the portfolio read throws on a loss day, the BUY is FAILED with a reason that says the daily loss stop could not be checked. A service built with the existing constructors behaves exactly as today.
+- source: docs/backlog/proposals/2026-12-12-analyst.md#2
+- added: 2026-12-12
+- priority: bug
+
+Why: README.md:95 says that at −3 % "new BUYs are REJECTED until 00:00 Almaty". The stop is checked only when the verdict arrives (`RiskLimitEvaluator.evaluate`, RiskLimitEvaluator.java:28–31; the percentage is computed at LiveDecisionHandler.java:426–428). `ExecutionService.applyFill` (ExecutionService.java:242–267) re-checks the stop price and the hard cap, but not the loss stop. Example: a BUY waits for the operator for up to `execution.timeout` (30 min). Meanwhile a stop exit or a model SELL books a loss past −3 %. The operator then presses Executed, and the BUY is booked on a day the limit says no new BUY may open. The other limits do not have this gap: the trade count and open positions already count PENDING rows (AUTO-20261203-3). Decided without Aika: does the loss stop also hold at the fill? Options: (a) refuse at the fill, by operator reply and AUTO alike; (b) only in AUTO; (c) leave it (today). Chosen (a), because the README says the limits live in code and are not delegated to the operator. It mirrors the other fill-time refusals (AUTO-20261205-17, AUTO-20261211-17). Undo by deleting the check in `applyFill`.
+
+Keep the rule in one place. Add `public boolean dailyLossStopHit(BigDecimal realizedTodayKzt, BigDecimal totalKzt)` to `RiskLimitEvaluator`, plus a static `dailyPnlPct(realized, total)` there. The percentage is computed exactly as LiveDecisionHandler.java:426–428 computes it today: scale 6, HALF_UP, 0 when the total is not positive. Make `evaluate` use the same comparison, and change `LiveDecisionHandler.riskContext` to call `dailyPnlPct` instead of its inline division. In `ExecutionService`, add an `@Autowired` constructor that also takes `ObjectProvider<DailyPnlStore>`, `ObjectProvider<PortfolioReader>` and `RiskLimitEvaluator`. The current `@Autowired` constructor loses the annotation and delegates with `null` ("not checked"). If AUTO-20261211-8 or another task has meanwhile added a constructor, extend that one instead of adding a parallel one. In `applyFill`, for a BUY only, after the existing pre-fill checks and before the transaction, read `realizedOn(LocalDate.now(Asia/Almaty))`. Only when it is negative, read the portfolio total and ask `dailyLossStopHit`. On a hit, mark the row FAILED like `fillWhileExitPending` does. New test files only. Add one bullet under `## Backlog run (December 2026)` in DECISIONS.md.
+
+### AUTO-20261212-7 — In AUTO, a fill the service refuses reaches the operator
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/AutoFillFailedAlertTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, every existing execution test unchanged. In AUTO, a sweep whose fill of execution 12 (BUY AAPL x5) ends FAILED calls `Notifier.alert("AAPL", …)` exactly once. This covers fills at or below the stop, while a protective exit is PENDING, at or below the kept stop, over the hard cap, or when the paper wallet throws. The message contains `12`, `not filled` and the FAILED reason. A later sweep sends nothing more, because the row is no longer PENDING. FILLED, NO_PRICE and EXPIRED outcomes send no such alert. In MANUAL nothing new is sent, because the operator already gets the reply. A notifier that throws is logged and the sweep goes on. Without a Notifier bean the service only logs.
+- source: docs/backlog/proposals/2026-12-12-analyst.md#3
+- added: 2026-12-12
+
+Why: `ExecutionService.sweep` handles every AUTO outcome other than FILLED and NO_PRICE with one INFO log line (ExecutionService.java:210–211). Since AUTO-20261205-17, AUTO-20261206-9, AUTO-20261209-19 and AUTO-20261211-17, the fill refuses a BUY for D-002 / D-003 reasons and marks it FAILED (:244–266, :387–456). In MANUAL the operator reads that reason in the Telegram reply. In AUTO, the unattended mode (D-011), nobody reads the log. A verdict the operator was told about is then silently never booked. D-001 (DECISIONS.md:339–347) says that a failure gets a Telegram alert. AUTO-20261207-5 (queued) notifies a successful auto fill and an expiry, and says explicitly that "a failed or NO_PRICE auto fill calls neither". AUTO-20261211-8 covers only the kept-PENDING exit. So the FAILED case has no owner.
+
+Read `ExecutionService.sweep` and `AutoExitNoPriceTest`, which shows how the service is built with mocks. If AUTO-20261211-8 has merged, it added an `ObjectProvider<Notifier>` to the service, so use that. Otherwise, add an `@Autowired` constructor that also takes `ObjectProvider<Notifier>`. The current `@Autowired` constructor loses the annotation and delegates with `null`, as the chain already does for `positions` and `marketClock`. In `sweep`, when `result.outcome() == Outcome.FAILED`, call `alert(row.symbol(), "AUTO: " + action + " " + symbol + " x" + qty + " (execution " + id + ") not filled: " + result.message() + "; nothing booked")`. Write the quantity with `stripTrailingZeros().toPlainString()`. Catch a `RuntimeException` from the notifier and log it. Change nothing else. New test file only.
+
+### AUTO-20261212-8 — A file-portfolio position without a symbol or a positive quantity, or listed twice, is a source failure
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FilePortfolioReader.java`, `adapters/src/test/java/io/github/signalbot/file/FilePortfolioReaderIdentityTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.*'`
+- expect: green, every existing file test unchanged. Each of the following makes `read()` throw `SourceFailureException` from source `AccountFileLoader.SOURCE`, with a message naming the field and the position's index or symbol: a position with no `secCode` or a blank one; a missing `quantity`; a `quantity` of 0 or below; two positions with the same `secCode`. A valid file reads as today.
+- source: docs/backlog/proposals/2026-12-12-analyst.md#4
+- added: 2026-12-12
+- priority: bug
+
+Why: the file reader checks the hand-edited fields one by one: avgEntryPrice (AUTO-20261210-1), venue and priceCurrency (AUTO-20261211-5), empty entries (AUTO-20261211-15), fxRates keys and values (AUTO-20261211-16, -18). It still passes a missing `secCode` or `quantity` straight into `Position` (FilePortfolioReader.java:80–82), and it never looks for duplicates. Every consumer looks a symbol up with `findFirst` (LiveDecisionHandler.java:448–456, ExitGuardHandler.java:89–95). So with a duplicate, the second line is invisible: the concentration cap sizes from the first line's value only (:338–342), and a fired exit is built for the first line's quantity. With a null quantity, `ExitGuardHandler` builds a SELL with no quantity (ExitGuardHandler.java:77). That SELL fails only at the fill, after the guard has already been deleted. A missing `secCode` gives a position that can never match and that still counts toward "max 5 open positions". D-001: a malformed source throws, it does not become data.
+
+Read `FilePortfolioReader` and `FilePortfolioReaderAvgEntryTest`, which shows how a YAML file is fed to the loader in a test. In `toPosition`, after the null-entry check, refuse a null or blank `secCode` and a null or non-positive `quantity`, in the style of the existing messages (for example `'positions[].quantity' is missing or not positive for AAPL`). In `read`, after mapping, refuse a second position with the same `secCode` (`'positions[]' lists AAPL twice`). Do not change `Position`, the cash reader or any other class. New test file only.
+
+### AUTO-20261212-9 — A test keeps README's migration table in step with the Flyway folder
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/persistence/MigrationTableDocTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.MigrationTableDocTest'`
+- expect: green on today's tree. For every `V<n>__*.sql` file in `src/main/resources/db/migration`, the test finds a table row starting `| V<n> |` in `../README.md`. It fails naming the missing version, and also fails for a row whose version has no file. A self-check feeds the matcher a README text without the `| V7 |` row and sees it fail. A missing migration folder or README fails the test, so it cannot pass by finding nothing.
+- source: docs/backlog/proposals/2026-12-12-analyst.md#5
+- added: 2026-12-12
+
+Why: README.md:152–165 documents each migration (V1–V7), and CLAUDE.md treats migrations as append-only. Queued work will add V8+ (for example the guard and fee changes around AUTO-20261201-3). Nothing ties the table to the folder, so the first new migration can leave the operator's only schema overview silently out of date. This cheap check needs no Docker and no main-code change.
+
+Plain JUnit 5 and `java.nio.file`. Paths are relative to the `adapters` module directory, as Gradle runs tests there. Do not edit README.md, any migration or any build file.
+
+### AUTO-20261212-10 — Fail the cash source on an unknown or missing cash currency
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FileCashReader.java`, `adapters/src/test/java/io/github/signalbot/file/FileCashReaderCurrencyTest.java`, `adapters/src/test/java/io/github/signalbot/file/FileReadersEdgeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.*'`
+- expect: green; the new test (cash `currency: GBP` and an absent `currency` → `SourceFailureException` with source `portfolio-file` naming `cash[].currency`) failed before the fix
+- source: docs/backlog/tech-debt/2026-12-12-SB-224-1.md#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/file/FileCashReader.java:33` — `Ccy.valueOf(c.currency())` lets a hand-edited `GBP` escape as a bare `IllegalArgumentException` and a missing currency as a `NullPointerException`, not a `SourceFailureException` (D-001), unlike `FilePortfolioReader` which maps every enum field; found by SB-224, executor, 2026-12-12
+
+In `FileCashReader`, map the currency the way `FilePortfolioReader.enumField` / `fxCurrency` do: an exact match on
+`Ccy` names, otherwise throw `SourceFailureException(AccountFileLoader.SOURCE, "'cash[].currency' is missing or
+unknown: <value>")`. Add the new test file. In `FileReadersEdgeTest`, only the two tests
+`cashCurrencyGbpEscapesAsBareIllegalArgumentException` and `cashCurrencyMissingEscapesAsBareNullPointerException`
+change their assertions to the new exception.
+
+### AUTO-20261212-11 — A failure after Claude's verdict says what the verdict was and that nothing was submitted
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionLostVerdictTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `LiveDecisionAfterVerdictFailureTest` and `LiveDecisionNoVerdictTextTest` unchanged; the new test, with an engine returning BUY AAPL quantity 5 and `executionService.pending()` throwing `new IllegalStateException("db down")`, sees exactly one alert `NO VERDICT: Claude's BUY x5 was not handled (db down); nothing was submitted and this verdict is dropped`; the same with a SELL quantity 3 says `Claude's SELL x3`; a message-less exception names its class instead of `db down`; the context and decision failures (`context unavailable (…)`, `decision failed (…)`) are byte-for-byte as today
+- source: docs/backlog/proposals/2026-12-12-user.md#1
+- added: 2026-12-12
+- priority: bug
+
+Why: `LiveDecisionHandler.java:225-226` catches any failure after the paid verdict and alerts `NO VERDICT: BUY not handled (db down)`. As the operator I read "NO VERDICT" as "Claude did not answer" (that is what it means at `:164` and `:170`), yet here Claude did answer — BUY, with a quantity and a reason — and I am told neither the quantity nor that no prompt will come. I would wait for an Executed/Skipped prompt that never arrives.
+
+Decided without Aika: keep the `NO VERDICT:` prefix (pinned by `LiveDecisionAfterVerdictFailureTest:105-152` as
+`startsWith("NO VERDICT:")` and `contains("db down")`), change only the rest of the text built at `:226`:
+`"Claude's " + verdict.action() + " x" + verdict.quantity().stripTrailingZeros().toPlainString() + " was not handled
+(" + describe(e) + "); nothing was submitted and this verdict is dropped"`. Use the existing `describe`. Undo by
+restoring the old string. Build the test like `LiveDecisionAfterVerdictFailureTest` (mocked engine, assembler,
+execution service and notifier, capture `notifier.alert`); no live call. Renaming the prefix is listed for Aika below.
+
+### AUTO-20261212-12 — An exit alert whose SELL prompt cannot follow says so
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitAlertNoPromptTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `ExitHandlerFailureTest`, `ExitGuardHandlerTest`, `ExitGuardDeleteFailureTest` and `TrailingExitHandlerTest` unchanged (the `send` summary stays exactly `SELL AAPL now — EXIT_STOP hit at 89 (position not checked)` / `… hit at 89`, and a symbol not held still touches no notifier); the new test shows: a portfolio read throwing `IllegalStateException("broker down")` additionally calls `notifier.alert("AAPL", "no SELL prompt follows: the portfolio could not be read (broker down). The stop guard for AAPL is removed and will not fire again; sell by hand if you hold it.")`; a `submit` throwing `IllegalStateException("db down")` calls `notifier.alert("AAPL", "no SELL prompt follows: the SELL could not be created (db down). The stop guard for AAPL is removed and will not fire again; sell by hand if you hold it.")` and the exception still leaves `handle`; a normal exit calls no `alert`
+- source: docs/backlog/proposals/2026-12-12-user.md#2
+- added: 2026-12-12
+- priority: bug
+
+Why: `ExitGuardHandler.java:61-71`: when the portfolio read fails the alert says `SELL AAPL now — … (position not checked)` and returns without a SELL; `:80-86`: when `submit` throws, the alert has already gone out and nothing follows. In both cases the guard was deleted at `:51-53`, so no later tick re-fires. As the operator I read "SELL AAPL now" and wait for the Executed/Skipped buttons I always get with an exit — they never come, and nothing tells me the stop is now gone.
+
+Decided without Aika: say it with a second, separate `Notifier.alert` (so the pinned `send` text stays), change no
+trading path; undo by removing the two `alert` calls. In the read-failure branch add the alert after `push`; wrap
+the two `submit` calls in try/catch(RuntimeException), alert, then rethrow the same exception
+(`ExitHandlerFailureTest.failedSellSubmitHasAlreadyAlerted` expects it to escape). Take the reason as the message,
+else the exception's simple class name. Use `notifier.getIfAvailable()` (null → log only). Test with Mockito as
+`ExitHandlerFailureTest` does; no live call.
+
+### AUTO-20261212-13 — A fill refused by a risk rule says "Refused" and that the trade is closed, not "Fill failed"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionResult.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/ExecutionRefusedMessageTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing execution and telegram test unchanged (outcome stays `FAILED`, state `FAILED`, `detail` the same reason; `ExecutionResultMessageTest` and `ExecutionFailedReasonTest` keep `Fill failed: … marked FAILED; paper wallet unchanged.` for a wallet failure); the new test shows a BUY filled at or below its stop returns the message `Refused: fill 180 at or below the stop 182.40. Execution 7 is closed (FAILED); nothing was booked and this trade is not taken.`, and the same `Refused: … closed` form for the hard-cap, PENDING-exit and kept-stop refusals
+- source: docs/backlog/proposals/2026-12-12-user.md#3
+- added: 2026-12-12
+
+Why: `ExecutionService.java:388`, `:331`, `:435`, `:450` are deliberate refusals by the D-002/D-003 rules, but all four return `Outcome.FAILED`, which `ExecutionResult.java:36-37` turns into `Fill failed: fill 180 at or below the stop 182.40. Execution 7 marked FAILED; paper wallet unchanged.` — the same words as a crashed database. As the operator I read "failed" as "try again", but the execution is closed (`markFailed`) and `SignalBotTelegramBot.java:147` has already dropped the price question, so a retry gets `already FAILED; nothing changed.`
+
+Decided without Aika: wording only, no rule changes; undo by removing the flag. Add a `boolean refused` component
+to `ExecutionResult` with a 5-argument constructor that passes `false` (every existing `new ExecutionResult(…)`
+compiles unchanged), and in `message()` print the `Refused:` text when `refused` is true. Set it to true only in
+the four refusal methods (`fillAtOrBelowStop`, the hard-cap branch, `fillWhileExitPending`,
+`fillAtOrBelowKeptStop`); `failed(...)` stays as is. Build the test like `BuyFillBelowStopTest` and
+`AddOnBuyBelowKeptStopTest` (mocked stores, no live call).
+
+### AUTO-20261212-14 — A verdict Claude gave no reason for says so instead of an empty line
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramNotifier.java`, `adapters/src/test/java/io/github/signalbot/telegram/TelegramNotifierNoReasonTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing TelegramNotifier test unchanged; the new test sends a HOLD AAPL verdict with rationale `""` and summary `HOLD` and sees `HOLD AAPL\nconfidence: 0.5\n(Claude gave no reason)\nHOLD`; a REJECTED BUY with rationale `"   "` shows `(Claude gave no reason)` on the rationale line; a null rationale the same; a verdict with a rationale is byte-for-byte as today
+- source: docs/backlog/proposals/2026-12-12-user.md#4
+- added: 2026-12-12
+
+Why: `ClaudeVerdictParser.java:69` turns a missing `rationale` into `""` and accepts the verdict, and `TelegramNotifier.java:85` appends it as is. The message then has an empty line exactly where I look for "why" — I cannot tell whether Claude gave no reason or the bot lost it.
+
+Decided without Aika: show `(Claude gave no reason)` for a null or blank rationale, in the verdict body only; do
+not reject such a verdict (that would change the verdict path). Also make the "repeated line" check at `:74` treat a
+blank rationale as no rationale so a blank summary is not compared with it. Undo by restoring `:85`. Test with a
+mocked `TelegramSender` as the existing `TelegramNotifier*Test` files do; no live Telegram call.
+
+### AUTO-20261212-15 — /portfolio and /pnl also answer when Telegram sends them as "/portfolio@BotName" or in capitals
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotCommandFormTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged; the new test shows `/portfolio@SignalBot`, `/Portfolio` and `/PNL` produce exactly the same reply as `/portfolio` / `/pnl`; `/portfolio@SignalBot` while a fill price is awaited still runs the command and keeps the execution waiting; plain text such as `portfolio` (no slash) still gets no reply
+- source: docs/backlog/proposals/2026-12-12-user.md#5
+- added: 2026-12-12
+
+Why: `SignalBotTelegramBot.java:81-89` switches on the exact text, `default -> { /* ignore */ }`. Telegram's command menu sends `/portfolio@<botname>` in a group chat, and a phone keyboard often capitalises the first letter; both are ignored in silence, so as the operator I think the bot is down.
+
+Decided without Aika: before the `switch`, for text starting with `/`, drop everything from the first `@` in the
+first word and lower-case that word; nothing else changes. Undo by removing the normalisation. If AUTO-20261207-7
+(/help, unknown command) has landed, its cases get the same normalisation for free; do not add commands here. Build
+the test like `SignalBotCommandWhileAwaitingTest` (spy bot, stubbed `execute`, mocked sender); no live Telegram call.
