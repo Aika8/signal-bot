@@ -964,3 +964,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   stop (needs the fired level stored somewhere after the guard is deleted; touches the guard store); keep the BUY
   PENDING until the exit settles (AUTO would retry it every sweep). Undo: delete the `pendingExitBeforeFill` check in
   `ExecutionService.applyFill`.
+- **AUTO-20261212-5 — How the limit check of a verdict sees a verdict handled at the same time on another thread
+  (2026-12-12, decided without Aika).** A WebSocket price trigger and a scheduler news or earnings trigger for two
+  symbols could both pass the trade, position and cash limits. Choice: one `synchronized (tradeGate)`
+  block in `LiveDecisionHandler.handle` around the read of the PENDING rows, the limit checks and both `submit` calls;
+  the HOLD branch, the context and the Claude call stay outside. Verdicts are rare, so a few seconds of waiting (the
+  earnings calendar and price history calls inside `handleBuy`) costs nothing. Not taken: re-read the PENDING rows
+  just before submit (still racy); a database constraint (needs a migration). Undo: remove the `synchronized` block
+  and the `tradeGate` field.
