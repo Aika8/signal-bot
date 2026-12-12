@@ -281,3 +281,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261212-7 ← docs/backlog/proposals/2026-12-12-analyst.md#3 «In AUTO, a fill the service refuses reaches the operator»
 - accepted: AUTO-20261212-8 ← docs/backlog/proposals/2026-12-12-analyst.md#4 «A file-portfolio position without a symbol or a positive quantity, or listed twice, is a source failure»
 - accepted: AUTO-20261212-9 ← docs/backlog/proposals/2026-12-12-analyst.md#5 «A test keeps README's migration table in step with the Flyway folder»
+- left for Aika: issue#319#1 «Dedupe the cash-currency source-failure fix: issue #292 vs SB-224-1»: path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration
