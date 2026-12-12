@@ -43,7 +43,7 @@ public class FilePortfolioReader implements PortfolioReader {
                 .toList();
         Map<Ccy, BigDecimal> fxRates = p.fxRates() == null ? Map.of()
                 : p.fxRates().entrySet().stream()
-                        .collect(Collectors.toMap(e -> fxCurrency(e.getKey()), Map.Entry::getValue));
+                        .collect(Collectors.toMap(e -> fxCurrency(e.getKey()), FilePortfolioReader::fxRate));
         return new Portfolio(positions, p.totalValueKzt(), fxRates, p.asOf() != null ? p.asOf() : Instant.now());
     }
 
@@ -56,6 +56,15 @@ public class FilePortfolioReader implements PortfolioReader {
         }
         throw new SourceFailureException(AccountFileLoader.SOURCE,
                 "'portfolio.fxRates' has an unknown currency " + key);
+    }
+
+    /** An fxRates entry with no value in the hand-edited file is a malformed source (D-001), not a raw NPE. */
+    private static BigDecimal fxRate(Map.Entry<String, BigDecimal> entry) {
+        if (entry.getValue() == null) {
+            throw new SourceFailureException(AccountFileLoader.SOURCE,
+                    "'portfolio.fxRates' has no rate for " + entry.getKey());
+        }
+        return entry.getValue();
     }
 
     private static Position toPosition(FilePosition f) {
