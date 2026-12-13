@@ -5878,3 +5878,16 @@ holdings; undo by removing the two branches. Add a 12-argument constructor takin
 `@Autowired` to it); the 11-argument one passes `null`, and `null` means PAPER. When the source is not PAPER, prefix
 the summary with `Source: <SOURCE>\n` and return the `not checked (…)` line from `heldWithoutStop` without reading
 guards. Build as `NightlyReviewUnguardedTest`; no live call.
+
+### AUTO-20261213-11 — Do not retry Alpaca calls on a malformed body (SourceFailureException)
+- status: todo
+- size: S
+- paths: `adapters/src/main/resources/application.yml`, `adapters/src/test/java/io/github/signalbot/config/AlpacaRetryIgnoreTest.java`
+- verify: `./gradlew build`
+- expect: green; the `alpaca` retry instance lists `io.github.signalbot.domain.port.SourceFailureException` under `ignore-exceptions`, as `finnhub` already does
+- source: docs/backlog/tech-debt/2026-12-13-SB-302-1.md#1
+- added: 2026-12-13
+
+Why: `adapters/src/main/resources/application.yml:77` — since SB-302 `AlpacaSnapshotMapper` throws `SourceFailureException` for a snapshot without a usable last trade; `AlpacaMarketDataFeed.snapshot` is `@Retry(name = "alpaca")`, whose instance has no `ignore-exceptions`, so a malformed body is fetched three times (with backoff) before the failure surfaces and counts three times towards the circuit breaker; found by SB-302, executor, 2026-12-13
+
+Add `ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ]` to the `alpaca` retry instance (same as `finnhub`) and a test that binds the configuration and checks the list.
