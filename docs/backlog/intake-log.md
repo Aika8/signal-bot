@@ -294,3 +294,13 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-13
 - left for Aika: issue#329#1 «The exit no-prompt alert says the guard will not fire again even when deleting the stored guard failed»: description empty or longer than ~1500 tokens
 - left for Aika: issue#345#1 «Pin LF line endings for golden test files»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261213-1 ← docs/backlog/proposals/2026-12-13-analyst.md#1 «A BUY is not filled at a last trade older than 15 minutes»
+- accepted: AUTO-20261213-2 ← docs/backlog/proposals/2026-12-13-analyst.md#2 «A skipped or expired protective exit says the shares are now held without a stop»
+- accepted: AUTO-20261213-3 ← docs/backlog/proposals/2026-12-13-analyst.md#3 «The fill's new T1 reference price is not lost to a price tick handled at the same moment»
+- accepted: AUTO-20261213-4 ← issue#349#1 «Stop retrying Alpaca responses that fail to parse»
+- accepted: AUTO-20261213-5 ← docs/backlog/proposals/2026-12-13-user.md#1 «The nightly review keeps the computed day numbers after Claude's written review»
+- accepted: AUTO-20261213-6 ← docs/backlog/proposals/2026-12-13-user.md#2 «No fill falls between two nightly reviews: the review runs after the Almaty day it reports»
+- accepted: AUTO-20261213-7 ← docs/backlog/proposals/2026-12-13-user.md#3 «The nightly review counts refused and failed fills, not only filled, expired and skipped»
+- accepted: AUTO-20261213-8 ← docs/backlog/proposals/2026-12-13-user.md#4 «The nightly review says so when Claude's written review is missing»
+- accepted: AUTO-20261213-9 ← docs/backlog/proposals/2026-12-13-user.md#5 «/pnl still shows today's realized P&L when a market price is unavailable»
+- accepted: AUTO-20261213-10 ← docs/backlog/proposals/2026-12-13-user.md#6 «Under a file or private portfolio, the nightly review names its source and does not flag real holdings as unguarded»
