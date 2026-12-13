@@ -60,7 +60,8 @@ class AlpacaStreamFixtureTest {
                 tick("AAPL", "126.55", "2021-02-22T15:51:44.208Z"),
                 tick("MSFT", "234.51", "2021-02-22T15:51:46.120456789Z"),
                 tick("AAPL", "126.6", "2021-02-22T15:51:47Z"),
-                tick("AAPL", "126.7", "2021-02-22T15:51:49.5Z")), all);
+                tick("AAPL", "126.7", "2021-02-22T15:51:49.5Z"),
+                tick("MSFT", "234.6", "2021-02-22T15:51:52Z")), all);
     }
 
     @Test
@@ -83,6 +84,18 @@ class AlpacaStreamFixtureTest {
         JsonNode objectFrame = frames().get(7);
         assertTrue(objectFrame.isObject());
         assertTrue(decoder.decode(objectFrame).isEmpty());
+    }
+
+    @Test
+    void tradeCancelWithSymbolAndPriceGivesNoTick() throws Exception {
+        JsonNode cancel = frames().get(10);
+        assertTrue(cancel.get(0).hasNonNull("S") && cancel.get(0).hasNonNull("p"));
+        assertTrue(decoder.decode(cancel).isEmpty(), "a trade cancel/error is not a trade");
+    }
+
+    @Test
+    void frameWithCancelAndTradeKeepsOnlyTheTrade() throws Exception {
+        assertTicks(List.of(tick("MSFT", "234.6", "2021-02-22T15:51:52Z")), decoder.decode(frames().get(11)));
     }
 
     @Test
