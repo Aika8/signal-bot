@@ -297,3 +297,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261213-1 ← docs/backlog/proposals/2026-12-13-analyst.md#1 «A BUY is not filled at a last trade older than 15 minutes»
 - accepted: AUTO-20261213-2 ← docs/backlog/proposals/2026-12-13-analyst.md#2 «A skipped or expired protective exit says the shares are now held without a stop»
 - accepted: AUTO-20261213-3 ← docs/backlog/proposals/2026-12-13-analyst.md#3 «The fill's new T1 reference price is not lost to a price tick handled at the same moment»
+- accepted: AUTO-20261213-4 ← issue#349#1 «Stop retrying Alpaca responses that fail to parse»

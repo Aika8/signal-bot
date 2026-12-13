@@ -5758,3 +5758,16 @@ Read `ExecutionService.skip`, `sweep` and `stillHeld` (it reads the `PositionSto
 Why: `onPriceTick` is `synchronized` and does read → compare → `references.put` (TriggerEvaluator.java:43-58), but `setReferencePrice` (TriggerEvaluator.java:39-41) takes no lock. `ExecutionService.applyFill` calls it from the fill thread (ExecutionService.java:334) while `PriceStreamRunner` calls `onPriceTick` from the stream thread (PriceStreamRunner.java:62). A fill that lands between the tick's read and its `put` loses the fill price as the reference, so the next T1 move is measured from a tick, not from the entry. `ExitGuard` had the same read-then-write race and fixed it by locking every writer (ExitGuard.java:23-27); this is the same fix for the evaluator.
 
 Make `setReferencePrice` `synchronized` (same monitor as `onPriceTick`). Do not change the trigger rule or `TriggerSettings`. A lost update cannot be caught reliably by a threaded test, so pin the lock by reflection (both methods synchronized) and pin the sequential behaviour above. New test file only; do not edit existing tests.
+
+### AUTO-20261213-4 — Stop retrying Alpaca responses that fail to parse
+- status: todo
+- size: S
+- paths: `adapters/src/main/resources/application.yml`, `adapters/src/test/java/io/github/signalbot/market/AlpacaRetryConfigTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.AlpacaRetryConfigTest'`
+- expect: green; the test loads the `alpaca` retry instance and shows that `SourceFailureException` is not retried (one attempt), while a transient `RestClientException` is still retried
+- source: issue#349#1
+- added: 2026-12-13
+
+Why: `adapters/src/main/resources/application.yml:77` — the `alpaca` retry has no `ignore-exceptions`. A body that fails to parse is not transient, but since SB-305 `AlpacaClockMapper` throws `SourceFailureException` for one, so each call is tried 3 times and counts toward the `alpaca` circuit breaker. The `finnhub` instance already ignores this exception. Found by SB-305, reviewer, 2026-12-13
+
+In `application.yml`, add `ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ]` to the `alpaca` retry instance, the same way the `finnhub` instance does. Add a new test that pins this setting.
