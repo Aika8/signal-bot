@@ -1,0 +1,15 @@
+Symbol: AAPL
+Trigger: <data>price moved 3.5% within 15m</data>
+Last price: 176.40, prior close: 170.10
+ATR(14): 3.70 (2.1% of last)
+Previous verdict: BUY @ 168.00 (conf 0.62)
+Portfolio total (KZT): 12500000.00
+Positions:
+  - AAPL qty 10 avg 150.25 last 176.40 uPnL% 0.1740
+  - KCEL qty 200 avg 2450 last 2510 uPnL% 0.0245
+Cash: USD=1200.50 KZT=350000.00
+Recent news (24h):
+<news>
+  - Apple unveils ‹new› chip lineup (Reuters)
+  - Analysts raise AAPL target (Bloomberg)
+</news>
