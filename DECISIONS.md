@@ -984,3 +984,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `prevDailyBar.c` that is present but non-numeric or ≤ 0 throws too, while an absent or JSON-`null` one gives
   `priorClose = null`. Not taken: passing zero on (D-001: a price of zero looks like data); treating a malformed prior
   close as absent (hides a broken response). Undo: drop the `signum` check in `AlpacaSnapshotMapper.price`.
+- **AUTO-20261213-6** — When does the nightly review run, so that no fill falls between two reviews? Choice: the
+  `@Scheduled` method is `NightlyReviewJob.runForPreviousDay()` at `0 5 0 * * *` Asia/Almaty, reviewing
+  `LocalDate.now(ALMATY).minusDays(1)` over `[that day 00:00, next day 00:00)`; `run()` keeps reviewing today and is
+  no longer scheduled. Not taken: widening the 23:30 window (it would still miss fills after the run, and overlap the
+  next day's). Undo: move `@Scheduled` back to `run()` with cron `0 30 23 * * *`.
