@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.time.Instant;
-import java.time.OffsetDateTime;
 
 /**
  * US market clock backed by Alpaca {@code /v2/clock}. Increment 3 supports the US
@@ -21,6 +20,7 @@ import java.time.OffsetDateTime;
 public class AlpacaMarketClock implements MarketClock {
 
     private final RestClient trading;
+    private final AlpacaClockMapper mapper = new AlpacaClockMapper();
 
     public AlpacaMarketClock(RestClient alpacaTradingRestClient) {
         this.trading = alpacaTradingRestClient;
@@ -30,28 +30,24 @@ public class AlpacaMarketClock implements MarketClock {
     @Retry(name = "alpaca")
     @CircuitBreaker(name = "alpaca")
     public boolean isOpen(Venue venue, Instant now) {
-        return venue == Venue.US && clock().path("is_open").asBoolean(false);
+        return venue == Venue.US && mapper.isOpen(clock());
     }
 
     @Override
     @Retry(name = "alpaca")
     @CircuitBreaker(name = "alpaca")
     public Instant nextOpen(Venue venue, Instant now) {
-        return parse(clock().path("next_open").asText(""));
+        return mapper.nextOpen(clock());
     }
 
     @Override
     @Retry(name = "alpaca")
     @CircuitBreaker(name = "alpaca")
     public Instant nextClose(Venue venue, Instant now) {
-        return parse(clock().path("next_close").asText(""));
+        return mapper.nextClose(clock());
     }
 
     private JsonNode clock() {
         return trading.get().uri("/v2/clock").retrieve().body(JsonNode.class);
-    }
-
-    private static Instant parse(String rfc3339) {
-        return rfc3339.isBlank() ? Instant.now() : OffsetDateTime.parse(rfc3339).toInstant();
     }
 }
