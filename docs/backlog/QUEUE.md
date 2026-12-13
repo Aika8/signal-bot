@@ -5771,3 +5771,110 @@ Make `setReferencePrice` `synchronized` (same monitor as `onPriceTick`). Do not 
 Why: `adapters/src/main/resources/application.yml:77` — the `alpaca` retry has no `ignore-exceptions`. A body that fails to parse is not transient, but since SB-305 `AlpacaClockMapper` throws `SourceFailureException` for one, so each call is tried 3 times and counts toward the `alpaca` circuit breaker. The `finnhub` instance already ignores this exception. Found by SB-305, reviewer, 2026-12-13
 
 In `application.yml`, add `ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ]` to the `alpaca` retry instance, the same way the `finnhub` instance does. Add a new test that pins this setting.
+
+### AUTO-20261213-5 — The nightly review keeps the computed day numbers after Claude's written review
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewKeepsNumbersTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, 0 failed, every existing review test unchanged; the new test, with a mocked `ClaudeReviewer` returning `A quiet day.`, a portfolio total `5250000`, realized `1234.5` and one trade summary `SELL AAPL x5 @ 120 (realized 21000 KZT)`, shows the stored and pushed review starts with `A quiet day.` and also contains `Portfolio total: `, `Realized P&L today: `, `Fills: `, `Fees KZT (`, the trade line, `Held without a stop: ` and `Trades in R` — each exactly once; without a reviewer the review is exactly today's summary
+- source: docs/backlog/proposals/2026-12-13-user.md#1
+- added: 2026-12-13
+- priority: bug
+
+Why: `NightlyReviewJob.java:106-110`: when Claude is enabled (the live setup, `ClaudeReviewer.java:9`), the pushed review is `r.review(summary) + "\n\n" + computed`, and `computed` (`:99`) is only "Held without a stop" + "Trades in R". The portfolio total, the realized P&L, the fill/expired/skipped counts, the fees and the list of today's trades (`buildSummary`, `:119-141`) reach me only as Claude's 3–6 sentence paraphrase (`ClaudeReviewer.java:13-15`). As the operator I cannot see what the wallet actually booked today, and a number Claude rounds or drops is gone. The class Javadoc (`:38-40`) promises that "the numbers never depend on Claude" — today that holds only for the R block.
+
+Decided without Aika: after Claude's text, append the whole computed `summary` (which already ends with `computed`)
+instead of `computed` alone: `review = r.review(summary) + "\n\n" + summary`. The no-reviewer and Claude-failure
+paths stay as they are (they already push `summary`). Undo by restoring `+ computed`. Fix the Javadoc sentence to
+say all summary lines are appended. `NightlyReviewSplitTest` compares the pushed text with the stored review, so it
+stays green. Build the job as `NightlyReviewExpectancyTest` does (mocked stores, reviewer, sender); no live call.
+
+### AUTO-20261213-6 — No fill falls between two nightly reviews: the review runs after the Almaty day it reports
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewWholeDayTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, 0 failed, every existing review test unchanged (`run()` still reviews today's Almaty date); the new test shows: the `@Scheduled` method found by reflection has cron `${signalbot.trigger.nightly-review-cron:0 5 0 * * *}` and zone `Asia/Almaty`; calling it stores the review under `LocalDate.now(ALMATY).minusDays(1)` and asks `executionStore.latenciesBetween` / `tradeQuery.summariesBetween` for exactly `[yesterday 00:00, today 00:00)` Almaty; `run()` carries no `@Scheduled`
+- source: docs/backlog/proposals/2026-12-13-user.md#2
+- added: 2026-12-13
+- priority: bug
+
+Why: `NightlyReviewJob.java:90-94` runs at 23:30 Almaty and reports the window `[today 00:00, tomorrow 00:00)`. A fill between 23:30 and 24:00 Almaty is after that run and before the next day's window, so it is never in any review: not in "Fills", not in "Trades", not in "Realized P&L today" (which is read at 23:30 from `daily_pnl`, booked by Almaty date at `PaperWalletImpl.java:143`). 23:30 Almaty is 13:30 New York in winter — the middle of the US session, so that half-hour is a busy one, not a quiet one. As the operator I would compare the review with `/pnl` the next morning and find trades that no evening message mentioned.
+
+Decided without Aika: move the schedule to 00:05 Almaty and report the day that just ended; undo by moving
+`@Scheduled` back to `run()` with the old cron. Split `run()` into `run()` (unchanged behaviour: reviews
+`LocalDate.now(ALMATY)`, used by the existing tests) and `review(LocalDate day)` holding today's body; add
+`@Scheduled(cron = "${signalbot.trigger.nightly-review-cron:0 5 0 * * *}", zone = "Asia/Almaty") public void
+runForPreviousDay() { review(LocalDate.now(ALMATY).minusDays(1)); }` and remove `@Scheduled` from `run()`. Text,
+storage and push stay the same (the "Date:" line names the reviewed day). Update the class Javadoc ("at 00:05
+Almaty, the day that just ended"). Do not touch the per-day risk limits or `/pnl`. Build as
+`NightlyReviewExpectancyTest`; no live call.
+
+### AUTO-20261213-7 — The nightly review counts refused and failed fills, not only filled, expired and skipped
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewFailedCountTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, 0 failed, every existing review test unchanged; with `countInStateBetween(FAILED, …)` returning 2, EXPIRED 1, SKIPPED 0 and three latencies, the summary has the line `Fills: 3, EXPIRED: 1, SKIPPED: 0, FAILED or refused: 2`; with FAILED 0 the line ends `, FAILED or refused: 0`
+- source: docs/backlog/proposals/2026-12-13-user.md#3
+- added: 2026-12-13
+
+Why: `NightlyReviewJob.java:126-129` prints `Fills: n, EXPIRED: n, SKIPPED: n`. An execution refused at the fill — at or below its stop, over the 2 % hard cap, after the daily loss stop, a wallet error — ends in state FAILED (`ExecutionResult.java:24-25`, `markFailed` in `ExecutionService`), and nothing in the review counts it. As the operator I pressed Executed, got a refusal in the chat, and the evening review says the day had one fill and nothing else, as if the refused trade never existed.
+
+Append `", FAILED or refused: " + executionStore.countInStateBetween(ExecutionState.FAILED, dayStart, dayEnd)` to
+that line; `ExecutionState.FAILED` and `countInStateBetween` already exist. Nothing else changes. Decided without
+Aika: one label for both, because the state does not tell them apart; undo by removing the append. Build as
+`NightlyReviewSlippageTest` does; no live call.
+
+### AUTO-20261213-8 — The nightly review says so when Claude's written review is missing
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewNoClaudeTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, 0 failed, every existing review test unchanged; with a `ClaudeReviewer` whose `review` throws `new IllegalStateException("timeout")`, the stored and pushed review starts with `Claude's written review is unavailable tonight (timeout); the numbers below are complete.\n\n` followed by the unchanged summary; a message-less exception names its simple class name; with no reviewer bean at all, or with a working reviewer, no such line appears
+- source: docs/backlog/proposals/2026-12-13-user.md#4
+- added: 2026-12-13
+
+Why: `NightlyReviewJob.java:107-113`: when the Claude call fails, the job logs a WARN and pushes the raw summary as if nothing happened. On a normal evening I get a short written review; on a failed one I get a bare list of `Date:` / `Portfolio total:` lines with no word on why. As the operator I cannot tell a broken reviewer from a changed format, and nobody reads the WARN.
+
+Decided without Aika: one leading line only on a failed call, not when Claude is switched off (then the bare summary
+is the expected format); undo by removing the line. Reuse the class's existing `reason(RuntimeException)` helper
+(catch `RuntimeException` as the reason source; keep the existing `catch (Exception e)` for anything else, with the
+class name). Build as `NightlyReviewExpectancyTest`; no live call.
+
+### AUTO-20261213-9 — /pnl still shows today's realized P&L when a market price is unavailable
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotPnlWithoutPriceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, 0 failed, every existing telegram test unchanged (`SignalBotCommandFailureTest` keeps `⚠️ /portfolio unavailable: alpaca: down` and the internal-error texts); the new test, with `accountQuery.snapshot()` throwing `new SourceFailureException("alpaca", "down")` and `dailyPnl.realizedOn(any())` returning `1234.5`, shows `/pnl` sends `Paper P&L — total unavailable (alpaca: down)\nRealized today: 1234.50 KZT` (with a real `PaperStateFormatter`); if `realizedOn` also throws, the reply is today's `⚠️ /pnl unavailable: alpaca: down`; under a FILE source the reply keeps the `Source: FILE\n` prefix
+- source: docs/backlog/proposals/2026-12-13-user.md#5
+- added: 2026-12-13
+
+Why: `SignalBotTelegramBot.java:86-93`: `/pnl` evaluates `accountQuery.snapshot()` first; one symbol without a last price makes the paper reader throw (`PaperPortfolioReader.java:94-96`, by design) and the whole reply becomes `⚠️ /pnl unavailable: …`. "Realized today" comes from `daily_pnl` (`DailyPnlStore.java:19-27`) and needs no price at all. As the operator, the moment the feed stutters is exactly when I want to know how today's closed trades went and how close I am to the daily loss stop.
+
+Decided without Aika: only `/pnl`, only on `SourceFailureException` (an internal error keeps its generic reply);
+undo by removing the branch. Add `formatPnlRealizedOnly(BigDecimal realizedToday, String reason)` to
+`PaperStateFormatter` (reuse its private `money`). In the bot's `SourceFailureException` catch, when `text` is
+`/pnl`, try `dailyPnl.realizedOn(LocalDate.now(ALMATY))` and send `pnlSourcePrefix() + formatPnlRealizedOnly(…,
+e.getMessage()) + pnlSourceNote()`; if that read throws, send today's text. `/portfolio` is AUTO-20261206-6's, do not
+touch it. Build like `SignalBotCommandFailureTest`; no live Telegram call.
+
+### AUTO-20261213-10 — Under a file or private portfolio, the nightly review names its source and does not flag real holdings as unguarded
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewSourceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, 0 failed, every existing review test unchanged (they use the 10- and 11-argument constructors, which behave as PAPER); the new test, built with `new PortfolioProperties(PortfolioSource.FILE, …)` and a file portfolio holding `XYZ` with no stored guard, shows the summary starts `Source: FILE\nDate: …`, contains `Held without a stop: not checked (portfolio source FILE; stops guard paper-wallet positions only)\n` and does not contain `XYZ (qty`; with `PortfolioSource.PAPER` the summary has no `Source:` line and the held check works as today
+- source: docs/backlog/proposals/2026-12-13-user.md#6
+- added: 2026-12-13
+- priority: bug
+
+Why: `NightlyReviewJob.java:124` and `:160` read `PortfolioReader`, which under `signalbot.portfolio.source=file` is the file reader (`FilePortfolioReader`), while stop guards are armed only at paper fills and `Realized P&L today` comes from the paper wallet (`:125`, `PaperWalletImpl.java:143`). So every real holding in my file is listed every night as `Held without a stop: XYZ (qty 10)` — a false alarm I learn to ignore — and the total and the realized P&L belong to two different accounts with no word about it. `/pnl` and `/portfolio` already say their source (AUTO-20261211-10, `SignalBotTelegramBot.java:102-122`); the evening review does not.
+
+Decided without Aika: say the source and skip the held check outside PAPER rather than compare paper guards with real
+holdings; undo by removing the two branches. Add a 12-argument constructor taking `PortfolioProperties` (move
+`@Autowired` to it); the 11-argument one passes `null`, and `null` means PAPER. When the source is not PAPER, prefix
+the summary with `Source: <SOURCE>\n` and return the `not checked (…)` line from `heldWithoutStop` without reading
+guards. Build as `NightlyReviewUnguardedTest`; no live call.
