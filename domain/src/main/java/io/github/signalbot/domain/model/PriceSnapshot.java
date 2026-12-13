@@ -9,7 +9,7 @@ import java.time.Instant;
  * @param symbol     instrument symbol
  * @param last       last traded price
  * @param priorClose previous session close
- * @param ts         when the snapshot was taken
+ * @param ts         time of the last trade the price comes from (the adapter's latest trade time)
  */
 public record PriceSnapshot(
         String symbol,

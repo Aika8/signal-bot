@@ -47,6 +47,11 @@ public class ExecutionService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ExecutionService.class);
     private static final ZoneId ALMATY = ZoneId.of("Asia/Almaty");
+    /**
+     * The oldest last trade a BUY may be filled at (AUTO-20261213-1): the verdict's own TTL. An older trade (a halt, a
+     * thin feed, the first seconds after the open) is treated as no price. SELLs are not limited.
+     */
+    static final Duration MAX_BUY_LAST_PRICE_AGE = Duration.ofMinutes(15);
 
     private final ExecutionStore store;
     private final PaperWallet paperWallet;
@@ -191,6 +196,14 @@ public class ExecutionService {
         if (snapshot == null || snapshot.last() == null) {
             LOG.warn("No last price for {}; cannot fill execution {}", row.get().symbol(), id);
             return new ExecutionResult(id, Outcome.NO_PRICE, ExecutionState.PENDING, null, null);
+        }
+        if (row.get().action() == Action.BUY && snapshot.ts() != null) {
+            Duration priceAge = Duration.between(snapshot.ts(), Instant.now());
+            if (priceAge.compareTo(MAX_BUY_LAST_PRICE_AGE) > 0) {
+                LOG.warn("Last trade of {} is {} old (over {}); not filling BUY execution {} at it",
+                        row.get().symbol(), priceAge, MAX_BUY_LAST_PRICE_AGE, id);
+                return new ExecutionResult(id, Outcome.NO_PRICE, ExecutionState.PENDING, null, null);
+            }
         }
         return applyFill(row.get(), snapshot.last());
     }
