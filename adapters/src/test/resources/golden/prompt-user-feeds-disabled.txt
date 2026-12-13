@@ -1,0 +1,9 @@
+Symbol: NVDA
+Trigger: <data>earnings in 2 days</data>
+Last price: not available (no market-data feed configured)
+ATR(14): not available
+Previous verdict: none
+Portfolio total (KZT): n/a
+Positions: not available
+Cash: none
+Recent news (24h): not available (no news feed configured)

@@ -1,0 +1,9 @@
+Symbol: MSFT
+Trigger: <data>news</data>
+Last price: 410.00, prior close: 405.50
+ATR(14): not available
+Previous verdict: none
+Portfolio total (KZT): 0.00
+Positions: none
+Cash: none
+Recent news (24h): none
