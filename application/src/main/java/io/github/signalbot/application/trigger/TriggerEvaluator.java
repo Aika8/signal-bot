@@ -35,8 +35,12 @@ public final class TriggerEvaluator {
         this.settings = settings;
     }
 
-    /** Sets the reference price a price move is measured against (e.g. after a verdict). */
-    public void setReferencePrice(String symbol, BigDecimal price, Instant at) {
+    /**
+     * Sets the reference price a price move is measured against (e.g. after a verdict or a fill).
+     * Synchronized on the same monitor as {@link #onPriceTick}: a tick does read, compare, then write the
+     * reference, and a fill landing between its read and its write would otherwise lose the fill price.
+     */
+    public synchronized void setReferencePrice(String symbol, BigDecimal price, Instant at) {
         references.put(symbol, new PriceRef(price, at));
     }
 
