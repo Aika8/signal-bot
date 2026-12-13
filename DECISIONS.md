@@ -989,3 +989,7 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `prevDailyBar.c` that is present but non-numeric or ≤ 0 throws too, while an absent or JSON-`null` one gives
   `priorClose = null`. Not taken: passing zero on (D-001: a price of zero looks like data); treating a malformed prior
   close as absent (hides a broken response). Undo: drop the `signum` check in `AlpacaSnapshotMapper.price`.
+- AUTO-20261213-5: what follows Claude's nightly review text? The whole computed summary (portfolio total, realized
+  P&L, counts, fees, today's trades, "Held without a stop", "Trades in R"), not only the last two sections, so every
+  booked number reaches the operator verbatim. Not taken: keep `+ computed` (numbers only as Claude's paraphrase).
+  Undo: restore `+ computed` in `NightlyReviewJob.run`.
