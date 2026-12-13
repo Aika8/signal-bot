@@ -979,3 +979,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   earnings calendar and price history calls inside `handleBuy`) costs nothing. Not taken: re-read the PENDING rows
   just before submit (still racy); a database constraint (needs a migration). Undo: remove the `synchronized` block
   and the `tradeGate` field.
+- **SB-302** — Is a snapshot price of zero or below data, and is a present-but-malformed `prevDailyBar.c` a
+  failure? Choice: `latestTrade.p` ≤ 0 throws `SourceFailureException("alpaca", …)` like a missing price; a
+  `prevDailyBar.c` that is present but non-numeric or ≤ 0 throws too, while an absent or JSON-`null` one gives
+  `priorClose = null`. Not taken: passing zero on (D-001: a price of zero looks like data); treating a malformed prior
+  close as absent (hides a broken response). Undo: drop the `signum` check in `AlpacaSnapshotMapper.price`.
