@@ -293,3 +293,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-12-13
 - left for Aika: issue#329#1 «The exit no-prompt alert says the guard will not fire again even when deleting the stored guard failed»: description empty or longer than ~1500 tokens
+- left for Aika: issue#345#1 «Pin LF line endings for golden test files»: description empty or longer than ~1500 tokens
