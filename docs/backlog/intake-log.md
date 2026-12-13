@@ -294,3 +294,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-13
 - left for Aika: issue#329#1 «The exit no-prompt alert says the guard will not fire again even when deleting the stored guard failed»: description empty or longer than ~1500 tokens
 - left for Aika: issue#345#1 «Pin LF line endings for golden test files»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261213-1 ← docs/backlog/proposals/2026-12-13-analyst.md#1 «A BUY is not filled at a last trade older than 15 minutes»
+- accepted: AUTO-20261213-2 ← docs/backlog/proposals/2026-12-13-analyst.md#2 «A skipped or expired protective exit says the shares are now held without a stop»
+- accepted: AUTO-20261213-3 ← docs/backlog/proposals/2026-12-13-analyst.md#3 «The fill's new T1 reference price is not lost to a price tick handled at the same moment»
