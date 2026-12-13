@@ -67,6 +67,7 @@ public class ExitGuardHandler {
             LOG.error("Exit {} for {}: portfolio read failed; alerting without a position check",
                     signal.type(), symbol, e);
             push(symbol, signal, " (position not checked)");
+            alertNoPrompt(symbol, "the portfolio could not be read", e);
             return;
         }
         if (held == null) {
@@ -77,12 +78,39 @@ public class ExitGuardHandler {
         Verdict sell = new Verdict(symbol, Action.SELL, held.quantity(), signal.triggerPrice(),
                 null, null, 1.0, signal.type() + " hit at " + signal.triggerPrice(),
                 Instant.now().plus(Duration.ofMinutes(15)));
-        if (signal.suggestedLimit() == null) {
-            executionService.submit(sell, ExecutionSource.EXIT, signal.triggerPrice());
+        try {
+            if (signal.suggestedLimit() == null) {
+                executionService.submit(sell, ExecutionSource.EXIT, signal.triggerPrice());
+            } else {
+                // EXIT_TRAIL (D-004): ref = breakout price, suggested limit = breakout − spread, stored with the row.
+                executionService.submit(sell, ExecutionSource.EXIT, signal.triggerPrice(), null,
+                        signal.suggestedLimit());
+            }
+        } catch (RuntimeException e) {
+            // AUTO-20261212-12: the "SELL now" alert is already out; tell the operator no prompt follows.
+            alertNoPrompt(symbol, "the SELL could not be created", e);
+            throw e;
+        }
+    }
+
+    /**
+     * AUTO-20261212-12: a separate alert (the pinned {@code send} text stays) saying no SELL prompt follows and
+     * that the guard, already deleted, will not fire again.
+     */
+    private void alertNoPrompt(String symbol, String what, RuntimeException cause) {
+        String reason = cause.getMessage() != null && !cause.getMessage().isBlank()
+                ? cause.getMessage() : cause.getClass().getSimpleName();
+        String message = "no SELL prompt follows: " + what + " (" + reason + "). The stop guard for " + symbol
+                + " is removed and will not fire again; sell by hand if you hold it.";
+        Notifier n = notifier.getIfAvailable();
+        if (n != null) {
+            try {
+                n.alert(symbol, message);
+            } catch (RuntimeException alertFailure) {
+                LOG.error("Exit for {}: the no-prompt alert failed: {}", symbol, message, alertFailure);
+            }
         } else {
-            // EXIT_TRAIL (D-004): ref = breakout price, suggested limit = breakout − spread, stored with the row.
-            executionService.submit(sell, ExecutionSource.EXIT, signal.triggerPrice(), null,
-                    signal.suggestedLimit());
+            LOG.info("{}: {}", symbol, message);
         }
     }
 

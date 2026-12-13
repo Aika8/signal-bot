@@ -290,3 +290,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261212-15 ← docs/backlog/proposals/2026-12-12-user.md#5 «/portfolio and /pnl also answer when Telegram sends them as "/portfolio@BotName" or in capitals»
 - accepted: AUTO-20261212-16 ← docs/backlog/tech-debt/2026-12-12-SB-226-1.md#1 «Make the even-sample latency median overflow-safe»
 - left for Aika: docs/backlog/tech-debt/2026-12-12-AUTO-20261212-11-1.md#1 «Stop the skip-marker gate from flagging a call to a method named `pending`»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_backlog.py is protected, visual, or build/test/contract configuration
+
+## 2026-12-13
+- left for Aika: issue#329#1 «The exit no-prompt alert says the guard will not fire again even when deleting the stored guard failed»: description empty or longer than ~1500 tokens
