@@ -312,3 +312,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261214-2 ← docs/backlog/tech-debt/2026-12-14-SB-307-1.md#1 «Do not fire two NEWS triggers for the same Finnhub news item»
 - accepted: AUTO-20261214-3 ← docs/backlog/tech-debt/2026-12-14-SB-308-1.md#1 «Decide how Finnhub earnings dates with a time part are read»
 - accepted: AUTO-20261214-4 ← issue#366#1 «Pin that ScreenRunner Finnhub HTTP errors never carry the token»
+- accepted: AUTO-20261214-5 ← issue#372#1 «Make TickerCikMapper reject trailing content and duplicate JSON keys»

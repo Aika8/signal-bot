@@ -5985,3 +5985,16 @@ Finnhub documents `date` as a plain date, so today's strict reading may be right
 Why: `adapters/src/main/java/io/github/signalbot/screen/ScreenRunner.java:109` — `nextEarnings` sends the Finnhub token as a query parameter, but no test pins that its HTTP errors leave the token out (SB-309 covered only `FinnhubNewsFeed` and `FinnhubEarningsCalendar`). A later custom status handler that puts the URI in the message would leak it unnoticed. Found by SB-309, reviewer, 2026-12-14
 
 Write a test that works like `FinnhubTokenLeakTest` (MockRestServiceServer, no network) for `ScreenRunner.nextEarnings`, following how `ScreenRunnerEarningsWindowTest` builds the runner. Do not change production code unless the test finds a leak; if it does, record that as a finding.
+
+### AUTO-20261214-5 — Make TickerCikMapper reject trailing content and duplicate JSON keys
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/edgar/TickerCikMapper.java`, `adapters/src/test/java/io/github/signalbot/edgar/TickerCikMapperStrictJsonTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.edgar.TickerCikMapper*'`
+- expect: green; `{} garbage` and `{"0":{"cik_str":1,"ticker":"A"},"0":{"cik_str":2,"ticker":"A"}}` each throw `SourceFailureException("edgar", …)`; the new test failed before the fix
+- source: issue#372#1
+- added: 2026-12-14
+
+Why: `adapters/src/main/java/io/github/signalbot/edgar/TickerCikMapper.java:45`: the default `ObjectMapper` ignores tokens after the root value and lets a later duplicate key win silently, so a corrupted `company_tickers.json` can become data ("no companies", or a CIK silently replaced) instead of a source failure (D-001). Found by SB-408, reviewer, 2026-12-14
+
+Configure the mapper's `ObjectMapper` with `DeserializationFeature.FAIL_ON_TRAILING_TOKENS` and `JsonParser.Feature.STRICT_DUPLICATE_DETECTION`, and map the resulting `JsonProcessingException` to `SourceFailureException` as the code already does. Add the two cases above in a new test file. Do not edit `TickerCikMapperTest`.
