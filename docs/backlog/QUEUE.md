@@ -6228,3 +6228,17 @@ otherwise ignore as today. Nothing else changes. If the "only the configured cha
 replacement) is merged first, its foreign-chat check stays first and foreign chats still get no reply. Decided
 without Aika: answer only non-command text, so ordinary chat noise from the operator is the only extra reply; undo
 by restoring the empty branch. Build as `SignalBotCommandWhileAwaitingTest`; no live call.
+
+### AUTO-20261214-19 — Keep genuine same-key insider lots apart when applying a Form 4/A
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java`, `application/src/test/java/io/github/signalbot/application/insider/InsiderBuysAmendmentLotsTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.insider.InsiderBuysAmendmentLotsTest'`
+- expect: green; the new test failed before the fix. Two `P` lots for one issuer and owner on one date with equal shares but different prices, plus a Form 4/A that restates both, give two purchases (the amended ones), not one; the summed `valueUsd` equals both lots
+- source: issue#380#1
+- added: 2026-12-14
+- priority: bug
+
+Why: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java:45-63`: the amendment key is (issuer, owner, date, shares). Every original with that key collapses into one slot, and only the last amendment with that key is kept. Two real lots of the same size on the same day therefore turn into one row whenever an amendment touches them, and the insider purchase value is undercounted. Found by SB-405, reviewer, 2026-12-14
+
+Change how `openMarketPurchases` applies amendments so that N amended lines with one key replace the originals with that key as a group: N amendments in, N rows out. Keep the current behaviour for a single amendment replacing a single original. If changing the key or the grouping is a trade-rule question, record the choice under `## Backlog run (December 2026)` in DECISIONS.md. Coordinate with the #377 task (a Form 4/A that corrects the share count), which touches the same key.
