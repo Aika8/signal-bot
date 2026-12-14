@@ -6024,3 +6024,221 @@ When `sharesOwnedFollowingTransaction` is absent, decide how to treat `valueOwne
 Why: `adapters/src/main/java/io/github/signalbot/edgar/TickerCikMapper.java:95-97`: the 10-digit check runs on the raw text, so a valid CIK with extra leading zeros is rejected as a source failure. SEC sends `cik_str` as a number, so the risk is low. Found by SB-408, reviewer, 2026-12-14.
 
 In `cik(key, node)`, strip leading zeros before the `[0-9]{1,10}` length check, but keep rejecting an all-zero value. Pin the new behaviour in a new test file, without editing `TickerCikMapperTest`.
+
+### AUTO-20261214-8 — Decide how a Form 4/A that corrects the share count replaces its original
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java`, `application/src/test/java/io/github/signalbot/application/insider/InsiderBuysAmendedSharesTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.insider.InsiderBuysAmendedSharesTest'`
+- expect: green; an original P of 100 shares and a Form 4/A for the same issuer, owner and date reporting 120 shares yield the outcome recorded in DECISIONS.md (at most one purchase, not two); the new test failed before the change
+- source: issue#377#1
+- added: 2026-12-14
+
+Why: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java:98-101` — the amendment key includes `shares` (SB-405 spec), so an amendment that corrects the share count matches no original and both rows stay as purchases, double-counting the insider buy value; found by SB-405, reviewer, 2026-12-14
+
+Pick a key for amendments that still finds the original when the share count is corrected (for example issuer + owner + date + accession lineage, or issuer + owner + date when exactly one original exists). Record the choice under "Backlog run (December 2026)" in DECISIONS.md and pin it with a new test file. Do not edit `InsiderBuysTest`.
+
+### AUTO-20261214-9 — A BUY refused for a stale last trade says the trade is too old, not "No last price available"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionResult.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/StaleLastPriceMessageTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.StaleLastPriceMessageTest' --tests 'io.github.signalbot.execution.ExecutionResultMessageTest' --tests 'io.github.signalbot.execution.StaleLastPriceFillTest'`
+- expect: green, 0 skipped; "ok" on a BUY whose last trade is 40 minutes old returns outcome `NO_PRICE`, state `PENDING`, and a `message()` that names the symbol, says the last trade is too old (its age in whole minutes and the 15-minute limit) and still ends with "Reply with a price."; a snapshot with no price still gives exactly "No last price available; not filled. Reply with a price."; `ExecutionResultMessageTest` and `StaleLastPriceFillTest` are unchanged and green
+- source: docs/backlog/proposals/2026-12-14-analyst.md#1
+- added: 2026-12-14
+
+Why: AUTO-20261213-1 (ExecutionService.java:200-207) refuses a BUY fill at a last trade older than `MAX_BUY_LAST_PRICE_AGE` by returning `NO_PRICE` with `detail` null, so the operator reads "No last price available" (ExecutionResult.java:42) although a price exists and was refused for its age; the AUTO sweep logs the same false sentence ("AUTO fill of execution …: No last price available…"). The operator would think the feed is down.
+
+What to do:
+1. Read `ExecutionService.fillAtLastPrice`, `ExecutionResult.message()`, `ExecutionResultMessageTest` (pins the
+   NO_PRICE text with `detail` null — that must not change) and `StaleLastPriceFillTest` (how a stale snapshot is
+   faked). `SignalBotTelegramBot` (line ~128) keeps waiting for a typed price on any `NO_PRICE`; do not touch it.
+2. In `fillAtLastPrice`, for the stale-BUY branch only, pass a `detail` such as
+   "last trade of AAPL is 40 min old (limit 15 min)" (minutes rounded down; the limit from `MAX_BUY_LAST_PRICE_AGE`).
+   The no-snapshot branch keeps `detail` null.
+3. In `ExecutionResult.message()`, `NO_PRICE` with a non-blank `detail` returns
+   `"Not filled: " + detail + ". Reply with a price."`; with null or blank `detail` the text stays exactly as today.
+   No new `Outcome` constant (callers switch on it).
+4. New test file only; do not edit an existing test. Add one bullet to `## Backlog run (December 2026)` in
+   `DECISIONS.md`: the stale-price refusal carries its reason in `detail`; undo by passing `null` again.
+
+### AUTO-20261214-10 — The 15-minute verdict lifetime lives in one constant
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/decision/ClaudeVerdictParser.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/VerdictTtlOneValueTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.VerdictTtlOneValueTest' --tests 'io.github.signalbot.execution.StaleLastPriceFillTest'`
+- expect: green; the test asserts `ExecutionService.MAX_BUY_LAST_PRICE_AGE` is the same `Duration` as `ClaudeVerdictParser.VERDICT_TTL`, and that the `Verdict` built for a fill gets `expiresAt = fill time + VERDICT_TTL`; `grep -n 'ofMinutes(15)' adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java` prints nothing
+- source: docs/backlog/proposals/2026-12-14-analyst.md#2
+- added: 2026-12-14
+
+Why: the same 15 minutes is written three times: `ClaudeVerdictParser.TTL` (ClaudeVerdictParser.java:28, private), `ExecutionService.MAX_BUY_LAST_PRICE_AGE` (ExecutionService.java:54, whose Javadoc and the AUTO-20261213-1 bullet in DECISIONS.md call it "the verdict's own TTL") and `now.plus(Duration.ofMinutes(15))` in `applyFill` (ExecutionService.java:313). CLAUDE.md: one business rule lives in one place; a later change to the verdict TTL would silently leave the fill's price-age limit behind.
+
+Decided without Aika: where the one value lives; options a) a public constant on `ClaudeVerdictParser`, b) a
+constant on the domain `Verdict` record, c) a new config property; chosen a) because it is the existing owner of the
+rule, needs no domain or config change and is a one-line revert; undo by making `TTL` private again and restoring the
+two literals. Not a strategy parameter (D-005 lists none for the TTL); the value stays 15 minutes.
+
+What to do: rename `ClaudeVerdictParser.TTL` to `public static final Duration VERDICT_TTL` (same value); make
+`ExecutionService.MAX_BUY_LAST_PRICE_AGE = ClaudeVerdictParser.VERDICT_TTL` (keep the field and its name — tests
+use it) and replace `Duration.ofMinutes(15)` in `applyFill` with `ClaudeVerdictParser.VERDICT_TTL`. New test file
+only (package `io.github.signalbot.execution`, so it can read the package-private field). Add one bullet to
+`## Backlog run (December 2026)` in `DECISIONS.md` with the choice and the undo above.
+
+### AUTO-20261214-11 — README's decision list names every D-NNN entry, and a test keeps it so
+- status: todo
+- size: S
+- paths: `README.md`, `adapters/src/test/java/io/github/signalbot/docs/ReadmeDecisionListTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.docs.ReadmeDecisionListTest'`
+- expect: green; the test reads `DECISIONS.md` and `README.md` from the repository root (walk up from the working directory until `DECISIONS.md` is found), collects every `## D-NNN` heading of DECISIONS.md and asserts the "## Decisions" section of README links each one with an anchor that equals GitHub's slug of that heading; it fails if a D-NNN is missing or an anchor is stale
+- source: docs/backlog/proposals/2026-12-14-analyst.md#3
+- added: 2026-12-14
+
+Why: README.md:167-180 says "How a verdict becomes a trade is decided in DECISIONS.md" and lists D-001…D-006 only, while DECISIONS.md also holds D-007 (no BUY with a stop at or below zero, DECISIONS.md:180), D-008 (split-adjusted bars, :161), D-009 (the model can only lower risk, :149), D-010 (backtest and universe, :59) and D-011 (autonomous mode, :11) — D-007 and D-009 directly change how a verdict becomes a trade. Nothing checks that the list or its hand-written anchors stay in step.
+
+What to do: add one bullet each for D-007…D-011 to README's "## Decisions" list in the existing style (link + a few
+words), in number order, without changing any other README text. GitHub's slug: lower-case, drop every character
+that is not a letter, digit, space or hyphen, then each space becomes `-` (so "D-006 — No new BUY…" gives
+`d-006--no-new-buy-…`; compare with the existing D-006 link). New test file only; plain JUnit + `java.nio.file`, no
+new dependency.
+
+### AUTO-20261214-12 — An amended Form 4 that corrects the share count replaces the original purchase instead of adding to it
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java`, `application/src/test/java/io/github/signalbot/application/insider/InsiderBuysAmendmentTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.insider.InsiderBuysAmendmentTest' --tests 'io.github.signalbot.application.insider.InsiderBuysTest'`
+- expect: green; an original P purchase of 1 000 shares and its 4/A by the same owner, issuer and transaction date reporting 1 200 shares give exactly one purchase (the 1 200-share one), so `valueUsd` totals are not doubled; an amendment with the same shares still replaces as before; a 4/A for another owner or another date replaces nothing; `InsiderBuysTest` unchanged and green
+- source: docs/backlog/proposals/2026-12-14-analyst.md#4
+- added: 2026-12-14
+
+Why: SB-405 (PR #371, `InsiderBuys.openMarketPurchases`) matches an amendment to its original by issuer + owner + transaction date + **shares** (`Key`, InsiderBuys.java on branch `claude/sb-405`). A Form 4/A is usually filed to correct a number; when it corrects the shares, the key differs and both the wrong original and the correction are kept. R4 (D-010 §7, BT-009) ranks clusters by total USD, so the corrected purchase counts about twice.
+
+Start only if `InsiderBuys.java` exists on `main` (SB-405 merged); otherwise stop and say "missing: SB-405".
+Decided without Aika: what an amendment replaces; options a) every original transaction with the same issuer, owner
+and transaction date, b) keep matching by shares too (today), c) match by price as well; chosen a) because a 4/A
+restates the filing's transactions for that owner and date, and it is the smallest change (drop `shares` from the
+key); undo by putting `shares` back in `Key`. When an owner's amended rows for one date are several, keep all
+amendment rows for that key and none of the originals (do not collapse two amended rows into one). Update the
+method's Javadoc to say so; add one bullet to `## Backlog run (December 2026)` in `DECISIONS.md`. New test file only.
+
+### AUTO-20261214-13 — A daily loss stop that cannot be checked at the fill does not send the raw exception to Telegram
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillLossStopCheckFailureTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, 0 failed, every existing execution test unchanged (`BuyFillDailyLossStopTest` still finds `daily loss stop could not be checked`); the new test, with realized `-31500` and `portfolioReader.read()` throwing `new IllegalStateException("jdbc:postgresql://secret-host/db")`, shows the BUY is FAILED, nothing booked, and both `result.message()` and the reason passed to `store.markFailed` contain `the daily loss stop could not be checked (IllegalStateException); new BUYs are refused until it can be` and contain neither `secret-host` nor `java.lang.`; an exception from `dailyPnl.realizedOn` gives the same text with its simple class name
+- source: docs/backlog/proposals/2026-12-14-user.md#1
+- added: 2026-12-14
+- priority: bug
+
+Why: `ExecutionService.java:547` returns `"the daily loss stop could not be checked: " + e`, i.e. `Throwable.toString()` — the fully qualified class name plus the message. That string becomes the FAILED reason and reaches me in Telegram as `Fill failed: the daily loss stop could not be checked: org.springframework.jdbc.BadSqlGrammarException: … bad SQL grammar [select …]` (`ExecutionResult.java:43`, sent at `SignalBotTelegramBot.java:148`). Everywhere else the bot already shows only the simple class name because a message may carry SQL or a URL (AUTO-20261207-3, `SignalBotTelegramBot.java:95-98`, `:180-183`). As the operator I also get no hint of what to do next.
+
+Decided without Aika: simple class name only, the full exception stays in the WARN log line that is already there
+(`:545-546`, keep it as is); undo by restoring `+ e`. Change only the returned string in the `catch` of
+`dailyLossStopBeforeFill`. Build the service as `BuyFillDailyLossStopTest` does (mocked store, wallet, `DailyPnlStore`,
+`PortfolioReader`, real `RiskLimitEvaluator(RiskLimits.defaults())`); no live call. New test file only.
+
+### AUTO-20261214-14 — The daily loss stop refusal at the fill says how much was lost, against which limit, and until when
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `application/src/main/java/io/github/signalbot/application/risk/RiskLimitEvaluator.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillLossStopTextTest.java`
+- verify: `./gradlew :application:test :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, 0 failed, every existing risk and execution test unchanged; with realized `-31500.0000` and total `1000000.000000` the refusal reason (and so `result.message()`) contains exactly `daily loss stop hit: realized today -31 500 KZT = -3.15% of total 1 000 000 KZT (limit -3.00%); new BUYs blocked until 00:00 Almaty`; with realized `-30000` and the same total it reads `… -30 000 KZT = -3.00% of total 1 000 000 KZT (limit -3.00%) …`; the words `daily loss stop` are still present
+- source: docs/backlog/proposals/2026-12-14-user.md#2
+- added: 2026-12-14
+
+Why: `ExecutionService.java:542-543` builds `daily loss stop hit (realized today -31500.0000 KZT of total 1000000.000000 KZT): new BUYs blocked until next day` with `toPlainString()` of stored values (ledger amounts are kept at scale 4, `PaperWalletImpl.java:182-184`; the total comes from the reader as computed). As the operator I read four or six zero decimals, no percentage, no limit, and "next day" with no clock — my day is Almaty, the market's is New York, so I cannot tell whether a BUY at 20:00 Almaty is allowed again. The same refusal at the verdict stage is being reworded with the percent and the limit (queued as AUTO-20261201-13); this one, added by AUTO-20261212-6, is newer and was not covered.
+
+Add `public RiskLimits limits()` to `RiskLimitEvaluator` (returns the field). In `dailyLossStopBeforeFill` compute
+the percent with the existing `RiskLimitEvaluator.dailyPnlPct(realized, total)` (do not write a second formula) and
+the limit from `riskEvaluator.limits().dailyLossStopPct()`; show both as percent with two decimals
+(`movePointRight(2).setScale(2, HALF_UP)`), the amounts as whole tenge with a space as thousands separator
+(HALF_UP), and `00:00 Almaty` (the service already uses `Asia/Almaty` for the day, `:48`, `:538`). Display only:
+the check itself does not change. Decided without Aika: "00:00 Almaty" rather than "next day"; undo by restoring
+the old string. New test file only; build as `BuyFillDailyLossStopTest`.
+
+### AUTO-20261214-15 — Refusals at the fill show stored stops as prices, not with six database decimals
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/FillRefusalPriceTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, 0 failed, every existing execution test unchanged; with a PENDING BUY whose stored stop is `new BigDecimal("182.400000")` (as read from `NUMERIC(20,6)`), a typed fill `180` gives a reason and message containing `fill 180 at or below the stop 182.40`; a hard-cap refusal names `(stop 182.40)`; an add-on BUY under a kept stop `190.000000` names `at or below the kept stop 190.00 of the held position`; a stop `182.123456` stays `182.123456`; the typed fill price is shown exactly as typed
+- source: docs/backlog/proposals/2026-12-14-user.md#3
+- added: 2026-12-14
+
+Why: `executions.stop` is `NUMERIC(20, 6)` (`V4__executions.sql:10`) and `ExecutionStore` reads it with `getBigDecimal` (`ExecutionStore.java:199`), so the stop has scale 6. The refusal texts concatenate it raw: `ExecutionService.java:452` (`at or below the stop`), `:394` (hard cap), `:514` (kept stop, read from `position_guards`, also scale 6). In production I get `Fill failed: fill 180 at or below the stop 182.400000. …`, while the prompt I answered showed `Stop 182.40` (`ExecutionPromptFormatter.java:96-100` strips zeros). The tests use scale-2 literals, so they never show it.
+
+Add a private static `price(BigDecimal)` in `ExecutionService` with the same rule as
+`ExecutionPromptFormatter.price` (at least two decimals, never fewer than the value carries; `null` → `none`) and
+use it for the stored stop and kept stop in those three reasons. Leave `fillPrice` as typed (the operator's own
+number; `AddOnBuyBelowKeptStopTest` looks for it). Do not change the logs or any check. Decided without Aika: copy
+the six-line display helper rather than make the Telegram formatter public to `execution` (it is display, not a
+business rule); undo by reverting. New test file only; build as `BuyFillBelowStopTest` / `BuyFillHardCapTest`.
+
+### AUTO-20261214-16 — In AUTO, a BUY refused or failed at the fill reaches the operator, not only the log
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionGateway.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/execution/AutoFillRefusedNoticeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.*'`
+- expect: green, 0 failed, every existing test unchanged; in AUTO, a due PENDING BUY whose sweep fill returns `Outcome.FAILED` (e.g. daily loss stop hit, realized `-31500` of `1000000`) calls `gateway.autoFillFailed(id, "AAPL", BUY, 7, <reason>)` exactly once; a sweep fill that returns FILLED, NO_PRICE or NOT_PENDING does not call it; a `RuntimeException` from the gateway is logged and the sweep goes on to the next row; `TelegramExecutionGateway.autoFillFailed` sends `AUTO: BUY AAPL x7 not filled — <reason>. Execution 12 is closed (FAILED); nothing was booked.` to the configured chat (nothing when the chat id is blank)
+- source: docs/backlog/proposals/2026-12-14-user.md#4
+- added: 2026-12-14
+
+Why: `ExecutionService.java:266-267`: in AUTO a fill that is not FILLED is only `LOG.info("AUTO fill of execution {}: {}", …)`. Since AUTO-20261212-6 the sweep can refuse a BUY for the daily loss stop, and before that for the stop, the hard cap, a PENDING exit or the kept stop (`:301-330`) — each marks the row FAILED. In AUTO (and in the D-011 autonomous loop) nobody presses a button, so I never see that the trade I was prompted about was closed. The queued expiry/AUTO-fill notice (AUTO-20261207-5) says explicitly "a failed … auto fill calls neither", so this gap stays open after it.
+
+Add a `default void autoFillFailed(long executionId, String symbol, Action action, BigDecimal quantity, String reason)
+{}` to `ExecutionGateway` (existing mocks and implementations are unaffected). In `sweep`, in the branch that today
+logs a non-FILLED AUTO result, call it when `result.outcome() == Outcome.FAILED` (gateway from
+`gateway.getIfAvailable()`, skipped when null; catch `RuntimeException`, WARN, continue); keep the log line.
+Quantity as `stripTrailingZeros().toPlainString()`. If AUTO-20261207-5 is merged first, place the call next to its
+`autoFilled` call and keep both. Decided without Aika: notify FAILED only (NO_PRICE retries every 15 s and would
+flood the chat); undo by removing the call. Build as `ExecutionAutoModeTest`; no live call.
+
+### AUTO-20261214-17 — After a BUY fill, the operator is told which stop and trailing exit now guard the position
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionGateway.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillGuardNoticeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, 0 failed, every existing test unchanged (`ExecutionServiceTest` still gets `Filled at 151.` from `message()`); a BUY of AAPL filled at 100 with stop 96 and ATR 2 calls `gateway.guarded(id, "AAPL", 96, levels)` once after the commit, where `levels` has activation 108, offset 2; a BUY without ATR calls it with `null` levels; a SELL never calls it; a refused or race-lost fill never calls it; `TelegramExecutionGateway.guarded` sends `AAPL is now guarded: stop 96.00; trailing take-profit from 108.00, then exit 2.00 below the best price.` and, with `null` levels, `AAPL is now guarded: stop 96.00; no trailing take-profit (no ATR).`
+- source: docs/backlog/proposals/2026-12-14-user.md#5
+- added: 2026-12-14
+
+Why: what the fill arms is computed at the fill price, not the prompt's reference price: the stop may be the held position's higher one (`ExecutionService.java:343`, `StopNeverLowered`), and the trailing activation is fill + 2R (`:344`, `TrailingPolicy.forFill`). None of it is told to me: the reply is `Filled at 151.` (`ExecutionResult.java:38`), and an AUTO fill sends nothing. A BUY without ATR arms the stop only and logs it (`:403-406`); I would believe a take-profit exists. The queued "says how the trade will exit" (AUTO-20261205-8) is about the prompt, before the fill, with the reference price.
+
+Add `default void guarded(long executionId, String symbol, BigDecimal stop, TrailingLevels trailing) {}` to
+`ExecutionGateway`. In `applyFill`, after the transaction committed and the exit guard is armed (`:364-371`), for a
+BUY call it with `applied.stop()` and `applied.trailing()` (gateway from `getIfAvailable()`, skipped when null; a
+`RuntimeException` is logged and the result is returned as today). `message()` stays unchanged. Prices in the text
+with at least two decimals (same rule as `ExecutionPromptFormatter.price`). Decided without Aika: a separate message
+from the gateway rather than a longer reply, so MANUAL and AUTO fills both get it and the pinned reply texts stay;
+undo by removing the call. Build as `TrailingArmingTest`; no live call.
+
+### AUTO-20261214-18 — A price typed when no trade is waiting gets an answer instead of silence
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotNothingAwaitingTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, 0 failed, every existing telegram test unchanged; with nothing awaiting, the text `151.5` gets exactly `No trade is waiting for a price. Press Executed on a prompt first, then reply with the price.` and `executionService` is never called; the text `ok` gets the same; an unknown command such as `/foo` and any text starting with `/` still get no reply; after pressing Executed on a PENDING execution, `151.5` is handled as today
+- source: docs/backlog/proposals/2026-12-14-user.md#6
+- added: 2026-12-14
+
+Why: `SignalBotTelegramBot.java:89` ignores any text that is neither `/portfolio` nor `/pnl` when no execution waits. The waiting execution lives only in the in-memory `awaitingPrice` map (`:40-41`), so after a restart, after the sweeper expired the trade, or after I pressed Skipped by mistake, the price I type vanishes without a word — and I believe the trade was booked. That is the one reply where silence reads as "done".
+
+Replace the `default` branch with: when the text does not start with `/`, send the sentence from `expect`;
+otherwise ignore as today. Nothing else changes. If the "only the configured chat" task (AUTO-20261207-1 or its
+replacement) is merged first, its foreign-chat check stays first and foreign chats still get no reply. Decided
+without Aika: answer only non-command text, so ordinary chat noise from the operator is the only extra reply; undo
+by restoring the empty branch. Build as `SignalBotCommandWhileAwaitingTest`; no live call.
+
+### AUTO-20261214-19 — Keep genuine same-key insider lots apart when applying a Form 4/A
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java`, `application/src/test/java/io/github/signalbot/application/insider/InsiderBuysAmendmentLotsTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.insider.InsiderBuysAmendmentLotsTest'`
+- expect: green; the new test failed before the fix. Two `P` lots for one issuer and owner on one date with equal shares but different prices, plus a Form 4/A that restates both, give two purchases (the amended ones), not one; the summed `valueUsd` equals both lots
+- source: issue#380#1
+- added: 2026-12-14
+- priority: bug
+
+Why: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java:45-63`: the amendment key is (issuer, owner, date, shares). Every original with that key collapses into one slot, and only the last amendment with that key is kept. Two real lots of the same size on the same day therefore turn into one row whenever an amendment touches them, and the insider purchase value is undercounted. Found by SB-405, reviewer, 2026-12-14
+
+Change how `openMarketPurchases` applies amendments so that N amended lines with one key replace the originals with that key as a group: N amendments in, N rows out. Keep the current behaviour for a single amendment replacing a single original. If changing the key or the grouping is a trade-rule question, record the choice under `## Backlog run (December 2026)` in DECISIONS.md. Coordinate with the #377 task (a Form 4/A that corrects the share count), which touches the same key.

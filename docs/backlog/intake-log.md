@@ -315,3 +315,15 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261214-5 ← issue#372#1 «Make TickerCikMapper reject trailing content and duplicate JSON keys»
 - accepted: AUTO-20261214-6 ← issue#373#1 «Accept valueOwnedFollowingTransaction in Form4Parser when sharesOwnedFollowingTransaction is absent»
 - accepted: AUTO-20261214-7 ← issue#375#1 «Accept a textual cik_str longer than 10 characters only because of leading zeros»
+- accepted: AUTO-20261214-8 ← issue#377#1 «Decide how a Form 4/A that corrects the share count replaces its original»
+- accepted: AUTO-20261214-9 ← docs/backlog/proposals/2026-12-14-analyst.md#1 «A BUY refused for a stale last trade says the trade is too old, not "No last price available"»
+- accepted: AUTO-20261214-10 ← docs/backlog/proposals/2026-12-14-analyst.md#2 «The 15-minute verdict lifetime lives in one constant»
+- accepted: AUTO-20261214-11 ← docs/backlog/proposals/2026-12-14-analyst.md#3 «README's decision list names every D-NNN entry, and a test keeps it so»
+- accepted: AUTO-20261214-12 ← docs/backlog/proposals/2026-12-14-analyst.md#4 «An amended Form 4 that corrects the share count replaces the original purchase instead of adding to it»
+- accepted: AUTO-20261214-13 ← docs/backlog/proposals/2026-12-14-user.md#1 «A daily loss stop that cannot be checked at the fill does not send the raw exception to Telegram»
+- accepted: AUTO-20261214-14 ← docs/backlog/proposals/2026-12-14-user.md#2 «The daily loss stop refusal at the fill says how much was lost, against which limit, and until when»
+- accepted: AUTO-20261214-15 ← docs/backlog/proposals/2026-12-14-user.md#3 «Refusals at the fill show stored stops as prices, not with six database decimals»
+- accepted: AUTO-20261214-16 ← docs/backlog/proposals/2026-12-14-user.md#4 «In AUTO, a BUY refused or failed at the fill reaches the operator, not only the log»
+- accepted: AUTO-20261214-17 ← docs/backlog/proposals/2026-12-14-user.md#5 «After a BUY fill, the operator is told which stop and trailing exit now guard the position»
+- accepted: AUTO-20261214-18 ← docs/backlog/proposals/2026-12-14-user.md#6 «A price typed when no trade is waiting gets an answer instead of silence»
+- accepted: AUTO-20261214-19 ← issue#380#1 «Keep genuine same-key insider lots apart when applying a Form 4/A»

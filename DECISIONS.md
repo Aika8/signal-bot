@@ -1028,3 +1028,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   digits is accepted, a CIK of 0 or more than 10 digits is refused, and the same ticker twice with the same CIK is
   kept once (only two different CIKs throw). Not taken: rejecting string CIKs (SEC sends numbers; refusing a digit
   string would fail on a harmless variation).
+- **SB-405** — The task left open which fields identify the original of an amendment, whether amendments are applied
+  before or after the purchase filter, and what `valueUsd` does without a price. Choice: key = issuer CIK + owner CIK +
+  transaction date + shares (compared by value, so `100` equals `100.00`); amendments are applied first over the whole
+  list, so an amendment that turns a `P` into another code removes the purchase; with several amendments for one key
+  the last in list order wins; `valueUsd` refuses a transaction without a price (`IllegalArgumentException`), no
+  rounding. Not taken: key without issuer (one owner can file for several issuers); filter first (a corrected code
+  would leave the wrong purchase in); treat a missing price as zero (a made-up value). Undo:
+  `InsiderBuys.openMarketPurchases`, `InsiderBuys.Key`, `InsiderBuys.valueUsd`.
