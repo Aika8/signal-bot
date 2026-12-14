@@ -998,3 +998,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   P&L, counts, fees, today's trades, "Held without a stop", "Trades in R"), not only the last two sections, so every
   booked number reaches the operator verbatim. Not taken: keep `+ computed` (numbers only as Claude's paraphrase).
   Undo: restore `+ computed` in `NightlyReviewJob.run`.
+- SB-304: what does the Alpaca stream decoder do with a trade message it cannot read (no `t`, unparsable `t`, no
+  symbol, missing/non-numeric/non-positive `p`)? Choice: drop that message and log it at WARN once; the other
+  messages of the frame still become ticks, and there is no `Instant.now()` fallback. Not taken: throw (one bad
+  message would drop the good ones next to it and break the stream callback); keep the current-time fallback (a
+  price with a made-up time). Non-positive `p` is dropped too, like `AlpacaSnapshotMapper`. Undo:
+  `AlpacaStreamDecoder.problemOf`.
