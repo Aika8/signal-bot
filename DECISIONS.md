@@ -1036,3 +1036,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   rounding. Not taken: key without issuer (one owner can file for several issuers); filter first (a corrected code
   would leave the wrong purchase in); treat a missing price as zero (a made-up value). Undo:
   `InsiderBuys.openMarketPurchases`, `InsiderBuys.Key`, `InsiderBuys.valueUsd`.
+- **SB-403** — Two reporting owners on one Form 4: emit each transaction once or once per owner? Choice: **once**,
+  attributed to the first `reportingOwner` (CIK and name), with the roles of **all** owners merged and the first
+  non-blank `officerTitle` (refines SB-402, which read the roles of the first owner only). A joint filing reports
+  one purchase for a person and the entities they control; merging keeps e.g. "director + ten-percent owner" visible.
+  Not taken: one transaction per owner (the same purchase would count as several buyers for R4); first owner's
+  roles only (loses the ten-percent-owner flag of the fund). Also pinned: the `derivativeTable` and
+  `nonDerivativeHolding` rows give no result; a price given only as a `footnoteId` is null. Undo: `Form4Parser.parse`.
