@@ -6011,3 +6011,16 @@ Configure the mapper's `ObjectMapper` with `DeserializationFeature.FAIL_ON_TRAIL
 Why: `adapters/src/main/java/io/github/signalbot/edgar/Form4Parser.java` (the `sharesOwnedFollowingTransaction` read in `parse`) — the SEC ownership schema allows either `sharesOwnedFollowingTransaction` or `valueOwnedFollowingTransaction`. Today the second form throws `SourceFailureException` and the whole filing, with all its other transactions, is dropped. Found by SB-402, reviewer, 2026-12-14
 
 When `sharesOwnedFollowingTransaction` is absent, decide how to treat `valueOwnedFollowingTransaction`: skip only that transaction, or keep it with a documented placeholder. Record the choice as a DECISIONS bullet, not a D-NNN entry. Add a new test file with a synthetic fixture. Do not change `Form4ParserTest`.
+
+### AUTO-20261214-7 — Accept a textual cik_str longer than 10 characters only because of leading zeros
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/edgar/TickerCikMapper.java`, `adapters/src/test/java/io/github/signalbot/edgar/TickerCikMapperLeadingZerosTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.edgar.TickerCikMapperLeadingZerosTest'`
+- expect: green; `"cik_str": "00000000320193"` maps to `0000320193`. A value with more than 10 significant digits, or one that is all zeros, still throws `SourceFailureException`. The new test failed before the fix.
+- source: issue#375#1
+- added: 2026-12-14
+
+Why: `adapters/src/main/java/io/github/signalbot/edgar/TickerCikMapper.java:95-97`: the 10-digit check runs on the raw text, so a valid CIK with extra leading zeros is rejected as a source failure. SEC sends `cik_str` as a number, so the risk is low. Found by SB-408, reviewer, 2026-12-14.
+
+In `cik(key, node)`, strip leading zeros before the `[0-9]{1,10}` length check, but keep rejecting an all-zero value. Pin the new behaviour in a new test file, without editing `TickerCikMapperTest`.
