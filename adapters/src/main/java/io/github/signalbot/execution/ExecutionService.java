@@ -544,7 +544,8 @@ public class ExecutionService {
         } catch (RuntimeException e) {
             LOG.warn("BUY {} (execution {}): cannot check the daily loss stop before the fill ({})", row.symbol(),
                     row.id(), e.toString());
-            return "the daily loss stop could not be checked: " + e;
+            return "the daily loss stop could not be checked (" + e.getClass().getSimpleName()
+                    + "); new BUYs are refused until it can be";
         }
     }
 
