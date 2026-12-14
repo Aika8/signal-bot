@@ -5943,3 +5943,45 @@ What to do:
    text in the Telegram adapter, splitting the task; undo: remove `note` and the WARN (решено без Aika, summary
    2026-12-13)". Do not touch any `D-NNN` entry.
 6. In the PR description say that it replaces AUTO-20261213-2 (issue #352 can be closed after the merge).
+
+### AUTO-20261214-2 — Do not fire two NEWS triggers for the same Finnhub news item
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/NewsPollerDedupTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.NewsPollerDedupTest'`
+- expect: green; a feed returning the same item twice in one poll, and an item stamped exactly at the previous poll's `since` across two polls, dispatches one NEWS signal each; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-14-SB-307-1.md#1
+- added: 2026-12-14
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java:45` — every `NewsItem` becomes a NEWS trigger; `FinnhubNewsMapper` keeps duplicate ids and items at `since` (inclusive), `TriggerEvaluator.onNews` has no memory and `since = now` after each poll, so a repeated item (Finnhub re-sends, or a boundary item seen by two polls) spends a second Claude call and may produce a second Telegram signal; found by SB-307, executor, 2026-12-14
+
+`NewsItem` carries no Finnhub `id`; de-duplicate in `NewsPoller` by `symbol + url` (fallback `headline + ts` when
+`url` is empty) with a bounded set of recently seen keys (e.g. the last poll's keys). Keep the mapper unchanged:
+`FinnhubNewsFixtureTest` pins that it keeps duplicates.
+
+### AUTO-20261214-3 — Decide how Finnhub earnings dates with a time part are read
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/news/FinnhubEarningsMapper.java`, `adapters/src/test/java/io/github/signalbot/news/FinnhubEarningsDateTimeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.FinnhubEarningsDateTimeTest'`
+- expect: green; the chosen behaviour for `"date": "2026-12-03 16:00:00"` is tested, and `FinnhubEarningsFixtureTest.dateWithTimePartIsRejectedAsSourceFailure` is updated through the task's `rewrites`
+- source: docs/backlog/tech-debt/2026-12-14-SB-308-1.md#1
+- added: 2026-12-14
+
+Why: `adapters/src/main/java/io/github/signalbot/news/FinnhubEarningsMapper.java:38` — `LocalDate.parse` accepts only `yyyy-MM-dd`, so one entry with a time part makes the whole `/calendar/earnings` response a `SourceFailureException`, and every event of that symbol is lost for that fetch; found by SB-308, executor, 2026-12-14
+
+Finnhub documents `date` as a plain date, so today's strict reading may be right. If a time part is to be accepted, read only the leading `yyyy-MM-dd` (the time zone of the time part is not documented, so do not shift the date). Write the choice under `## Backlog run (December 2026)` in `DECISIONS.md`.
+
+### AUTO-20261214-4 — Pin that ScreenRunner Finnhub HTTP errors never carry the token
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/screen/ScreenRunnerTokenLeakTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.ScreenRunnerTokenLeakTest'`
+- expect: green; with a fake token `test-token-123` and a fake HTTP server answering 401, 429 and 500 to `ScreenRunner.nextEarnings`, the thrown exception's message and cause chain never contain `test-token-123`
+- source: issue#366#1
+- added: 2026-12-14
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/ScreenRunner.java:109` — `nextEarnings` sends the Finnhub token as a query parameter, but no test pins that its HTTP errors leave the token out (SB-309 covered only `FinnhubNewsFeed` and `FinnhubEarningsCalendar`). A later custom status handler that puts the URI in the message would leak it unnoticed. Found by SB-309, reviewer, 2026-12-14
+
+Write a test that works like `FinnhubTokenLeakTest` (MockRestServiceServer, no network) for `ScreenRunner.nextEarnings`, following how `ScreenRunnerEarningsWindowTest` builds the runner. Do not change production code unless the test finds a leak; if it does, record that as a finding.
