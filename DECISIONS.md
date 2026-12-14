@@ -1007,3 +1007,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   message would drop the good ones next to it and break the stream callback); keep the current-time fallback (a
   price with a made-up time). Non-positive `p` is dropped too, like `AlpacaSnapshotMapper`. Undo:
   `AlpacaStreamDecoder.problemOf`.
+- **SB-401** — Two points the task left open: is the `InsiderFilings` filing-date window inclusive, and may
+  `sharesOwnedAfter` be negative? Choice: `[from, to]` both inclusive (like a calendar query), and a negative
+  `sharesOwnedAfter` is refused like negative `shares`. An empty `roles` set is allowed (the filing may tick no box).
+  Not taken: half-open window (an adapter would have to add a day to ask for "today"); accepting any
+  `sharesOwnedAfter` (a negative holding cannot be reported). Undo: the Javadoc of `InsiderFilings` and the
+  constructor of `InsiderTransaction`.
