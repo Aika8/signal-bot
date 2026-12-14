@@ -28,7 +28,16 @@ import java.util.Set;
  * {@code nonDerivativeTransaction}. Pure. A filing without non-derivative transactions gives an empty list;
  * malformed XML, a document type other than {@code 4}/{@code 4/A}, or a missing required element throws
  * {@link SourceFailureException} naming the element. {@code transactionPricePerShare} is optional (a gift has
- * no price). Only the first {@code reportingOwner} is read (see DECISIONS.md, SB-402). DTDs are refused.
+ * no price; a price given only as a {@code footnoteId} is null too). DTDs are refused.
+ *
+ * <p>Only the {@code nonDerivativeTable} is read: the {@code derivativeTable} (options, warrants, their exercise)
+ * and {@code nonDerivativeHolding} rows (a holding with no transaction) give no result.
+ *
+ * <p><b>Several reporting owners.</b> A joint filing reports the same transactions once for all of its owners
+ * (typically one person plus the trust or fund they control). Each transaction is therefore emitted <b>once</b>,
+ * attributed to the <b>first</b> {@code reportingOwner} (its CIK and name), with the roles of <b>all</b> owners
+ * merged and the first non-blank {@code officerTitle}. Emitting one transaction per owner would count the same
+ * purchase as several different buyers for R4. See DECISIONS.md, SB-402 and SB-403.
  */
 public class Form4Parser {
 
@@ -56,13 +65,18 @@ public class Form4Parser {
         Element owner = child(root, accessionNumber, "reportingOwner");
         String ownerCik = text(owner, accessionNumber, "reportingOwnerId", "rptOwnerCik");
         String ownerName = text(owner, accessionNumber, "reportingOwnerId", "rptOwnerName");
-        Element relationship = child(owner, accessionNumber, "reportingOwnerRelationship");
         Set<InsiderRole> roles = EnumSet.noneOf(InsiderRole.class);
-        addRole(roles, relationship, accessionNumber, "isDirector", InsiderRole.DIRECTOR);
-        addRole(roles, relationship, accessionNumber, "isOfficer", InsiderRole.OFFICER);
-        addRole(roles, relationship, accessionNumber, "isTenPercentOwner", InsiderRole.TEN_PERCENT_OWNER);
-        addRole(roles, relationship, accessionNumber, "isOther", InsiderRole.OTHER);
-        String officerTitle = optionalText(relationship, "officerTitle");
+        String officerTitle = null;
+        for (Element reportingOwner : children(root, "reportingOwner")) {
+            Element relationship = child(reportingOwner, accessionNumber, "reportingOwnerRelationship");
+            addRole(roles, relationship, accessionNumber, "isDirector", InsiderRole.DIRECTOR);
+            addRole(roles, relationship, accessionNumber, "isOfficer", InsiderRole.OFFICER);
+            addRole(roles, relationship, accessionNumber, "isTenPercentOwner", InsiderRole.TEN_PERCENT_OWNER);
+            addRole(roles, relationship, accessionNumber, "isOther", InsiderRole.OTHER);
+            if (officerTitle == null) {
+                officerTitle = optionalText(relationship, "officerTitle");
+            }
+        }
 
         List<InsiderTransaction> result = new ArrayList<>();
         Element table = optionalChild(root, "nonDerivativeTable");
