@@ -209,10 +209,24 @@ public class ExecutionService {
     }
 
     public ExecutionResult skip(long id, String reason) {
+        Optional<ExecutionRow> before = store.find(id);
         if (store.markSkipped(id, reason, Instant.now())) {
-            return new ExecutionResult(id, Outcome.SKIPPED, ExecutionState.SKIPPED, null, reason);
+            String note = before.filter(this::unguardedExit).map(r -> unguardedSentence(r.symbol())).orElse(null);
+            return new ExecutionResult(id, Outcome.SKIPPED, ExecutionState.SKIPPED, null, reason, note);
         }
         return unchanged(id, store.find(id));
+    }
+
+    /**
+     * Whether resolving this row without a fill leaves its shares unguarded: a protective exit (its guard was already
+     * disarmed and deleted by ExitGuardHandler) whose symbol the paper wallet still holds (AUTO-20261214-1).
+     */
+    private boolean unguardedExit(ExecutionRow row) {
+        return row.source() == ExecutionSource.EXIT && stillHeld(row.symbol());
+    }
+
+    private static String unguardedSentence(String symbol) {
+        return symbol + " is now held without a stop or trailing exit; it is not guarded until a new BUY is filled.";
     }
 
     public void sweep() {
@@ -254,6 +268,9 @@ public class ExecutionService {
                 }
             } else if (age.compareTo(props.timeout()) >= 0 && store.markExpired(row.id(), now)) {
                 LOG.info("Execution {} EXPIRED ({} {} x{})", row.id(), row.action(), row.symbol(), row.quantity());
+                if (unguardedExit(row)) {
+                    LOG.warn("Exit {} expired: {}", row.id(), unguardedSentence(row.symbol()));
+                }
             }
         }
     }
@@ -409,7 +426,8 @@ public class ExecutionService {
 
     /**
      * Whether the paper wallet still holds shares of {@code symbol} after a SELL (a partial SELL, D-003). Read inside
-     * the fill transaction, after the wallet booked the SELL. {@code false} when no position store is wired.
+     * the fill transaction, after the wallet booked the SELL, or after an exit was skipped or expired unfilled.
+     * {@code false} when no position store is wired.
      */
     private boolean stillHeld(String symbol) {
         PositionStore positionStore = positions == null ? null : positions.getIfAvailable();
