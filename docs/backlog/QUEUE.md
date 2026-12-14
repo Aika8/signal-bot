@@ -5972,3 +5972,16 @@ Why: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java:45` —
 Why: `adapters/src/main/java/io/github/signalbot/news/FinnhubEarningsMapper.java:38` — `LocalDate.parse` accepts only `yyyy-MM-dd`, so one entry with a time part makes the whole `/calendar/earnings` response a `SourceFailureException`, and every event of that symbol is lost for that fetch; found by SB-308, executor, 2026-12-14
 
 Finnhub documents `date` as a plain date, so today's strict reading may be right. If a time part is to be accepted, read only the leading `yyyy-MM-dd` (the time zone of the time part is not documented, so do not shift the date). Write the choice under `## Backlog run (December 2026)` in `DECISIONS.md`.
+
+### AUTO-20261214-4 — Pin that ScreenRunner Finnhub HTTP errors never carry the token
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/screen/ScreenRunnerTokenLeakTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.ScreenRunnerTokenLeakTest'`
+- expect: green; with a fake token `test-token-123` and a fake HTTP server answering 401, 429 and 500 to `ScreenRunner.nextEarnings`, the thrown exception's message and cause chain never contain `test-token-123`
+- source: issue#366#1
+- added: 2026-12-14
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/ScreenRunner.java:109` — `nextEarnings` sends the Finnhub token as a query parameter, but no test pins that its HTTP errors leave the token out (SB-309 covered only `FinnhubNewsFeed` and `FinnhubEarningsCalendar`). A later custom status handler that puts the URI in the message would leak it unnoticed. Found by SB-309, reviewer, 2026-12-14
+
+Write a test that works like `FinnhubTokenLeakTest` (MockRestServiceServer, no network) for `ScreenRunner.nextEarnings`, following how `ScreenRunnerEarningsWindowTest` builds the runner. Do not change production code unless the test finds a leak; if it does, record that as a finding.
