@@ -5943,3 +5943,19 @@ What to do:
    text in the Telegram adapter, splitting the task; undo: remove `note` and the WARN (решено без Aika, summary
    2026-12-13)". Do not touch any `D-NNN` entry.
 6. In the PR description say that it replaces AUTO-20261213-2 (issue #352 can be closed after the merge).
+
+### AUTO-20261214-2 — Do not fire two NEWS triggers for the same Finnhub news item
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/NewsPollerDedupTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.NewsPollerDedupTest'`
+- expect: green; a feed returning the same item twice in one poll, and an item stamped exactly at the previous poll's `since` across two polls, dispatches one NEWS signal each; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-14-SB-307-1.md#1
+- added: 2026-12-14
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java:45` — every `NewsItem` becomes a NEWS trigger; `FinnhubNewsMapper` keeps duplicate ids and items at `since` (inclusive), `TriggerEvaluator.onNews` has no memory and `since = now` after each poll, so a repeated item (Finnhub re-sends, or a boundary item seen by two polls) spends a second Claude call and may produce a second Telegram signal; found by SB-307, executor, 2026-12-14
+
+`NewsItem` carries no Finnhub `id`; de-duplicate in `NewsPoller` by `symbol + url` (fallback `headline + ts` when
+`url` is empty) with a bounded set of recently seen keys (e.g. the last poll's keys). Keep the mapper unchanged:
+`FinnhubNewsFixtureTest` pins that it keeps duplicates.
