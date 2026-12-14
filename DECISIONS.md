@@ -1007,6 +1007,21 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   message would drop the good ones next to it and break the stream callback); keep the current-time fallback (a
   price with a made-up time). Non-positive `p` is dropped too, like `AlpacaSnapshotMapper`. Undo:
   `AlpacaStreamDecoder.problemOf`.
+- **SB-401** — Two points the task left open: is the `InsiderFilings` filing-date window inclusive, and may
+  `sharesOwnedAfter` be negative? Choice: `[from, to]` both inclusive (like a calendar query), and a negative
+  `sharesOwnedAfter` is refused like negative `shares`. An empty `roles` set is allowed (the filing may tick no box).
+  Not taken: half-open window (an adapter would have to add a day to ask for "today"); accepting any
+  `sharesOwnedAfter` (a negative holding cannot be reported). Undo: the Javadoc of `InsiderFilings` and the
+  constructor of `InsiderTransaction`.
+- **SB-402** — Points the task left open for `Form4Parser`: which elements are required, several reporting owners,
+  other document types. Choice: `transactionPricePerShare` and `officerTitle` are optional (absent or blank → null;
+  the domain allows a null price), every other element the task lists is required and its absence throws naming it;
+  an absent `isDirector`/`isOfficer`/… flag means "not that role", a value other than `1`/`0`/`true`/`false` throws;
+  only the **first** `reportingOwner` is read (a joint filing is usually one person plus their entities — reading all
+  would count them as different owners for R4); a `documentType` other than `4`/`4/A` throws; no
+  `nonDerivativeTable` → empty list; a DOCTYPE is refused (XXE). Not taken: one transaction per reporting owner
+  (inflates the R4 owner count); treat a missing price as an error (gifts and awards have none). Undo:
+  `Form4Parser.parse`.
 - SB-408: JSON has no comments, so where do the synthetic EDGAR JSON fixtures say they are made up? Choice: a
   `adapters/src/test/resources/edgar/README.md` note; the fixtures keep SEC's exact shape (a `"_comment"` key would
   be an entry that is not a company, which the mapper rightly refuses). Also: a `cik_str` given as a string of
