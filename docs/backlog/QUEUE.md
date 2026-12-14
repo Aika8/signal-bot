@@ -6119,3 +6119,112 @@ restates the filing's transactions for that owner and date, and it is the smalle
 key); undo by putting `shares` back in `Key`. When an owner's amended rows for one date are several, keep all
 amendment rows for that key and none of the originals (do not collapse two amended rows into one). Update the
 method's Javadoc to say so; add one bullet to `## Backlog run (December 2026)` in `DECISIONS.md`. New test file only.
+
+### AUTO-20261214-13 — A daily loss stop that cannot be checked at the fill does not send the raw exception to Telegram
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillLossStopCheckFailureTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, 0 failed, every existing execution test unchanged (`BuyFillDailyLossStopTest` still finds `daily loss stop could not be checked`); the new test, with realized `-31500` and `portfolioReader.read()` throwing `new IllegalStateException("jdbc:postgresql://secret-host/db")`, shows the BUY is FAILED, nothing booked, and both `result.message()` and the reason passed to `store.markFailed` contain `the daily loss stop could not be checked (IllegalStateException); new BUYs are refused until it can be` and contain neither `secret-host` nor `java.lang.`; an exception from `dailyPnl.realizedOn` gives the same text with its simple class name
+- source: docs/backlog/proposals/2026-12-14-user.md#1
+- added: 2026-12-14
+- priority: bug
+
+Why: `ExecutionService.java:547` returns `"the daily loss stop could not be checked: " + e`, i.e. `Throwable.toString()` — the fully qualified class name plus the message. That string becomes the FAILED reason and reaches me in Telegram as `Fill failed: the daily loss stop could not be checked: org.springframework.jdbc.BadSqlGrammarException: … bad SQL grammar [select …]` (`ExecutionResult.java:43`, sent at `SignalBotTelegramBot.java:148`). Everywhere else the bot already shows only the simple class name because a message may carry SQL or a URL (AUTO-20261207-3, `SignalBotTelegramBot.java:95-98`, `:180-183`). As the operator I also get no hint of what to do next.
+
+Decided without Aika: simple class name only, the full exception stays in the WARN log line that is already there
+(`:545-546`, keep it as is); undo by restoring `+ e`. Change only the returned string in the `catch` of
+`dailyLossStopBeforeFill`. Build the service as `BuyFillDailyLossStopTest` does (mocked store, wallet, `DailyPnlStore`,
+`PortfolioReader`, real `RiskLimitEvaluator(RiskLimits.defaults())`); no live call. New test file only.
+
+### AUTO-20261214-14 — The daily loss stop refusal at the fill says how much was lost, against which limit, and until when
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `application/src/main/java/io/github/signalbot/application/risk/RiskLimitEvaluator.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillLossStopTextTest.java`
+- verify: `./gradlew :application:test :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, 0 failed, every existing risk and execution test unchanged; with realized `-31500.0000` and total `1000000.000000` the refusal reason (and so `result.message()`) contains exactly `daily loss stop hit: realized today -31 500 KZT = -3.15% of total 1 000 000 KZT (limit -3.00%); new BUYs blocked until 00:00 Almaty`; with realized `-30000` and the same total it reads `… -30 000 KZT = -3.00% of total 1 000 000 KZT (limit -3.00%) …`; the words `daily loss stop` are still present
+- source: docs/backlog/proposals/2026-12-14-user.md#2
+- added: 2026-12-14
+
+Why: `ExecutionService.java:542-543` builds `daily loss stop hit (realized today -31500.0000 KZT of total 1000000.000000 KZT): new BUYs blocked until next day` with `toPlainString()` of stored values (ledger amounts are kept at scale 4, `PaperWalletImpl.java:182-184`; the total comes from the reader as computed). As the operator I read four or six zero decimals, no percentage, no limit, and "next day" with no clock — my day is Almaty, the market's is New York, so I cannot tell whether a BUY at 20:00 Almaty is allowed again. The same refusal at the verdict stage is being reworded with the percent and the limit (queued as AUTO-20261201-13); this one, added by AUTO-20261212-6, is newer and was not covered.
+
+Add `public RiskLimits limits()` to `RiskLimitEvaluator` (returns the field). In `dailyLossStopBeforeFill` compute
+the percent with the existing `RiskLimitEvaluator.dailyPnlPct(realized, total)` (do not write a second formula) and
+the limit from `riskEvaluator.limits().dailyLossStopPct()`; show both as percent with two decimals
+(`movePointRight(2).setScale(2, HALF_UP)`), the amounts as whole tenge with a space as thousands separator
+(HALF_UP), and `00:00 Almaty` (the service already uses `Asia/Almaty` for the day, `:48`, `:538`). Display only:
+the check itself does not change. Decided without Aika: "00:00 Almaty" rather than "next day"; undo by restoring
+the old string. New test file only; build as `BuyFillDailyLossStopTest`.
+
+### AUTO-20261214-15 — Refusals at the fill show stored stops as prices, not with six database decimals
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/FillRefusalPriceTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, 0 failed, every existing execution test unchanged; with a PENDING BUY whose stored stop is `new BigDecimal("182.400000")` (as read from `NUMERIC(20,6)`), a typed fill `180` gives a reason and message containing `fill 180 at or below the stop 182.40`; a hard-cap refusal names `(stop 182.40)`; an add-on BUY under a kept stop `190.000000` names `at or below the kept stop 190.00 of the held position`; a stop `182.123456` stays `182.123456`; the typed fill price is shown exactly as typed
+- source: docs/backlog/proposals/2026-12-14-user.md#3
+- added: 2026-12-14
+
+Why: `executions.stop` is `NUMERIC(20, 6)` (`V4__executions.sql:10`) and `ExecutionStore` reads it with `getBigDecimal` (`ExecutionStore.java:199`), so the stop has scale 6. The refusal texts concatenate it raw: `ExecutionService.java:452` (`at or below the stop`), `:394` (hard cap), `:514` (kept stop, read from `position_guards`, also scale 6). In production I get `Fill failed: fill 180 at or below the stop 182.400000. …`, while the prompt I answered showed `Stop 182.40` (`ExecutionPromptFormatter.java:96-100` strips zeros). The tests use scale-2 literals, so they never show it.
+
+Add a private static `price(BigDecimal)` in `ExecutionService` with the same rule as
+`ExecutionPromptFormatter.price` (at least two decimals, never fewer than the value carries; `null` → `none`) and
+use it for the stored stop and kept stop in those three reasons. Leave `fillPrice` as typed (the operator's own
+number; `AddOnBuyBelowKeptStopTest` looks for it). Do not change the logs or any check. Decided without Aika: copy
+the six-line display helper rather than make the Telegram formatter public to `execution` (it is display, not a
+business rule); undo by reverting. New test file only; build as `BuyFillBelowStopTest` / `BuyFillHardCapTest`.
+
+### AUTO-20261214-16 — In AUTO, a BUY refused or failed at the fill reaches the operator, not only the log
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionGateway.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/execution/AutoFillRefusedNoticeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.*'`
+- expect: green, 0 failed, every existing test unchanged; in AUTO, a due PENDING BUY whose sweep fill returns `Outcome.FAILED` (e.g. daily loss stop hit, realized `-31500` of `1000000`) calls `gateway.autoFillFailed(id, "AAPL", BUY, 7, <reason>)` exactly once; a sweep fill that returns FILLED, NO_PRICE or NOT_PENDING does not call it; a `RuntimeException` from the gateway is logged and the sweep goes on to the next row; `TelegramExecutionGateway.autoFillFailed` sends `AUTO: BUY AAPL x7 not filled — <reason>. Execution 12 is closed (FAILED); nothing was booked.` to the configured chat (nothing when the chat id is blank)
+- source: docs/backlog/proposals/2026-12-14-user.md#4
+- added: 2026-12-14
+
+Why: `ExecutionService.java:266-267`: in AUTO a fill that is not FILLED is only `LOG.info("AUTO fill of execution {}: {}", …)`. Since AUTO-20261212-6 the sweep can refuse a BUY for the daily loss stop, and before that for the stop, the hard cap, a PENDING exit or the kept stop (`:301-330`) — each marks the row FAILED. In AUTO (and in the D-011 autonomous loop) nobody presses a button, so I never see that the trade I was prompted about was closed. The queued expiry/AUTO-fill notice (AUTO-20261207-5) says explicitly "a failed … auto fill calls neither", so this gap stays open after it.
+
+Add a `default void autoFillFailed(long executionId, String symbol, Action action, BigDecimal quantity, String reason)
+{}` to `ExecutionGateway` (existing mocks and implementations are unaffected). In `sweep`, in the branch that today
+logs a non-FILLED AUTO result, call it when `result.outcome() == Outcome.FAILED` (gateway from
+`gateway.getIfAvailable()`, skipped when null; catch `RuntimeException`, WARN, continue); keep the log line.
+Quantity as `stripTrailingZeros().toPlainString()`. If AUTO-20261207-5 is merged first, place the call next to its
+`autoFilled` call and keep both. Decided without Aika: notify FAILED only (NO_PRICE retries every 15 s and would
+flood the chat); undo by removing the call. Build as `ExecutionAutoModeTest`; no live call.
+
+### AUTO-20261214-17 — After a BUY fill, the operator is told which stop and trailing exit now guard the position
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionGateway.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillGuardNoticeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, 0 failed, every existing test unchanged (`ExecutionServiceTest` still gets `Filled at 151.` from `message()`); a BUY of AAPL filled at 100 with stop 96 and ATR 2 calls `gateway.guarded(id, "AAPL", 96, levels)` once after the commit, where `levels` has activation 108, offset 2; a BUY without ATR calls it with `null` levels; a SELL never calls it; a refused or race-lost fill never calls it; `TelegramExecutionGateway.guarded` sends `AAPL is now guarded: stop 96.00; trailing take-profit from 108.00, then exit 2.00 below the best price.` and, with `null` levels, `AAPL is now guarded: stop 96.00; no trailing take-profit (no ATR).`
+- source: docs/backlog/proposals/2026-12-14-user.md#5
+- added: 2026-12-14
+
+Why: what the fill arms is computed at the fill price, not the prompt's reference price: the stop may be the held position's higher one (`ExecutionService.java:343`, `StopNeverLowered`), and the trailing activation is fill + 2R (`:344`, `TrailingPolicy.forFill`). None of it is told to me: the reply is `Filled at 151.` (`ExecutionResult.java:38`), and an AUTO fill sends nothing. A BUY without ATR arms the stop only and logs it (`:403-406`); I would believe a take-profit exists. The queued "says how the trade will exit" (AUTO-20261205-8) is about the prompt, before the fill, with the reference price.
+
+Add `default void guarded(long executionId, String symbol, BigDecimal stop, TrailingLevels trailing) {}` to
+`ExecutionGateway`. In `applyFill`, after the transaction committed and the exit guard is armed (`:364-371`), for a
+BUY call it with `applied.stop()` and `applied.trailing()` (gateway from `getIfAvailable()`, skipped when null; a
+`RuntimeException` is logged and the result is returned as today). `message()` stays unchanged. Prices in the text
+with at least two decimals (same rule as `ExecutionPromptFormatter.price`). Decided without Aika: a separate message
+from the gateway rather than a longer reply, so MANUAL and AUTO fills both get it and the pinned reply texts stay;
+undo by removing the call. Build as `TrailingArmingTest`; no live call.
+
+### AUTO-20261214-18 — A price typed when no trade is waiting gets an answer instead of silence
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotNothingAwaitingTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, 0 failed, every existing telegram test unchanged; with nothing awaiting, the text `151.5` gets exactly `No trade is waiting for a price. Press Executed on a prompt first, then reply with the price.` and `executionService` is never called; the text `ok` gets the same; an unknown command such as `/foo` and any text starting with `/` still get no reply; after pressing Executed on a PENDING execution, `151.5` is handled as today
+- source: docs/backlog/proposals/2026-12-14-user.md#6
+- added: 2026-12-14
+
+Why: `SignalBotTelegramBot.java:89` ignores any text that is neither `/portfolio` nor `/pnl` when no execution waits. The waiting execution lives only in the in-memory `awaitingPrice` map (`:40-41`), so after a restart, after the sweeper expired the trade, or after I pressed Skipped by mistake, the price I type vanishes without a word — and I believe the trade was booked. That is the one reply where silence reads as "done".
+
+Replace the `default` branch with: when the text does not start with `/`, send the sentence from `expect`;
+otherwise ignore as today. Nothing else changes. If the "only the configured chat" task (AUTO-20261207-1 or its
+replacement) is merged first, its foreign-chat check stays first and foreign chats still get no reply. Decided
+without Aika: answer only non-command text, so ordinary chat noise from the operator is the only extra reply; undo
+by restoring the empty branch. Build as `SignalBotCommandWhileAwaitingTest`; no live call.
