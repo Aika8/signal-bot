@@ -37,8 +37,10 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Nightly job at 23:30 Almaty: summarize the day (incl. latency, slippage, exec counts) and the trades in R so far,
- * review, store, push. The "Trades in R" section is computed by code ({@link Expectancy}); Claude receives it inside
+ * Nightly job at 00:05 Almaty, the day that just ended: summarize that day (incl. latency, slippage, exec counts)
+ * and the trades in R so far, review, store, push. Running after the day closes means no fill between the old 23:30
+ * run and midnight falls between two reviews (AUTO-20261213-6). {@link #run()} still reviews today's Almaty date.
+ * The "Trades in R" section is computed by code ({@link Expectancy}); Claude receives it inside
  * the summary, and the whole computed summary (portfolio total, realized P&L, counts, fees, today's trades and the
  * computed sections) is appended unchanged after Claude's written review, so the numbers never depend on Claude.
  * The "Held without a stop" line (SB-035) is computed and appended the same way: held positions with no stored guard,
@@ -105,9 +107,19 @@ public class NightlyReviewJob {
         this.source = portfolio == null || portfolio.source() == null ? PortfolioSource.PAPER : portfolio.source();
     }
 
-    @Scheduled(cron = "${signalbot.trigger.nightly-review-cron:0 30 23 * * *}", zone = "Asia/Almaty")
+    /** Reviews the Almaty day that has just ended (scheduled shortly after midnight Almaty). */
+    @Scheduled(cron = "${signalbot.trigger.nightly-review-cron:0 5 0 * * *}", zone = "Asia/Almaty")
+    public void runForPreviousDay() {
+        review(LocalDate.now(ALMATY).minusDays(1));
+    }
+
+    /** Reviews today's Almaty date; not scheduled. */
     public void run() {
-        LocalDate today = LocalDate.now(ALMATY);
+        review(LocalDate.now(ALMATY));
+    }
+
+    /** Summarizes, reviews, stores and pushes the Almaty day {@code today}: the window {@code [today 00:00, +1 day)}. */
+    public void review(LocalDate today) {
         Instant dayStart = today.atStartOfDay(ALMATY).toInstant();
         Instant dayEnd = today.plusDays(1).atStartOfDay(ALMATY).toInstant();
 
