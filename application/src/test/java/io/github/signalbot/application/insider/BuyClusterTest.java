@@ -52,6 +52,32 @@ class BuyClusterTest {
     }
 
     @Test
+    void afterAClusterTheNextWindowStartsAfterItSoNoPurchaseIsCountedTwice() {
+        List<BuyCluster> clusters = BuyCluster.find(List.of(
+                buy("A", 1, "1", "10"),
+                buy("B", 2, "1", "10"),
+                buy("C", 3, "1", "10"),
+                buy("D", 4, "1", "10")), MIN_INSIDERS, WINDOW_DAYS);
+
+        assertEquals(1, clusters.size());
+        assertEquals(List.of("A", "B", "C", "D"), clusters.get(0).owners());
+        assertEquals(day(1), clusters.get(0).firstDate());
+        assertEquals(day(4), clusters.get(0).lastDate());
+    }
+
+    @Test
+    void aRepeatedOwnerInsideAClusterDoesNotYieldASecondOverlappingCluster() {
+        List<BuyCluster> clusters = BuyCluster.find(List.of(
+                buy("A", 1, "1", "10"),
+                buy("B", 2, "1", "10"),
+                buy("A", 3, "1", "10"),
+                buy("C", 4, "1", "10")), MIN_INSIDERS, WINDOW_DAYS);
+
+        assertEquals(1, clusters.size());
+        assertEquals(0, new BigDecimal("40").compareTo(clusters.get(0).totalUsd()));
+    }
+
+    @Test
     void theSameOwnerThreeTimesIsNotACluster() {
         List<BuyCluster> clusters = BuyCluster.find(List.of(
                 buy("A", 1, "100", "10"),
