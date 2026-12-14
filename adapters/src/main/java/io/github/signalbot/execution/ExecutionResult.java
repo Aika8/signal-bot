@@ -7,9 +7,16 @@ import java.math.BigDecimal;
  * (Telegram, the sweeper) report this instead of assuming success.
  *
  * @param state the execution's state after the request, or null if not found
+ * @param note  an operator-facing sentence appended to the SKIPPED message (AUTO-20261214-1), or null
  */
 public record ExecutionResult(long executionId, Outcome outcome, ExecutionState state,
-                              BigDecimal fillPrice, String detail) {
+                              BigDecimal fillPrice, String detail, String note) {
+
+    /** A result without a note, as before AUTO-20261214-1. */
+    public ExecutionResult(long executionId, Outcome outcome, ExecutionState state, BigDecimal fillPrice,
+                           String detail) {
+        this(executionId, outcome, state, fillPrice, detail, null);
+    }
 
     public enum Outcome {
         /** This request moved the execution PENDING -> FILLED and booked one paper trade. */
@@ -29,7 +36,7 @@ public record ExecutionResult(long executionId, Outcome outcome, ExecutionState 
     public String message() {
         return switch (outcome) {
             case FILLED -> "Filled at " + fillPrice + ".";
-            case SKIPPED -> "Skipped.";
+            case SKIPPED -> note == null || note.isBlank() ? "Skipped." : "Skipped. " + note;
             case NOT_PENDING -> "Execution " + executionId + " is already " + state + "; nothing changed.";
             case NOT_FOUND -> "Execution " + executionId + " not found.";
             case NO_PRICE -> "No last price available; not filled. Reply with a price.";
