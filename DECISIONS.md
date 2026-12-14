@@ -1013,3 +1013,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: half-open window (an adapter would have to add a day to ask for "today"); accepting any
   `sharesOwnedAfter` (a negative holding cannot be reported). Undo: the Javadoc of `InsiderFilings` and the
   constructor of `InsiderTransaction`.
+- **SB-405** — The task left open which fields identify the original of an amendment, whether amendments are applied
+  before or after the purchase filter, and what `valueUsd` does without a price. Choice: key = issuer CIK + owner CIK +
+  transaction date + shares (compared by value, so `100` equals `100.00`); amendments are applied first over the whole
+  list, so an amendment that turns a `P` into another code removes the purchase; with several amendments for one key
+  the last in list order wins; `valueUsd` refuses a transaction without a price (`IllegalArgumentException`), no
+  rounding. Not taken: key without issuer (one owner can file for several issuers); filter first (a corrected code
+  would leave the wrong purchase in); treat a missing price as zero (a made-up value). Undo:
+  `InsiderBuys.openMarketPurchases`, `InsiderBuys.Key`, `InsiderBuys.valueUsd`.
