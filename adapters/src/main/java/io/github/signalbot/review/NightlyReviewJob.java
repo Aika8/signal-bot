@@ -2,6 +2,8 @@ package io.github.signalbot.review;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.signalbot.application.review.Expectancy;
+import io.github.signalbot.config.PortfolioProperties;
+import io.github.signalbot.config.PortfolioSource;
 import io.github.signalbot.config.TelegramProperties;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.port.PortfolioReader;
@@ -35,12 +37,16 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Nightly job at 23:30 Almaty: summarize the day (incl. latency, slippage, exec counts) and the trades in R so far,
- * review, store, push. The "Trades in R" section is computed by code ({@link Expectancy}); Claude receives it inside
+ * Nightly job at 00:05 Almaty, the day that just ended: summarize that day (incl. latency, slippage, exec counts)
+ * and the trades in R so far, review, store, push. Running after the day closes means no fill between the old 23:30
+ * run and midnight falls between two reviews (AUTO-20261213-6). {@link #run()} still reviews today's Almaty date.
+ * The "Trades in R" section is computed by code ({@link Expectancy}); Claude receives it inside
  * the summary, and the whole computed summary (portfolio total, realized P&L, counts, fees, today's trades and the
  * computed sections) is appended unchanged after Claude's written review, so the numbers never depend on Claude.
  * The "Held without a stop" line (SB-035) is computed and appended the same way: held positions with no stored guard,
  * e.g. after a Skipped or expired exit SELL, which disarms and deletes the guard.
+ * AUTO-20261213-10: under a file or private portfolio source the summary starts with {@code Source: <SOURCE>} and the
+ * held check is skipped, since stop guards are armed at paper fills only; PAPER output is unchanged.
  */
 @Component
 public class NightlyReviewJob {
@@ -59,6 +65,7 @@ public class NightlyReviewJob {
     private final TelegramProperties telegram;
     private final ObjectMapper objectMapper;
     private final PositionGuardStore guardStore;
+    private final PortfolioSource source;
 
     /** Without a guard store: the review says {@code Held without a stop: not checked}. */
     public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
@@ -69,12 +76,23 @@ public class NightlyReviewJob {
                 objectMapper, null);
     }
 
-    @Autowired
+    /** Without portfolio properties: behaves as {@code PAPER}. */
     public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
                             ExecutionStore executionStore, DailyReviewStore reviewStore,
                             ObjectProvider<ClaudeReviewer> reviewer, ObjectProvider<SignalBotTelegramBot> bot,
                             TelegramSender sender, TelegramProperties telegram, ObjectMapper objectMapper,
                             PositionGuardStore guardStore) {
+        this(portfolioReader, dailyPnl, tradeQuery, executionStore, reviewStore, reviewer, bot, sender, telegram,
+                objectMapper, guardStore, null);
+    }
+
+    /** {@code portfolio} {@code null} (or a {@code null} source) means {@code PAPER}. */
+    @Autowired
+    public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
+                            ExecutionStore executionStore, DailyReviewStore reviewStore,
+                            ObjectProvider<ClaudeReviewer> reviewer, ObjectProvider<SignalBotTelegramBot> bot,
+                            TelegramSender sender, TelegramProperties telegram, ObjectMapper objectMapper,
+                            PositionGuardStore guardStore, PortfolioProperties portfolio) {
         this.portfolioReader = portfolioReader;
         this.dailyPnl = dailyPnl;
         this.tradeQuery = tradeQuery;
@@ -86,11 +104,22 @@ public class NightlyReviewJob {
         this.telegram = telegram;
         this.objectMapper = objectMapper;
         this.guardStore = guardStore;
+        this.source = portfolio == null || portfolio.source() == null ? PortfolioSource.PAPER : portfolio.source();
     }
 
-    @Scheduled(cron = "${signalbot.trigger.nightly-review-cron:0 30 23 * * *}", zone = "Asia/Almaty")
+    /** Reviews the Almaty day that has just ended (scheduled shortly after midnight Almaty). */
+    @Scheduled(cron = "${signalbot.trigger.nightly-review-cron:0 5 0 * * *}", zone = "Asia/Almaty")
+    public void runForPreviousDay() {
+        review(LocalDate.now(ALMATY).minusDays(1));
+    }
+
+    /** Reviews today's Almaty date; not scheduled. */
     public void run() {
-        LocalDate today = LocalDate.now(ALMATY);
+        review(LocalDate.now(ALMATY));
+    }
+
+    /** Summarizes, reviews, stores and pushes the Almaty day {@code today}: the window {@code [today 00:00, +1 day)}. */
+    public void review(LocalDate today) {
         Instant dayStart = today.atStartOfDay(ALMATY).toInstant();
         Instant dayEnd = today.plusDays(1).atStartOfDay(ALMATY).toInstant();
 
@@ -121,6 +150,9 @@ public class NightlyReviewJob {
         List<Long> latencies = executionStore.latenciesBetween(dayStart, dayEnd);
         List<SlippageRow> slippage = executionStore.slippageBetween(dayStart, dayEnd);
         StringBuilder sb = new StringBuilder();
+        if (source != PortfolioSource.PAPER) {
+            sb.append("Source: ").append(source).append('\n');
+        }
         sb.append("Date: ").append(day).append('\n');
         sb.append("Portfolio total: ").append(portfolioReader.read().totalValueKzt()).append(" KZT\n");
         sb.append("Realized P&L today: ").append(dailyPnl.realizedOn(day)).append(" KZT\n");
@@ -148,6 +180,10 @@ public class NightlyReviewJob {
     /** SB-035: held positions (quantity above zero) whose symbol has no stored guard, one line. */
     private String heldWithoutStop() {
         String prefix = "Held without a stop: ";
+        if (source != PortfolioSource.PAPER) {
+            return prefix + "not checked (portfolio source " + source
+                    + "; stops guard paper-wallet positions only)\n";
+        }
         if (guardStore == null) {
             return prefix + "not checked\n";
         }
