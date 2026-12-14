@@ -1,0 +1,39 @@
+{
+  "earningsCalendar": [
+    {
+      "date": "2026-10-29",
+      "epsActual": 1.85,
+      "epsEstimate": 1.77,
+      "hour": "amc",
+      "quarter": 4,
+      "revenueActual": 102466000000,
+      "revenueEstimate": 101650000000,
+      "symbol": "AAPL",
+      "year": 2026
+    },
+    {
+      "date": "2027-01-28",
+      "epsActual": null,
+      "epsEstimate": 2.41,
+      "hour": "bmo",
+      "quarter": 1,
+      "revenueActual": null,
+      "revenueEstimate": 138200000000,
+      "symbol": "AAPL",
+      "year": 2027
+    },
+    {
+      "date": "2027-04-30",
+      "epsActual": null,
+      "epsEstimate": null,
+      "hour": "",
+      "quarter": 2,
+      "revenueActual": null,
+      "revenueEstimate": null,
+      "symbol": "AAPL",
+      "year": 2027,
+      "currency": "USD",
+      "confirmed": false
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "earningsCalendar": [
+    {
+      "date": "2026-12-03 16:00:00",
+      "epsActual": null,
+      "epsEstimate": 0.92,
+      "hour": "amc",
+      "quarter": 4,
+      "revenueActual": null,
+      "revenueEstimate": 4210000000,
+      "symbol": "AAPL",
+      "year": 2026
+    }
+  ]
+}
