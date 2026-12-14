@@ -1043,3 +1043,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: one transaction per owner (the same purchase would count as several buyers for R4); first owner's
   roles only (loses the ten-percent-owner flag of the fund). Also pinned: the `derivativeTable` and
   `nonDerivativeHolding` rows give no result; a price given only as a `footnoteId` is null. Undo: `Form4Parser.parse`.
+- **SB-409** — Details of `SubmissionsMapper` the task leaves open. Choices: the range is on `filingDate`, both ends
+  included (R4 counts a purchase on its filing date); rows keep file order (SEC: newest first); a blank `reportDate`
+  is `null`, not an error (SEC leaves it empty for some filings); a selected 4/4A row with a blank accession number
+  or primary document, or a date that is not ISO, throws; rows of other forms are not checked beyond their form;
+  `from` after `to` is `IllegalArgumentException` (caller bug); `filings.files` is ignored as the task says. Not
+  taken: filtering on `reportDate` (not when the market learns of it); throwing on a blank `reportDate` (would fail
+  on a harmless SEC gap). Undo: `SubmissionsMapper.form4Filings`.

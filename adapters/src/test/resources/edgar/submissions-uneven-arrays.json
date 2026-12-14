@@ -1,0 +1,14 @@
+{
+  "cik": "9900002",
+  "name": "Beta Example Inc",
+  "filings": {
+    "recent": {
+      "accessionNumber": ["0009900002-24-000002", "0009900002-24-000001"],
+      "filingDate": ["2024-03-11", "2024-03-04"],
+      "reportDate": ["2024-03-07"],
+      "form": ["4", "4"],
+      "primaryDocument": ["xslF345X05/form4-2.xml", "xslF345X05/form4-1.xml"]
+    },
+    "files": []
+  }
+}
