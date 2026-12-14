@@ -1,0 +1,112 @@
+[
+  {
+    "category": "company",
+    "datetime": 1765702800,
+    "headline": "Apple — “record” quarter; guidance in €/¥ ↑",
+    "id": 7001,
+    "image": "",
+    "related": "AAPL",
+    "source": "Reuters",
+    "summary": "Summary of item 7001.",
+    "url": "https://finnhub.io/api/news?id=n7001"
+  },
+  {
+    "category": "company",
+    "datetime": 1765701000,
+    "headline": "日経: アップル、新製品を発表",
+    "id": 7002,
+    "image": "https://static.finnhub.io/img/news/7002.jpg",
+    "related": "AAPL",
+    "source": "",
+    "summary": "Summary of item 7002.",
+    "url": "https://finnhub.io/api/news?id=n7002"
+  },
+  {
+    "category": "company",
+    "datetime": 1765700400,
+    "headline": "Ünïcödé café résumé: Apple suppliers rally 📈",
+    "id": 7003,
+    "image": "",
+    "related": "AAPL",
+    "source": "Benzinga",
+    "summary": "Summary of item 7003.",
+    "url": "https://finnhub.io/api/news?id=n7003"
+  },
+  {
+    "category": "company",
+    "datetime": 1765700400,
+    "headline": "Ünïcödé café résumé: Apple suppliers rally 📈",
+    "id": 7003,
+    "image": "",
+    "related": "AAPL",
+    "source": "Benzinga",
+    "summary": "Summary of item 7003.",
+    "url": "https://finnhub.io/api/news?id=n7003"
+  },
+  {
+    "category": "company",
+    "datetime": 1765699800,
+    "headline": "Apple shares edge higher ahead of the open",
+    "id": 7004,
+    "image": "https://static.finnhub.io/img/news/7004.jpg",
+    "related": "AAPL",
+    "source": "MarketWatch",
+    "summary": "Summary of item 7004.",
+    "url": "https://finnhub.io/api/news?id=n7004"
+  },
+  {
+    "category": "company",
+    "datetime": 1765699260,
+    "headline": "Аналитики повышают целевую цену Apple",
+    "id": 7010,
+    "image": "https://static.finnhub.io/img/news/7010.jpg",
+    "related": "AAPL",
+    "source": "SeekingAlpha",
+    "summary": "Summary of item 7010.",
+    "url": "https://finnhub.io/api/news?id=n7010"
+  },
+  {
+    "category": "company",
+    "datetime": 1765699200,
+    "headline": "Apple announces dividend date",
+    "id": 7005,
+    "image": "",
+    "related": "AAPL",
+    "source": "Yahoo",
+    "summary": "Summary of item 7005.",
+    "url": "https://finnhub.io/api/news?id=n7005"
+  },
+  {
+    "category": "company",
+    "datetime": 1765699199,
+    "headline": "One second too early: Apple supplier update",
+    "id": 7006,
+    "image": "https://static.finnhub.io/img/news/7006.jpg",
+    "related": "AAPL",
+    "source": "Reuters",
+    "summary": "Summary of item 7006.",
+    "url": "https://finnhub.io/api/news?id=n7006"
+  },
+  {
+    "category": "company",
+    "datetime": 1765695600,
+    "headline": "An hour too early: Apple app store note",
+    "id": 7007,
+    "image": "",
+    "related": "AAPL",
+    "source": "CNBC",
+    "summary": "Summary of item 7007.",
+    "url": "https://finnhub.io/api/news?id=n7007"
+  },
+  {
+    "category": "company",
+    "datetime": 1765612800,
+    "headline": "A day too early: Apple services review",
+    "id": 7008,
+    "image": "https://static.finnhub.io/img/news/7008.jpg",
+    "related": "AAPL",
+    "source": "Bloomberg",
+    "summary": "Summary of item 7008.",
+    "url": "https://finnhub.io/api/news?id=n7008"
+  }
+]
