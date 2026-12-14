@@ -316,3 +316,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261214-6 ← issue#373#1 «Accept valueOwnedFollowingTransaction in Form4Parser when sharesOwnedFollowingTransaction is absent»
 - accepted: AUTO-20261214-7 ← issue#375#1 «Accept a textual cik_str longer than 10 characters only because of leading zeros»
 - accepted: AUTO-20261214-8 ← issue#377#1 «Decide how a Form 4/A that corrects the share count replaces its original»
+- accepted: AUTO-20261214-9 ← docs/backlog/proposals/2026-12-14-analyst.md#1 «A BUY refused for a stale last trade says the trade is too old, not "No last price available"»
+- accepted: AUTO-20261214-10 ← docs/backlog/proposals/2026-12-14-analyst.md#2 «The 15-minute verdict lifetime lives in one constant»
+- accepted: AUTO-20261214-11 ← docs/backlog/proposals/2026-12-14-analyst.md#3 «README's decision list names every D-NNN entry, and a test keeps it so»
+- accepted: AUTO-20261214-12 ← docs/backlog/proposals/2026-12-14-analyst.md#4 «An amended Form 4 that corrects the share count replaces the original purchase instead of adding to it»
