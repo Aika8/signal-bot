@@ -315,3 +315,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261214-5 ← issue#372#1 «Make TickerCikMapper reject trailing content and duplicate JSON keys»
 - accepted: AUTO-20261214-6 ← issue#373#1 «Accept valueOwnedFollowingTransaction in Form4Parser when sharesOwnedFollowingTransaction is absent»
 - accepted: AUTO-20261214-7 ← issue#375#1 «Accept a textual cik_str longer than 10 characters only because of leading zeros»
+- accepted: AUTO-20261214-8 ← issue#377#1 «Decide how a Form 4/A that corrects the share count replaces its original»

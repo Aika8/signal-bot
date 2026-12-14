@@ -6024,3 +6024,16 @@ When `sharesOwnedFollowingTransaction` is absent, decide how to treat `valueOwne
 Why: `adapters/src/main/java/io/github/signalbot/edgar/TickerCikMapper.java:95-97`: the 10-digit check runs on the raw text, so a valid CIK with extra leading zeros is rejected as a source failure. SEC sends `cik_str` as a number, so the risk is low. Found by SB-408, reviewer, 2026-12-14.
 
 In `cik(key, node)`, strip leading zeros before the `[0-9]{1,10}` length check, but keep rejecting an all-zero value. Pin the new behaviour in a new test file, without editing `TickerCikMapperTest`.
+
+### AUTO-20261214-8 — Decide how a Form 4/A that corrects the share count replaces its original
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java`, `application/src/test/java/io/github/signalbot/application/insider/InsiderBuysAmendedSharesTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.insider.InsiderBuysAmendedSharesTest'`
+- expect: green; an original P of 100 shares and a Form 4/A for the same issuer, owner and date reporting 120 shares yield the outcome recorded in DECISIONS.md (at most one purchase, not two); the new test failed before the change
+- source: issue#377#1
+- added: 2026-12-14
+
+Why: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java:98-101` — the amendment key includes `shares` (SB-405 spec), so an amendment that corrects the share count matches no original and both rows stay as purchases, double-counting the insider buy value; found by SB-405, reviewer, 2026-12-14
+
+Pick a key for amendments that still finds the original when the share count is corrected (for example issuer + owner + date + accession lineage, or issuer + owner + date when exactly one original exists). Record the choice under "Backlog run (December 2026)" in DECISIONS.md and pin it with a new test file. Do not edit `InsiderBuysTest`.
