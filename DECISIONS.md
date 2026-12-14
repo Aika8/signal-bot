@@ -1022,3 +1022,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `nonDerivativeTable` → empty list; a DOCTYPE is refused (XXE). Not taken: one transaction per reporting owner
   (inflates the R4 owner count); treat a missing price as an error (gifts and awards have none). Undo:
   `Form4Parser.parse`.
+- SB-408: JSON has no comments, so where do the synthetic EDGAR JSON fixtures say they are made up? Choice: a
+  `adapters/src/test/resources/edgar/README.md` note; the fixtures keep SEC's exact shape (a `"_comment"` key would
+  be an entry that is not a company, which the mapper rightly refuses). Also: a `cik_str` given as a string of
+  digits is accepted, a CIK of 0 or more than 10 digits is refused, and the same ticker twice with the same CIK is
+  kept once (only two different CIKs throw). Not taken: rejecting string CIKs (SEC sends numbers; refusing a digit
+  string would fail on a harmless variation).
