@@ -30,8 +30,10 @@ public final class InsiderBuys {
      *
      * <p>First, amendments are applied: a transaction from an amended filing replaces every original transaction
      * with the same issuer, owner, transaction date and number of shares (compared by value, so {@code 100} equals
-     * {@code 100.00}); when several amendments share that key, the last one wins and takes the place of the first
-     * transaction with that key. Then only transactions with code {@code P}, {@code acquiredDisposed == 'A'},
+     * {@code 100.00}). Amendments are grouped per key by their amended filing (accession number): the group of the
+     * filing of the last amendment with that key, in list order, replaces every transaction with that key and takes
+     * the place of the first of them, keeping its own order. So one Form 4/A that restates N same-key lots gives N
+     * rows, and of two Form 4/A filings for one key only the later one counts. Then only transactions with code {@code P}, {@code acquiredDisposed == 'A'},
      * a positive price per share and a positive number of shares stay.
      *
      * @param transactions the transactions; not null and without null elements
@@ -42,24 +44,31 @@ public final class InsiderBuys {
         if (transactions == null) {
             throw new IllegalArgumentException("transactions is null");
         }
-        Map<Key, InsiderTransaction> lastAmendment = new HashMap<>();
+        Map<Key, String> lastAmendingFiling = new HashMap<>();
         for (InsiderTransaction t : transactions) {
             if (t == null) {
                 throw new IllegalArgumentException("transactions contains null");
             }
             if (t.amendment()) {
-                lastAmendment.put(Key.of(t), t);
+                lastAmendingFiling.put(Key.of(t), t.accessionNumber());
+            }
+        }
+        Map<Key, List<InsiderTransaction>> amendmentGroup = new HashMap<>();
+        for (InsiderTransaction t : transactions) {
+            Key key = Key.of(t);
+            if (t.amendment() && t.accessionNumber().equals(lastAmendingFiling.get(key))) {
+                amendmentGroup.computeIfAbsent(key, k -> new ArrayList<>()).add(t);
             }
         }
         List<InsiderTransaction> applied = new ArrayList<>();
         Set<Key> placed = new HashSet<>();
         for (InsiderTransaction t : transactions) {
             Key key = Key.of(t);
-            InsiderTransaction amendment = lastAmendment.get(key);
-            if (amendment == null) {
+            List<InsiderTransaction> group = amendmentGroup.get(key);
+            if (group == null) {
                 applied.add(t);
             } else if (placed.add(key)) {
-                applied.add(amendment);
+                applied.addAll(group);
             }
         }
         List<InsiderTransaction> purchases = new ArrayList<>();
