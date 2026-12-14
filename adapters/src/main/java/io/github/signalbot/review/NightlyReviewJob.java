@@ -39,7 +39,8 @@ import java.util.stream.Collectors;
 /**
  * Nightly job at 23:30 Almaty: summarize the day (incl. latency, slippage, exec counts) and the trades in R so far,
  * review, store, push. The "Trades in R" section is computed by code ({@link Expectancy}); Claude receives it inside
- * the summary, and it is appended unchanged after Claude's written review, so the numbers never depend on Claude.
+ * the summary, and the whole computed summary (portfolio total, realized P&L, counts, fees, today's trades and the
+ * computed sections) is appended unchanged after Claude's written review, so the numbers never depend on Claude.
  * The "Held without a stop" line (SB-035) is computed and appended the same way: held positions with no stored guard,
  * e.g. after a Skipped or expired exit SELL, which disarms and deletes the guard.
  * AUTO-20261213-10: under a file or private portfolio source the summary starts with {@code Source: <SOURCE>} and the
@@ -124,7 +125,7 @@ public class NightlyReviewJob {
         ClaudeReviewer r = reviewer.getIfAvailable();
         if (r != null) {
             try {
-                review = r.review(summary) + "\n\n" + computed;
+                review = r.review(summary) + "\n\n" + summary;
             } catch (Exception e) {
                 LOG.warn("Nightly review call failed: {}; storing raw summary", e.getMessage());
             }

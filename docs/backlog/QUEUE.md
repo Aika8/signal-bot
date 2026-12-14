@@ -5891,3 +5891,16 @@ guards. Build as `NightlyReviewUnguardedTest`; no live call.
 Why: `adapters/src/main/resources/application.yml:77` — since SB-302 `AlpacaSnapshotMapper` throws `SourceFailureException` for a snapshot without a usable last trade; `AlpacaMarketDataFeed.snapshot` is `@Retry(name = "alpaca")`, whose instance has no `ignore-exceptions`, so a malformed body is fetched three times (with backoff) before the failure surfaces and counts three times towards the circuit breaker; found by SB-302, executor, 2026-12-13
 
 Add `ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ]` to the `alpaca` retry instance (same as `finnhub`) and a test that binds the configuration and checks the list.
+
+### AUTO-20261213-12 — Name the reviewed day in the nightly review's realized P&L line instead of "today"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewPnlLabelTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, 0 failed, existing review tests unchanged; the new test shows the summary built by `runForPreviousDay()` labels realized P&L with the reviewed date (or "that day"), not "today"
+- source: issue#357#1
+- added: 2026-12-13
+
+Why: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java:136`: since AUTO-20261213-6 the scheduled review runs at 00:05 Almaty for the day that just ended, but the line still says "Realized P&L today". At 00:05 "today" is already the new day, so the operator may misread the number. Found by AUTO-20261213-6, reviewer, 2026-12-13
+
+Change the label in `buildSummary` so it names the reviewed day (for example "Realized P&L (day):"). Keep the value `dailyPnl.realizedOn(day)` as it is. Check whether any existing test asserts the old wording; if one does, that is a `rewrites` question for the intake, not something to edit quietly.
