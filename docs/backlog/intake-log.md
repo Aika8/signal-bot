@@ -310,3 +310,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-14
 - accepted: AUTO-20261214-1 ← docs/backlog/proposals/2026-12-14-summary.md#1 «Say "held without a stop" on a skipped protective exit through an ExecutionResult note»
 - accepted: AUTO-20261214-2 ← docs/backlog/tech-debt/2026-12-14-SB-307-1.md#1 «Do not fire two NEWS triggers for the same Finnhub news item»
+- accepted: AUTO-20261214-3 ← docs/backlog/tech-debt/2026-12-14-SB-308-1.md#1 «Decide how Finnhub earnings dates with a time part are read»

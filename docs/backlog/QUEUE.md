@@ -5959,3 +5959,16 @@ Why: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java:45` —
 `NewsItem` carries no Finnhub `id`; de-duplicate in `NewsPoller` by `symbol + url` (fallback `headline + ts` when
 `url` is empty) with a bounded set of recently seen keys (e.g. the last poll's keys). Keep the mapper unchanged:
 `FinnhubNewsFixtureTest` pins that it keeps duplicates.
+
+### AUTO-20261214-3 — Decide how Finnhub earnings dates with a time part are read
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/news/FinnhubEarningsMapper.java`, `adapters/src/test/java/io/github/signalbot/news/FinnhubEarningsDateTimeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.FinnhubEarningsDateTimeTest'`
+- expect: green; the chosen behaviour for `"date": "2026-12-03 16:00:00"` is tested, and `FinnhubEarningsFixtureTest.dateWithTimePartIsRejectedAsSourceFailure` is updated through the task's `rewrites`
+- source: docs/backlog/tech-debt/2026-12-14-SB-308-1.md#1
+- added: 2026-12-14
+
+Why: `adapters/src/main/java/io/github/signalbot/news/FinnhubEarningsMapper.java:38` — `LocalDate.parse` accepts only `yyyy-MM-dd`, so one entry with a time part makes the whole `/calendar/earnings` response a `SourceFailureException`, and every event of that symbol is lost for that fetch; found by SB-308, executor, 2026-12-14
+
+Finnhub documents `date` as a plain date, so today's strict reading may be right. If a time part is to be accepted, read only the leading `yyyy-MM-dd` (the time zone of the time part is not documented, so do not shift the date). Write the choice under `## Backlog run (December 2026)` in `DECISIONS.md`.
