@@ -1,0 +1,6 @@
+{
+  "0": {"cik_str": 9900001, "ticker": "AAA", "title": "Example Alpha Corp"},
+  "1": {"cik_str": 9900002, "ticker": "bbb", "title": "Example Beta Inc"},
+  "2": {"cik_str": 1234567890, "ticker": "CCC.B", "title": "Example Gamma Holdings"},
+  "3": {"cik_str": 9900001, "ticker": "AAA", "title": "Example Alpha Corp"}
+}
