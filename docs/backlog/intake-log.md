@@ -305,3 +305,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261213-9 ← docs/backlog/proposals/2026-12-13-user.md#5 «/pnl still shows today's realized P&L when a market price is unavailable»
 - accepted: AUTO-20261213-10 ← docs/backlog/proposals/2026-12-13-user.md#6 «Under a file or private portfolio, the nightly review names its source and does not flag real holdings as unguarded»
 - accepted: AUTO-20261213-11 ← docs/backlog/tech-debt/2026-12-13-SB-302-1.md#1 «Do not retry Alpaca calls on a malformed body (SourceFailureException)»
+- accepted: AUTO-20261213-12 ← issue#357#1 «Name the reviewed day in the nightly review's realized P&L line instead of "today"»
+
+## 2026-12-14
+- accepted: AUTO-20261214-1 ← docs/backlog/proposals/2026-12-14-summary.md#1 «Say "held without a stop" on a skipped protective exit through an ExecutionResult note»

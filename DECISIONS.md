@@ -979,6 +979,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   earnings calendar and price history calls inside `handleBuy`) costs nothing. Not taken: re-read the PENDING rows
   just before submit (still racy); a database constraint (needs a migration). Undo: remove the `synchronized` block
   and the `tradeGate` field.
+- AUTO-20261213-1 — how old a last trade may be for a BUY fill at the last price ("ok" reply and the AUTO sweeper):
+  15 minutes (`ExecutionService.MAX_BUY_LAST_PRICE_AGE`, the verdict's own TTL in `ClaudeVerdictParser`). An older
+  trade is treated as no price: AUTO retries and expires at the timeout, "ok" asks for a typed price. A `null` `ts`
+  and every SELL keep today's behaviour. Not taken: the execution timeout; no limit (as before, paper P&L better than
+  real, against D-004's "Why"). Undo: delete the constant and its `if` in `fillAtLastPrice`.
 - **SB-302** — Is a snapshot price of zero or below data, and is a present-but-malformed `prevDailyBar.c` a
   failure? Choice: `latestTrade.p` ≤ 0 throws `SourceFailureException("alpaca", …)` like a missing price; a
   `prevDailyBar.c` that is present but non-numeric or ≤ 0 throws too, while an absent or JSON-`null` one gives
@@ -989,3 +994,7 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `LocalDate.now(ALMATY).minusDays(1)` over `[that day 00:00, next day 00:00)`; `run()` keeps reviewing today and is
   no longer scheduled. Not taken: widening the 23:30 window (it would still miss fills after the run, and overlap the
   next day's). Undo: move `@Scheduled` back to `run()` with cron `0 30 23 * * *`.
+- AUTO-20261213-5: what follows Claude's nightly review text? The whole computed summary (portfolio total, realized
+  P&L, counts, fees, today's trades, "Held without a stop", "Trades in R"), not only the last two sections, so every
+  booked number reaches the operator verbatim. Not taken: keep `+ computed` (numbers only as Claude's paraphrase).
+  Undo: restore `+ computed` in `NightlyReviewJob.run`.

@@ -5891,3 +5891,55 @@ guards. Build as `NightlyReviewUnguardedTest`; no live call.
 Why: `adapters/src/main/resources/application.yml:77` — since SB-302 `AlpacaSnapshotMapper` throws `SourceFailureException` for a snapshot without a usable last trade; `AlpacaMarketDataFeed.snapshot` is `@Retry(name = "alpaca")`, whose instance has no `ignore-exceptions`, so a malformed body is fetched three times (with backoff) before the failure surfaces and counts three times towards the circuit breaker; found by SB-302, executor, 2026-12-13
 
 Add `ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ]` to the `alpaca` retry instance (same as `finnhub`) and a test that binds the configuration and checks the list.
+
+### AUTO-20261213-12 — Name the reviewed day in the nightly review's realized P&L line instead of "today"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/NightlyReviewPnlLabelTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, 0 failed, existing review tests unchanged; the new test shows the summary built by `runForPreviousDay()` labels realized P&L with the reviewed date (or "that day"), not "today"
+- source: issue#357#1
+- added: 2026-12-13
+
+Why: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java:136`: since AUTO-20261213-6 the scheduled review runs at 00:05 Almaty for the day that just ended, but the line still says "Realized P&L today". At 00:05 "today" is already the new day, so the operator may misread the number. Found by AUTO-20261213-6, reviewer, 2026-12-13
+
+Change the label in `buildSummary` so it names the reviewed day (for example "Realized P&L (day):"). Keep the value `dailyPnl.realizedOn(day)` as it is. Check whether any existing test asserts the old wording; if one does, that is a `rewrites` question for the intake, not something to edit quietly.
+
+### AUTO-20261214-1 — Say "held without a stop" on a skipped protective exit through an ExecutionResult note
+- status: todo
+- size: S
+- paths: `DECISIONS.md`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionResult.java`, `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/SkippedExitNoteTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.SkippedExitNoteTest' --tests 'io.github.signalbot.execution.ExecutionResultMessageTest'`
+- expect: green, 0 skipped; skipping a PENDING `ExecutionSource.EXIT` SELL while the position store still holds the symbol returns a result whose `message()` starts with "Skipped." and contains "held without a stop"; skipping a VERDICT SELL, or an EXIT SELL whose symbol is no longer held, gives exactly "Skipped."; a MANUAL EXIT row that expires while the symbol is held logs a WARN naming the symbol; `ExecutionResultMessageTest` is unchanged and still green
+- source: docs/backlog/proposals/2026-12-14-summary.md#1
+- added: 2026-12-14
+- priority: bug
+- replaces: AUTO-20261213-2
+
+Why: AUTO-20261213-2 was parked (issue #352) because its sentence must reach the operator through `ExecutionResult.message()`, which hard-codes `case SKIPPED -> "Skipped."` (ExecutionResult.java), and that file was not in the task's `paths`; the Telegram bot sends `executionService.skip(...).message()` (SignalBotTelegramBot.java:172)
+
+Decided by the daily summary without Aika (parked issue #352, task AUTO-20261213-2). Choice: option a), the
+recommendation in #352 — add `ExecutionResult.java` to the paths and give the result an optional `note` that
+`message()` appends for SKIPPED. Not taken: b) append the sentence in `SignalBotTelegramBot.java` (business text in the
+adapter, repeats the `stillHeld` check); c) split the task (WARN on expiry now, message later). Undo: remove the
+`note` component and its secondary constructor from `ExecutionResult`, and the note and WARN in `ExecutionService`.
+
+What to do:
+1. Read the task AUTO-20261213-2 in `docs/backlog/QUEUE.md` (its "Why" and text), issue #352, `ExecutionResult`,
+   `ExecutionService.skip`, `sweep` (MANUAL expiry branch) and `stillHeld`, and `PartialSellGuardTest` for a
+   held-position setup.
+2. In `ExecutionResult`, add a last record component `String note` (nullable) and a secondary constructor with the
+   five current parameters that passes `note = null`, so every existing caller and test compiles unchanged. For
+   `SKIPPED`, `message()` returns `"Skipped."` when `note` is null or blank, else `"Skipped. " + note`. `detail` keeps
+   the skip reason and is not shown. Other outcomes do not change.
+3. In `ExecutionService.skip`, read the row before `markSkipped`; when the skip succeeded, the row's source is `EXIT`
+   and `stillHeld(symbol)` is true, set the note: "<SYMBOL> is now held without a stop or trailing exit; it is not
+   guarded until a new BUY is filled." In the MANUAL expiry branch of `sweep`, for an EXIT row whose symbol is still
+   held, log the same sentence at WARN. AUTO protective exits stay PENDING (AUTO-20261210-6); do not touch them or
+   `ExitGuardHandler`.
+4. New test file `SkippedExitNoteTest` only; do not edit any existing test.
+5. Record the choice as one bullet at the end of `## Backlog run (December 2026)` in `DECISIONS.md`: "AUTO-20261213-2
+   / issue #352: the skipped-exit sentence goes through a new optional `ExecutionResult.note` (option a); not taken:
+   text in the Telegram adapter, splitting the task; undo: remove `note` and the WARN (решено без Aika, summary
+   2026-12-13)". Do not touch any `D-NNN` entry.
+6. In the PR description say that it replaces AUTO-20261213-2 (issue #352 can be closed after the merge).
