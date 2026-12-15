@@ -199,6 +199,61 @@ class JournalFormatterTest {
         }
     }
 
+    private static final int NEAR_LIMIT_COUNT = 50;
+    private static final int NEAR_LIMIT_FILLERS = 16;
+    private static final String FILLER_REASON = "f".repeat(180);
+
+    /**
+     * Fifty open entries: sixteen fillers, then one entry whose reason is sized so that the sixteen fillers, that
+     * entry and the count line {@code \n\n… 33 more not shown} come to exactly {@code total} characters, then
+     * fillers again. The count has two digits, the same as the fifty the formatter reserves room for.
+     */
+    private static List<JournalEntry> nearLimit(int total) {
+        int fillerBlock = JournalFormatter.entry(open(FILLER_REASON)).length();
+        String countLine = "\n\n… " + (NEAR_LIMIT_COUNT - NEAR_LIMIT_FILLERS - 1) + " more not shown";
+        int tunedBlock = total - NEAR_LIMIT_FILLERS * (fillerBlock + 2) - countLine.length();
+        int tunedReasonLength = tunedBlock - JournalFormatter.entry(open("")).length()
+                + "not recorded".length();
+        assertTrue(tunedReasonLength >= 1 && tunedReasonLength <= JournalFormatter.MAX_REASON_CHARS,
+                "test setup: tuned reason length " + tunedReasonLength);
+
+        List<JournalEntry> entries = new ArrayList<>();
+        for (int i = 0; i < NEAR_LIMIT_COUNT; i++) {
+            entries.add(open(i == NEAR_LIMIT_FILLERS ? "t".repeat(tunedReasonLength) : FILLER_REASON));
+        }
+        assertEquals(tunedBlock, JournalFormatter.entry(entries.get(NEAR_LIMIT_FILLERS)).length(),
+                "test setup: tuned block");
+        return entries;
+    }
+
+    private static String blocks(List<JournalEntry> entries, int shown) {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < shown; i++) {
+            s.append(i == 0 ? "" : "\n\n").append(JournalFormatter.entry(entries.get(i)));
+        }
+        return s.toString();
+    }
+
+    @Test
+    void entryIsShownWhenItAndTheCountLineComeToExactlyTheLimit() {
+        List<JournalEntry> entries = nearLimit(JournalFormatter.MAX_MESSAGE_CHARS);
+
+        String text = JournalFormatter.format(entries);
+
+        assertEquals(blocks(entries, NEAR_LIMIT_FILLERS + 1) + "\n\n… 33 more not shown", text);
+        assertEquals(JournalFormatter.MAX_MESSAGE_CHARS, text.length());
+    }
+
+    @Test
+    void entryIsLeftOutWhenItAndTheCountLineComeToOneCharOverTheLimit() {
+        List<JournalEntry> entries = nearLimit(JournalFormatter.MAX_MESSAGE_CHARS + 1);
+
+        String text = JournalFormatter.format(entries);
+
+        assertEquals(blocks(entries, NEAR_LIMIT_FILLERS) + "\n\n… 34 more not shown", text);
+        assertTrue(text.length() <= JournalFormatter.MAX_MESSAGE_CHARS, "length " + text.length());
+    }
+
     @Test
     void emptyJournalSaysSo() {
         assertEquals("No trades in the journal yet.", JournalFormatter.format(List.of()));
