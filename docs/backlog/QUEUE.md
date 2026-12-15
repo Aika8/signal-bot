@@ -6268,3 +6268,43 @@ Restrict a document name to a whitelist such as `[A-Za-z0-9._-]+` that is not `.
 Why: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java` — `newClusters` replays every filing date of an issuer on each session after a new filing for it, calling `InsiderBuys.openMarketPurchases` and `BuyCluster.find` per filing date: about F² × n per issuer over a backtest (F filing dates, n purchases), which the issuer index of BT-009-1 does not remove; found by BT-009, reviewer (deep, round 4), 2026-12-15
 
 Because the replay is prefix-stable (a filing date's step depends only on filings known then), the clusters and their "found on" dates can be computed once per issuer in the constructor and looked up by `(previous, D]` in `rank`; the output must stay the same. Do this only once a real run is measured slow; may be merged with BT-009-1.
+
+### AUTO-20261215-3 — Measure and index R4's per-day cluster search
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java`, `application/src/test/java/io/github/signalbot/application/backtest/rules/InsiderClusterRuleIndexTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.rules.InsiderClusterRuleIndexTest'`
+- expect: green; the rule gives the same candidates as before on the BT-009 scenarios while `rank` looks only at the filings of the issuers known up to D (indexed by issuer and filing date)
+- source: docs/backlog/tech-debt/2026-12-15-BT-009-1.md#1
+- added: 2026-12-15
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java` — `rank` scans all filings and runs `BuyCluster.find` twice on every call, so cost grows with filings × days; over a 10-year run with all Form 4 filings this may take hours; found by BT-009, reviewer, 2026-12-15
+
+Do this only once a real data loader exists and a run is measured slow. Index the constructor's filings by issuer and filing date, recompute only issuers with a filing in the last `WINDOW_DAYS` known window, and keep the output identical (same candidates, same order).
+
+### AUTO-20261215-4 — Decide whether an R4 cluster skipped by the liquidity filter is offered later
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java`, `application/src/test/java/io/github/signalbot/application/backtest/rules/InsiderClusterRuleSkippedSymbolTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.rules.InsiderClusterRuleSkippedSymbolTest'`
+- expect: green; the chosen behaviour for a symbol that has no input on the session its cluster becomes known and has one the next session is tested
+- source: docs/backlog/tech-debt/2026-12-15-BT-009-2.md#1
+- added: 2026-12-15
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java` — a symbol that fails `LiquidityFilter` (no input) on the session its cluster becomes known, and passes the next day, never gets that cluster: on the next day the previous session already knows it; found by BT-009, reviewer, 2026-12-15
+
+Today's behaviour follows the documented BT-009 "skipped symbol" choice in `DECISIONS.md` and may be right (a signal is acted on the day it is known, or not at all). If it is to change, offer the cluster on the next session with an input while it is still within `WINDOW_DAYS` of its last purchase, and write the choice under `## Backlog run (December 2026)`.
+
+### AUTO-20261215-5 — Make EdgarClientTest.realClockKeepsTheGapToo measure the gap where the client measures it
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/screen/backtest/EdgarClientTest.java`
+- verify: `./gradlew :adapters:test --tests '*EdgarClientTest'`
+- expect: green on repeated runs; the real-clock pacing check no longer fails on scheduler jitter
+- source: docs/backlog/tech-debt/2026-12-15-BT-009-3.md#1
+- added: 2026-12-15
+- priority: bug
+
+Why: `adapters/src/test/java/io/github/signalbot/screen/backtest/EdgarClientTest.java:180` — the test stamps `System.nanoTime()` inside the mock server's request matcher, later than the client's own "request start" stamp it paces from, so the measured gap can fall a little under 100 ms on a busy runner; it failed in CI on PR #386 (run 49507936648) while `main` was green on the same code; found by BT-009, executor, 2026-12-15
+
+The pacing in `EdgarClient` itself looks right (it waits `MIN_INTERVAL` between its own request starts). Fix the test, not the client: either assert on the injected clock/sleeper only (the fake-clock test already covers the rule), or stamp the time at the same point the client does and allow a small tolerance. This test is existing, so the fix needs a task whose `rewrites` names it.
