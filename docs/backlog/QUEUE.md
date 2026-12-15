@@ -6367,3 +6367,173 @@ to a separate task, not this one.
 Why: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java` — `close` takes `PriceScale.shares(...)` for the exit day, which rounds half up and can be 0; `RMultiple.netResultKzt` then throws `IllegalArgumentException: boughtQty must be positive, was 0` and the whole run dies; found by BT-026 when raw and adjusted bars after D were replaced independently (every day a random "split"), 2026-12-15
 
 A real reverse split of a small holding does the same. How a position that rounds to zero shares ends is a money-flow question `DECISIONS.md` does not decide, so the task needs a decision first.
+
+### AUTO-20261215-10 — R4 does not offer a cluster again when its purchases are re-filed as Form 4/A
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java`, `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java`, `application/src/test/java/io/github/signalbot/application/backtest/rules/InsiderClusterRuleAmendmentTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.rules.InsiderClusterRule*' --tests 'io.github.signalbot.application.insider.*'`
+- expect: green; owners A, B, C buy on days 0, 2, 4 (filed days 1, 3, 5) and give one candidate on day 5. Later each of the three files a Form 4/A on day 20 that restates its purchase (same issuer, owner, date and shares, new accession, `amendment = true`). Today that gives a second candidate on day 20; after the fix there is none. A fourth, new owner D buying on day 6 (filed day 20) together with the 4/A of A and B is not a new cluster either. Three fresh owners on days 30–34 still give a candidate. `InsiderClusterRuleTest` and `InsiderBuys*Test` are unchanged and green.
+- source: docs/backlog/proposals/2026-12-15-analyst.md#1
+- added: 2026-12-15
+- priority: bug
+
+Why: `InsiderClusterRule.java:146-151` keeps a purchase out of later clusters by object identity (`used.contains(t)`). `InsiderBuys.openMarketPurchases` (`InsiderBuys.java:43-80`) replaces an original with its amendment, which is a different object, so the amended purchase counts as "fresh" again. The BT-009 bullet in `DECISIONS.md` lists this as a known edge ("an amended (Form 4/A) purchase is a new object and counts as fresh"). The result is a second R4 entry for a cluster that was already traded, when nothing new was bought, only a correction was filed. That inflates R4's trade count and E, which D-010 §8 uses for the VERIFIED status. Decided without Aika: should a restated purchase count as new; options (a) leave it, (b) a purchase is used when a purchase with the same SB-405 amendment key (issuer, owner, transaction date, shares by value) is used, (c) also drop every purchase from a 4/A from the novelty check; chosen (b) because it is the rule `InsiderBuys` already uses to say "this restates that", and it stays correct if AUTO-20261214-8/-12 later change the key. Undo by reverting the commit.
+
+Read the BT-009 bullet in `DECISIONS.md` and `InsiderClusterRule.newClusters` first. In `InsiderBuys`, make the existing private `Key` record and `Key.of` public (rename nothing; the matching logic itself must not change), so the rule can use the same identity. In `newClusters`, keep a `Set<InsiderBuys.Key>` of used purchases next to (or instead of) the object set. A purchase whose key is in it is not fresh. When a cluster is found, add the keys of its purchases. Do not write a second key or equality rule in the rule class. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md` saying that this replaces the BT-009 "known edge". Put the new tests in the new file only.
+
+### AUTO-20261215-11 — R4 finds the symbol of a cluster whose latest Form 4 typed the ticker in lower case or with spaces
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java`, `application/src/test/java/io/github/signalbot/application/backtest/rules/InsiderClusterRuleTickerTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.rules.InsiderClusterRule*'`
+- expect: green; a cluster of issuer `0001` whose three filings carry `AAA`, `AAA` and ` aaa` (the latest) is offered as `AAA` on the third filing date. When the latest carries `NONE` and `AAA` has an input and a bar on D, it is offered as `AAA`. When no ticker of the issuer's known filings has an input, nothing is offered (as today). `InsiderClusterRuleTest` is unchanged and green.
+- source: docs/backlog/proposals/2026-12-15-analyst.md#2
+- added: 2026-12-15
+- priority: bug
+
+Why: `InsiderClusterRule.java:102` takes the raw `issuerTicker` of the issuer's latest known filing as the symbol, and `inputs.get(symbol)` (line 103) is an exact, case-sensitive lookup. Filers type `issuerTradingSymbol` by hand, and `Form4Parser` only trims it. `TickerCikMapper` already treats tickers as case-insensitive (`docs/edgar.md`, "company_tickers.json"). A miss on the session the cluster becomes known loses it for good: the replay marks its purchases as used that day (`newClusters`, lines 152-156). This is issue #393, which intake left for Aika only because it had no description. Decided without Aika: which symbol a cluster gets when the latest ticker does not match; options (a) leave it, (b) upper-case and trim each ticker, then take the newest known filing of the issuer whose normalised ticker has an input with a bar on D, (c) map the issuer CIK to a ticker through `company_tickers.json` (needs an adapter, BT-030); chosen (b) because it is local to the rule and easy to undo; (c) can replace it once BT-030 exists. Undo by reverting the commit.
+
+Change only how `rank` picks `symbol`. Use `trim().toUpperCase(Locale.ROOT)` on each ticker. Walk the issuer's known filings from newest to oldest and use the first normalised ticker that is a key of `inputs` and whose adjusted bars end on D. If none, skip the issuer as today. Keep the novelty replay and ranking exactly as they are. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md` that refines the BT-009 "symbol = ticker of the latest filing" choice. New test file only.
+
+### AUTO-20261215-12 — A filed insider transaction cannot be dated after its own filing
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/rules/FiledTransaction.java`, `application/src/test/java/io/github/signalbot/application/backtest/rules/FiledTransactionDatesTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.rules.*' --tests 'io.github.signalbot.application.backtest.EngineLookAheadTest'`
+- expect: green; `new FiledTransaction(d, tx)` with `tx.transactionDate()` after `d` throws `IllegalArgumentException` naming both dates and the accession number. The same day and earlier transaction dates are accepted. `InsiderClusterRuleTest` and `EngineLookAheadTest` are unchanged and green (every filing there is filed on or after its transaction date).
+- source: docs/backlog/proposals/2026-12-15-analyst.md#3
+- added: 2026-12-15
+
+Why: D-010 §7 says R4 knows a purchase from its filing date, and §3 says no look-ahead. `FiledTransaction.java:114-121` checks only for nulls. A pairing error, such as a wrong row of `edgar/index.csv` or an off-by-one in the coming BT-030 `FilingsStore`, would let `InsiderClusterRule` see a purchase on day D that happens after D. `BuyCluster` would then build a window that ends in the future, and nothing would fail. Real Form 4s are always filed on or after the trade. Decided without Aika: refuse it or skip it; options (a) the record refuses it, (b) the rule ignores such filings silently, (c) nothing; chosen (a) because errors are not data (D-001) and the record is where the pairing is made; BT-030's loader then skips the filing and names it, as `EdgarClient.Result.skipped` does. Undo by deleting the check.
+
+Add the check to the compact constructor of `FiledTransaction`, after the null checks, and update its Javadoc. Touch nothing else. New test file only.
+
+### AUTO-20261215-13 — A database error at the fill reaches Telegram as the exception class, not as SQL
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/FillFailureDatabaseTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green; when `paperWallet.applyAt` throws `new BadSqlGrammarException("apply", "insert into paper_trade (secret_col) values (?)", new java.sql.SQLException("relation does not exist"))`, the `ExecutionResult` message and the reason passed to `markFailed` contain `BadSqlGrammarException` and neither `insert into` nor `relation`. An `IllegalStateException("No position to sell for AAPL")` still gives that message (`ExecutionFailedReasonTest` is unchanged and green).
+- source: docs/backlog/proposals/2026-12-15-analyst.md#4
+- added: 2026-12-15
+
+Why: two merged rules disagree. AUTO-20261214-13 (`ExecutionService.java:547-548`) and AUTO-20261207-3 (`SignalBotTelegramBot.java:95-98`) send only the class name to the operator because "the message may carry SQL or a URL". `ExecutionService.failed` (`ExecutionService.java:569-570`), which handles any exception thrown during the fill transaction, sends `e.getMessage()` to the FAILED row and to the operator. A Spring `DataAccessException` from `LedgerStore`/`DailyPnlStore` puts the SQL statement and driver text in that message. Decided without Aika: which exceptions keep their message; options (a) class name for every exception, (b) class name for `org.springframework.dao.DataAccessException` only, (c) leave it; chosen (b) because the domain messages pinned by `ExecutionFailedReasonTest` ("No position to sell…") are useful to the operator and are not SQL. Undo by reverting the commit.
+
+In `failed(row, e)`, when `e` is a `DataAccessException`, the reason is `"database error (" + simple class name + "); see the log"`. Otherwise keep today's "message, else class name". The log line keeps the full exception. If `adapters/.../common/FailureText` (queued AUTO-20261211-4) is already on `main`, add the rule there instead and call it. Do not write a second copy. New test file only, set up like `BuyFillLossStopCheckFailureTextTest`.
+
+### AUTO-20261215-14 — An exit whose SELL cannot be created does not send SQL to Telegram
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitNoPromptDatabaseTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.ExitGuard*' --tests 'io.github.signalbot.trigger.ExitNoPrompt*'`
+- expect: green; when `executionService.submit` throws a `DataAccessResourceFailureException("Connection to db-host:5432 refused")`, the no-prompt alert contains `DataAccessResourceFailureException`, still says the guard is removed and to sell by hand, and does not contain `db-host`. A plain `RuntimeException("boom")` still shows `boom`. `ExitGuardHandlerTest` and `ExitGuardDeleteFailureTest` are unchanged and green.
+- source: docs/backlog/proposals/2026-12-15-analyst.md#5
+- added: 2026-12-15
+
+Why: `ExitGuardHandler.alertNoPrompt` (`ExitGuardHandler.java:100-102`) puts `cause.getMessage()` into the Telegram alert. The causes are a portfolio read (line 63) and `executionService.submit` (lines 83-87), which writes the `executions` row through JDBC. This is the same disagreement as the proposal above, against the "class name only, the message may carry SQL or a URL" rule of AUTO-20261207-3 and AUTO-20261214-13. Decided without Aika: same options and choice as above (class name for `DataAccessException` only), so that this message, the most urgent one the bot sends, stays readable. Undo by reverting the commit.
+
+Change only how `alertNoPrompt` builds `reason`. Use the shared helper if the proposal above or AUTO-20261211-4 has already added one, and do not write a third copy. New test file only.
+
+### AUTO-20261215-15 — A database failure after the verdict reaches Telegram as "database error", not as SQL
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionDatabaseErrorTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, 0 failed, every existing trigger test unchanged (`LiveDecisionLostVerdictTextTest` still gets `(db down)` for an `IllegalStateException("db down")`, `LiveDecisionNullMessageTest` and `LiveDecisionNoVerdictTextTest` unchanged); the new test, with `executionService.pending()` throwing `new BadSqlGrammarException("PreparedStatementCallback", "select secret_col from executions", new SQLException("x"))` on a BUY x5 verdict, sees exactly one alert `NO VERDICT: Claude's BUY x5 was not handled (database error: BadSqlGrammarException, details in the log); nothing was submitted and this verdict is dropped` that contains neither `select` nor `secret_col`; the same exception from `dailyPnl.realizedOn` gives the same text; a `DataAccessResourceFailureException("jdbc:postgresql://secret-host/db")` from the assembler gives `NO VERDICT: context unavailable (database error: DataAccessResourceFailureException, details in the log)` without `secret-host`; nothing is submitted
+- source: docs/backlog/proposals/2026-12-15-user.md#1
+- added: 2026-12-15
+- priority: bug
+
+Why: `LiveDecisionHandler.java:479-482` (`describe`) puts `e.getMessage()` of any exception into the operator text, used at `:169` (context), `:238-239` (after the verdict: `pending()`, `countBetween`, `realizedOn`, `submit` — all JDBC). A Spring `DataAccessException`'s message carries the SQL (`PreparedStatementCallback; bad SQL grammar [select …]`) or a connection URL, so I get a line of SQL in Telegram that tells me nothing and leaks internals. The Telegram commands already show only the class name for such errors (`SignalBotTelegramBot.java:95-98`, `:180-183`).
+
+In `describe` only: when `e` is an `org.springframework.dao.DataAccessException`, return `"database error: " +
+e.getClass().getSimpleName() + ", details in the log"`; every other exception keeps today's rule (message, or the
+simple class name when blank), so the pinned texts for `IllegalStateException` and `SourceFailureException` stay.
+The ERROR log line in `fail` keeps the full exception (it already logs `e`). Decided without Aika: only
+`DataAccessException`, because the existing tests pin the message of other exceptions; undo by removing the
+`instanceof` branch. Build the test like `LiveDecisionLostVerdictTextTest` (mocks, real `RiskLimitEvaluator`); no
+live call. New test file only.
+
+### AUTO-20261215-16 — A verdict refused because a prompt is still waiting says what waits and what to do
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionPendingRefusalTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, 0 failed, `LiveDecisionSamePendingTest` and `LiveDecisionPendingExitTest` unchanged (they match with `contains`); with a PENDING BUY #12 of AAPL, quantity `7.000000`, refPrice `190.120000`, a new BUY verdict for AAPL is notified with exactly `REJECTED: a BUY of AAPL is already PENDING (execution 12: x7 at ref 190.12); answer that prompt with Executed or Skipped — this verdict is dropped`; with a PENDING EXIT SELL #13 of AAPL, a BUY verdict gets exactly `REJECTED: a protective exit of AAPL is PENDING (execution 13): the stop or trailing take-profit fired and its SELL waits for your answer; no new BUY of AAPL until that SELL is filled, skipped or expired`; a row with a null quantity or refPrice drops that part (`(execution 12)`); nothing is submitted
+- source: docs/backlog/proposals/2026-12-15-user.md#2
+- added: 2026-12-15
+
+Why: `LiveDecisionHandler.java:198-199` and `:207-208`. As the operator I get `REJECTED — BUY AAPL not taken: a BUY of AAPL is already PENDING (execution 12)`. The prompts I see carry no execution number (that is queued, AUTO-20261207-6, not merged), so "execution 12" points at nothing; I do not know which earlier message it means, whether I must do something, or whether the new verdict will come back. "Protective exit" is a term the bot never explains in a message: I cannot tell that it means my stop fired and a SELL prompt is waiting.
+
+Append the waiting row's quantity and reference price (both `stripTrailingZeros().toPlainString()`, at least two
+decimals for the price as in `ExecutionPromptFormatter.price` — copy the small display rule, do not change the
+formatter) and the sentence from `expect`. Keep the existing prefix texts so the `contains` checks hold. No check,
+order or limit changes. Decided without Aika: the verdict is dropped, not queued — that is today's behaviour, now
+said; undo by restoring the two strings. Build like `LiveDecisionSamePendingTest` (stub `pending()` by name, as that
+test does). New test file only.
+
+### AUTO-20261215-17 — A SELL refused by the trade count or the holding period says the shares stay guarded
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSellRefusalTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, 0 failed, `LiveDecisionSellGainPriceTest` and `LiveDecisionPendingLimitsTest` unchanged; a gain-taking SELL of held AAPL inside the 24 h holding period is notified with a summary that starts with `REJECTED: ` + the evaluator's message and ends with exactly `; AAPL stays held — the stop and trailing take-profit still fire, they are not limited by this rule`; a SELL refused by the daily trade count ends the same way; a BUY refused by either rule has no such ending; the evaluator's text itself is unchanged
+- source: docs/backlog/proposals/2026-12-15-user.md#3
+- added: 2026-12-15
+
+Why: `LiveDecisionHandler.java:412-418` passes `risk.message()` unchanged, e.g. `Minimum holding period of 24h not met for a gain-taking sell` (`RiskLimitEvaluator.java:44-46`) or `Max 2 executed trades per day reached` (`:39-40`). When Claude says SELL and I read `REJECTED — SELL AAPL not taken`, my first fear is that I am locked in a falling position. README.md:88-92 says the exit guard's SELLs are not held back by these rules, but no message says it, and the exit guard path (`ExitGuardHandler.handle`) indeed never calls the evaluator.
+
+In `allowedByLimits`, when the verdict is a SELL and `risk.reason()` is `MAX_TRADES_PER_DAY` or
+`MIN_HOLDING_PERIOD`, append the sentence from `expect` (symbol from the verdict) to the reason passed to `reject`.
+Do not touch `RiskLimitEvaluator` (AUTO-20261201-13 rewords its messages; this suffix composes with any wording).
+Decided without Aika: say "stop and trailing take-profit" without checking that a guard is armed — the sentence is
+about the rule, and the queued /portfolio stop column will show the level; undo by removing the suffix. Build like
+`LiveDecisionSellGainPriceTest`; no live call. New test file only.
+
+### AUTO-20261215-18 — A BUY refused because Claude asked for less than one share says what Claude asked
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionFractionalClaudeQtyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' && ./gradlew :application:test`
+- expect: green, 0 failed, `PositionSizerTest` and every trigger test unchanged; a BUY verdict with quantity `0.5`, a usable ATR and enough cash and portfolio value is notified with exactly `REJECTED: Claude's quantity is below one share: Claude asked for 0.5; only whole shares are bought and Claude's quantity is an upper bound (D-003)`; nothing is submitted; a rejection limited by risk, concentration or cash keeps today's text
+- source: docs/backlog/proposals/2026-12-15-user.md#4
+- added: 2026-12-15
+
+Why: the parser accepts any positive quantity (`ClaudeVerdictParser.java:53-55`), `BuySizing` floors it to whole shares (`BuySizing.java:265-266`), and `PositionSizer` then rejects with the bare `Claude's quantity is below one share` (`PositionSizer.java:128`), reaching me through `LiveDecisionHandler.java:305-307`. The REJECTED message's second line shows `BUY AAPL x0.5 …`, so I see Claude asked for half a share, and the reason says "below one share" — but nowhere that the bot only buys whole shares, nor that it never raises Claude's number. Without that I would think the bot should have rounded up.
+
+In `handleBuy`, when `size.rejected()` and `SizeDecision.CLAUDE.equals(size.limitedBy())`, reject with
+`size.rejection() + ": Claude asked for " + verdict.quantity().stripTrailingZeros().toPlainString() + "; only whole
+shares are bought and Claude's quantity is an upper bound (D-003)"`; other bounds unchanged (AUTO-20261204-2 adds
+their numbers). Do not touch `PositionSizer`. Decided without Aika: wording only, the rule stays; undo by reverting.
+Build like `LiveDecisionHandlerAtrTest` (flat bars, ATR 2). New test file only.
+
+### AUTO-20261215-19 — The BUY prompt shows ATR(14) with two decimals
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptAtrDecimalsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, 0 failed, `ExecutionPromptFormatterTest` and `AddOnBuyPromptStopTest` unchanged (`ATR(14) 3.70` stays); a BUY whose `SizingInfo.atr()` is `new BigDecimal("3.456789")` shows the line `ATR(14) 3.46`; `2.005000` shows `ATR(14) 2.01` (HALF_UP); `3.7` shows `ATR(14) 3.70`; the `Stop …` line and the `1R` line are unchanged (an unrounded ATR stop still shows in full)
+- source: docs/backlog/proposals/2026-12-15-user.md#5
+- added: 2026-12-15
+
+Why: `Atr` computes at scale 6 (`Atr.java:48`, `:53`) and the prompt prints it with `price()`, which never drops digits (`ExecutionPromptFormatter.java:71`, rule at `:96-100`). So a real prompt reads `ATR(14) 3.456789`. The ATR is context for me, not a number I place — six decimals look like precision that is not there and make the prompt harder to scan, while the Claude prompt already shows the ATR at two decimals (`ClaudePromptAtrTest`: `ATR(14): 3.70`).
+
+Add a private `atr(BigDecimal)` that returns `value.setScale(2, RoundingMode.HALF_UP).toPlainString()` and use it
+for the ATR line only. Prices (stop, kept stop, limit) keep `price()` — SB-010 in DECISIONS.md decided not to round
+the numbers the operator places. Decided without Aika: round the ATR line only; undo by switching back to
+`price()`. New test file only.
+
+### AUTO-20261215-20 — Pin the Telegram message limit to one value across application and adapters
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/telegram/TelegramLimitConsistencyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.TelegramLimitConsistencyTest'`
+- expect: green; the test fails if `JournalFormatter.MAX_MESSAGE_CHARS` and `TelegramText.MAX_LENGTH` ever differ
+- source: docs/backlog/tech-debt/2026-12-15-SB-601-1.md#1
+- added: 2026-12-15
+
+Why: `application/src/main/java/io/github/signalbot/application/review/JournalFormatter.java:39` repeats `adapters/src/main/java/io/github/signalbot/telegram/TelegramText.java:20` (4096); `application` cannot import from `adapters`, so if the limit moves, both must change; found by SB-601, reviewer, 2026-12-15
+
+Add one test in `adapters` (which can see both modules) asserting that the two constants are equal, so a change to
+one without the other turns CI red. Do not move or rename either constant.

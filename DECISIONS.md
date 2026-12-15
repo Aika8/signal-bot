@@ -1109,6 +1109,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   would trigger a second entry); keeping state between `rank` calls (breaks the determinism `LookAheadCheck` asks
   for); "windows overlap" and "fresh owners per full-set window" against the previous session (see above). Undo:
   `InsiderClusterRule.rank` and `newClusters`.
+- **SB-601** — Details of the journal text the task leaves open. Choices: (1) R is rounded HALF_UP to two
+  decimals and always signed, `+` for zero and above (`+0.00R`), U+2212 below zero; (2) prices are shown as stored,
+  never rounded; (3) a reason is put on one line and cut at 250 characters with `…`, so ten entries of the longest
+  shape always fit in one 4 096-character message; (4) entries are shown in the order given while they fit and the
+  rest are counted in a last line `… N more not shown`; (5) a missing stop reads `stop not recorded`, a missing
+  stop source or exit kind is left out; (6) `JournalEntry` rejects an open trade with exit data and a closed one
+  without an exit price. Not taken: dropping the reason entirely when long (the reason is the journal's point);
+  sorting inside the formatter (the query, SB-602/603, picks the order). Undo: `JournalFormatter` constants.
 - **SB-411** — The line must show a filing date, but `InsiderTransaction` has none (open question in
   `docs/backlog/proposals/2026-12-14-analyst.md`), and "last 30 days" names a window. Choices: the caller passes the
   filing date per accession number (`Map<String, LocalDate>`, e.g. built from `SubmissionsMapper` rows) next to the
@@ -1127,6 +1135,20 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   edited. Cost: a bulk load is slower by roughly one request latency per request. Not taken: only a tolerance on the
   real-clock assertion (still depends on jitter, and the existing test would keep flaking); measuring through the
   package-private clock in a new test only (same reason). To undo: move the stamp back to the end of `pace()`.
+- **SB-604** — Shape of the weekly numbers in R. Choices: (1) input is `WeeklyR.ClosedTrade(exitAt Instant, r)`,
+  because `ClosedPositions` carries no exit time; (2) a week is identified by its Monday (Almaty date), weeks without
+  trades are not listed, oldest first; (3) within a week trades are sorted by exit time (ties keep input order) and
+  each week's drawdown curve starts at 0 on its own; (4) `sumR` is the plain sum, scale 4 HALF_UP. Not taken: an ISO
+  year+week label (the Monday is easier to show and sort); a drawdown carried over from earlier weeks (the week would
+  then not stand on its own). Undo: `WeeklyR.of`.
+- **AUTO-20261215-10** — Should a Form 4/A that restates a purchase already in an R4 cluster count as a fresh
+  purchase? Choice: no — `InsiderClusterRule` marks used purchases by `InsiderBuys.Key` (issuer, owner, transaction
+  date, shares by value; the SB-405 amendment identity, made public for this), not by object, so a restated purchase
+  is used when its original was. This replaces the BT-009 "known edge" (an amended purchase counted as fresh). Not
+  taken: leaving it (a correction alone gave a second R4 entry and inflated R4's trade count and E); dropping every
+  4/A purchase from the novelty check (a 4/A that reports a genuinely new purchase would be lost). Side effect: two
+  separately filed lots with the same key count as one purchase for novelty. Undo: revert the commit
+  (`InsiderClusterRule.newClusters`, `InsiderBuys.Key` visibility).
 - **SB-606** — How long is a bucket's text bar in `RHistogram`? Choice: one `█` per trade, unscaled, followed by
   the count (`0…+1R ███ 3`; an empty bar for 0). Not taken: scaling to a fixed width (adds a rounding rule to agree
   on; a week's review holds few trades). To undo: change `RHistogram.toText()` only.
