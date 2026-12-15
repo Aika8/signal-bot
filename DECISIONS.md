@@ -1064,11 +1064,16 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - **BT-009** — The task left open what "the same cluster is a candidate once" means when a cluster changes after it
   became known, what "on the day it is filed" means for a filing on a day without a session, and which symbol a
   cluster gets. Choice: a cluster is a candidate on D when `BuyCluster.find` over the filings with `filed <= D`
-  gives it and the filings known on the symbol's previous session (the bar before D; with none, D − 1) give no
-  cluster of the same issuer whose `firstDate..lastDate` overlaps it — a fourth owner joining or a late filing that
-  moves the window is not new again, a later disjoint cluster is; a filing on a weekend or holiday is seen on the
+  gives it and its purchases, minus every purchase that lay in a cluster of the same issuer found among the filings
+  known on the symbol's previous session (the bar before D; with none, D − 1), still come from at least
+  `MIN_INSIDERS` owners — a fourth owner joining or a late filing that moves the window is not new again, three
+  fresh owners are new even when `BuyCluster.find`'s greedy windows pull an old cluster's purchase into theirs
+  (review round 2 of PR #386: the earlier "windows overlap" test lost that case); a cluster's purchases are the
+  issuer's purchases dated `firstDate..lastDate` (exactly its window); three more owners joining an already known
+  window count as new too, and an amended (Form 4/A) purchase counts as a fresh one; a filing on a weekend or holiday is seen on the
   next session; the symbol is the `issuerTicker` of the issuer's latest known filing; two new clusters of one symbol
   on one day give one candidate, the larger total. The rule stays stateless (recomputes from the constructor's
   filings per day). Not taken: "new since D − 1 calendar day" (loses Saturday and Good Friday filings); exact
   cluster equality (a fourth owner would trigger a second entry); keeping state between `rank` calls (breaks the
-  determinism `LookAheadCheck` asks for). Undo: `InsiderClusterRule.rank` and `sameCluster`.
+  determinism `LookAheadCheck` asks for); "windows overlap" (see above). Undo: `InsiderClusterRule.rank` and
+  `freshOwners`.

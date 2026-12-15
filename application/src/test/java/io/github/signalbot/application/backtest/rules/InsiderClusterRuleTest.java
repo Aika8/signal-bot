@@ -146,6 +146,29 @@ class InsiderClusterRuleTest {
     }
 
     @Test
+    void threeFreshOwnersAreNewWhenALateFilingPullsAnOldPurchaseIntoTheirWindow() {
+        List<FiledTransaction> filings = new ArrayList<>(List.of(
+                buy(d(11), "0001", "AAA", "A", d(1), "100", "10"),
+                buy(d(11), "0001", "AAA", "B", d(2), "100", "10"),
+                buy(d(11), "0001", "AAA", "C", d(10), "100", "10"),
+                buy(d(16), "0001", "AAA", "E", d(14), "100", "10"),
+                buy(d(16), "0001", "AAA", "F", d(15), "100", "10"),
+                buy(d(17), "0001", "AAA", "G", d(16), "100", "10"),
+                buy(d(17), "0001", "AAA", "Z", d(-1), "100", "10"))); // late, before the old cluster
+        Map<String, List<DailyBar>> bars = bars("AAA");
+        List<String> seen = new ArrayList<>();
+        for (int offset = 0; offset < 28; offset++) {
+            LocalDate day = d(offset);
+            if (day.getDayOfWeek().getValue() <= 5 && !rank(filings, bars, day).isEmpty()) {
+                seen.add(day.toString());
+            }
+        }
+        assertEquals(List.of(d(11).toString(), d(17).toString()), seen);
+        assertEquals(0, new BigDecimal("4000").compareTo(rank(filings, bars, d(17)).get(0).score()),
+                "the new window C, E, F, G");
+    }
+
+    @Test
     void aFilingOnADayWithoutASessionIsSeenOnTheNextSession() {
         List<FiledTransaction> filings = List.of(
                 buy(d(1), "0001", "AAA", "A", d(0), "100", "10"),
