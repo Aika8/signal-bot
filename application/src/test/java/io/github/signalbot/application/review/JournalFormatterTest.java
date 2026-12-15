@@ -180,6 +180,26 @@ class JournalFormatterTest {
     }
 
     @Test
+    void roomIsKeptForTheCountLineWhenShownEntriesNearlyFillTheMessage() {
+        // Sweeping the reason length makes the shown blocks end at every distance from the limit, including the
+        // cases where they would fit on their own but leave no room for the "… N more not shown" line.
+        for (int reasonLength = 1; reasonLength <= JournalFormatter.MAX_REASON_CHARS; reasonLength++) {
+            List<JournalEntry> many = new ArrayList<>();
+            for (int i = 0; i < 100; i++) {
+                many.add(open("r".repeat(reasonLength)));
+            }
+
+            String text = JournalFormatter.format(many);
+
+            assertTrue(text.length() <= JournalFormatter.MAX_MESSAGE_CHARS,
+                    "reason length " + reasonLength + ": message length " + text.length());
+            int shown = text.split("\n\n").length - 1;
+            assertTrue(text.endsWith("\n\n… " + (100 - shown) + " more not shown"),
+                    "reason length " + reasonLength + ": " + text.substring(text.length() - 40));
+        }
+    }
+
+    @Test
     void emptyJournalSaysSo() {
         assertEquals("No trades in the journal yet.", JournalFormatter.format(List.of()));
     }
