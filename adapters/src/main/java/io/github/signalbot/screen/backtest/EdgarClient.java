@@ -42,8 +42,8 @@ import java.util.regex.Pattern;
  * saves it as {@code <data dir>/edgar/<accession>.xml}. A filing whose XML is already there costs no request.
  *
  * <p>SEC asks for a contact User-Agent and at most 10 requests a second: every request carries the value of
- * {@value #USER_AGENT_ENV} (there is no default; without it the client refuses to start) and requests start at least
- * {@link #MIN_INTERVAL} apart.
+ * {@value #USER_AGENT_ENV} (there is no default; without it the client refuses to start) and a request starts at
+ * least {@link #MIN_INTERVAL} after the previous one has ended, so starts are at least that far apart too.
  *
  * <p>Errors are not data (D-001): a failed request or an unreadable answer throws {@link SourceFailureException}.
  * The one exception is a daily index that does not exist (HTTP 404): EDGAR publishes none for weekends and
@@ -55,7 +55,10 @@ public final class EdgarClient {
     /** Environment variable holding the contact User-Agent SEC asks for. */
     public static final String USER_AGENT_ENV = "SIGNALBOT_EDGAR_USER_AGENT";
 
-    /** Smallest gap between the starts of two requests (SEC: at most 10 requests a second). */
+    /**
+     * Smallest gap between the end of one request and the start of the next (SEC: at most 10 requests a second).
+     * Counting from the end, not the start, keeps the gap whatever the time a request takes to go out.
+     */
     public static final Duration MIN_INTERVAL = Duration.ofMillis(100);
 
     /** Directory under the data dir. */
@@ -248,9 +251,13 @@ public final class EdgarClient {
             throw new SourceFailureException(SOURCE, url + ": HTTP " + e.getStatusCode().value(), e);
         } catch (RestClientException e) {
             throw new SourceFailureException(SOURCE, url + ": " + e.getMessage(), e);
+        } finally {
+            lastRequestNanos = nanoTime.getAsLong();
+            anyRequest = true;
         }
     }
 
+    /** Waits until {@link #MIN_INTERVAL} has passed since the previous request ended. */
     private void pace() {
         if (anyRequest) {
             long wait = MIN_INTERVAL.toNanos() - (nanoTime.getAsLong() - lastRequestNanos);
@@ -263,8 +270,6 @@ public final class EdgarClient {
                 }
             }
         }
-        lastRequestNanos = nanoTime.getAsLong();
-        anyRequest = true;
     }
 
     private void createEdgarDir() {
