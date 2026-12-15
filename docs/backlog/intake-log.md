@@ -339,3 +339,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261215-6 ← issue#397#1 «Describe R4's filing-date handling (FiledTransaction) in docs/edgar.md»
 - accepted: AUTO-20261215-7 ← docs/backlog/tech-debt/2026-12-15-SB-411-1.md#1 «Make EdgarClientTest.realClockKeepsTheGapToo deterministic»
 - accepted: AUTO-20261215-8 ← docs/backlog/tech-debt/2026-12-15-SB-411-2.md#1 «Let InsiderContextLine take FiledTransaction now that BT-009 has landed»
+- accepted: AUTO-20261215-9 ← docs/backlog/tech-debt/2026-12-15-BT-026-1.md#1 «Backtest crashes when a held position's shares round to zero after a split»
