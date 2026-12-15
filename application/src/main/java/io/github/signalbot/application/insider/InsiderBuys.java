@@ -103,10 +103,14 @@ public final class InsiderBuys {
                 && t.shares().signum() > 0;
     }
 
-    /** Identity of a reported transaction across an original filing and its amendment; shares without scale. */
-    private record Key(String issuerCik, String ownerCik, LocalDate date, BigDecimal shares) {
+    /**
+     * Identity of a reported transaction across an original filing and its amendment; shares without scale. Public so
+     * that other code can say "this purchase restates that one" with the same rule ({@code InsiderClusterRule}).
+     */
+    public record Key(String issuerCik, String ownerCik, LocalDate date, BigDecimal shares) {
 
-        static Key of(InsiderTransaction t) {
+        /** The key of {@code t}. */
+        public static Key of(InsiderTransaction t) {
             return new Key(t.issuerCik(), t.ownerCik(), t.transactionDate(), t.shares().stripTrailingZeros());
         }
     }
