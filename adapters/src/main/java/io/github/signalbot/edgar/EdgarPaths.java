@@ -1,6 +1,7 @@
 package io.github.signalbot.edgar;
 
 import java.time.LocalDate;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -37,8 +38,9 @@ public final class EdgarPaths {
     public static String dailyFormIndex(LocalDate date) {
         Objects.requireNonNull(date, "date");
         int quarter = (date.getMonthValue() - 1) / 3 + 1;
-        return String.format("%s/daily-index/%04d/QTR%d/form.%04d%02d%02d.idx", ARCHIVES, date.getYear(), quarter,
-                date.getYear(), date.getMonthValue(), date.getDayOfMonth());
+        // Locale.ROOT: %d must print ASCII digits even where the default locale uses other numerals.
+        return String.format(Locale.ROOT, "%s/daily-index/%04d/QTR%d/form.%04d%02d%02d.idx", ARCHIVES,
+                date.getYear(), quarter, date.getYear(), date.getMonthValue(), date.getDayOfMonth());
     }
 
     /** The accession number without dashes, the folder name EDGAR uses. */

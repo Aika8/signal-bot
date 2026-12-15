@@ -6,6 +6,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -75,5 +76,27 @@ class EdgarPathsTest {
     void malformedDocumentThrows(String document) {
         assertThrows(IllegalArgumentException.class,
                 () -> EdgarPaths.document("0000320193", "0001234567-26-000123", document));
+    }
+
+    @Test
+    void buildsTheDailyFormIndexUrlWithAsciiDigitsWhateverTheDefaultLocale() {
+        Locale saved = Locale.getDefault();
+        try {
+            for (String tag : new String[] {"ar-EG", "fa-IR", "th-TH-u-nu-thai"}) {
+                Locale.setDefault(Locale.forLanguageTag(tag));
+                assertEquals("https://www.sec.gov/Archives/edgar/daily-index/2026/QTR4/form.20261203.idx",
+                        EdgarPaths.dailyFormIndex(LocalDate.of(2026, 12, 3)), tag);
+            }
+        } finally {
+            Locale.setDefault(saved);
+        }
+    }
+
+    @Test
+    void documentNameWithDoubleDotButNoSlashThrows() {
+        assertThrows(IllegalArgumentException.class,
+                () -> EdgarPaths.document("0000320193", "0001234567-26-000123", "..form4.xml"));
+        assertThrows(IllegalArgumentException.class,
+                () -> EdgarPaths.document("0000320193", "0001234567-26-000123", ".."));
     }
 }
