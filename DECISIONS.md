@@ -1061,3 +1061,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   total sums `InsiderBuys.valueUsd` over every purchase in the window. Not taken: `last - first <= windowDays` (11
   calendar days); fixed windows from the first purchase only (would miss B, C, D on days 9–12 after a lone A on
   day 1); a pre-filtered input (a caller could forget the filter). Undo: `BuyCluster.find`.
+- **BT-009** — The task left open what "the same cluster is a candidate once" means when a cluster changes after it
+  became known, what "on the day it is filed" means for a filing on a day without a session, and which symbol a
+  cluster gets. Choice: a cluster is a candidate on D when `BuyCluster.find` over the filings with `filed <= D`
+  gives it and the filings known on the symbol's previous session (the bar before D; with none, D − 1) give no
+  cluster of the same issuer whose `firstDate..lastDate` overlaps it — a fourth owner joining or a late filing that
+  moves the window is not new again, a later disjoint cluster is; a filing on a weekend or holiday is seen on the
+  next session; the symbol is the `issuerTicker` of the issuer's latest known filing; two new clusters of one symbol
+  on one day give one candidate, the larger total. The rule stays stateless (recomputes from the constructor's
+  filings per day). Not taken: "new since D − 1 calendar day" (loses Saturday and Good Friday filings); exact
+  cluster equality (a fourth owner would trigger a second entry); keeping state between `rank` calls (breaks the
+  determinism `LookAheadCheck` asks for). Undo: `InsiderClusterRule.rank` and `sameCluster`.
