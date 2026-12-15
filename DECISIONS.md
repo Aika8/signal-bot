@@ -1117,3 +1117,27 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   stop source or exit kind is left out; (6) `JournalEntry` rejects an open trade with exit data and a closed one
   without an exit price. Not taken: dropping the reason entirely when long (the reason is the journal's point);
   sorting inside the formatter (the query, SB-602/603, picks the order). Undo: `JournalFormatter` constants.
+- **SB-411** — The line must show a filing date, but `InsiderTransaction` has none (open question in
+  `docs/backlog/proposals/2026-12-14-analyst.md`), and "last 30 days" names a window. Choices: the caller passes the
+  filing date per accession number (`Map<String, LocalDate>`, e.g. built from `SubmissionsMapper` rows) next to the
+  transactions; a purchase without one throws `IllegalArgumentException`; the line shows the latest transaction date
+  and the latest filing date among the purchases; the class does not filter by date (the window is the caller's
+  `InsiderFilings` fetch); the total is rounded half-up to whole thousands (`$1,235,000`; under $500 shows `$0`);
+  owners are distinct CIKs; transactions of more than one issuer CIK throw. Not taken: a new `FiledTransaction` type
+  here (BT-009 plans one in `application/backtest/rules`; two pairing types would be two places for one rule — move
+  it to `application/insider` when BT-009 lands, and this map argument can switch to it); dropping the filing date
+  from the line (the task asks for it); the filing date of the last transaction instead of the latest filing (a late
+  filing of an older buy is what the market learned last). Undo: `InsiderContextLine.render`.
+- **AUTO-20261215-7** — How to make the EDGAR real-clock pacing check deterministic? Choice: `EdgarClient` now
+  counts `MIN_INTERVAL` from the end of the previous request (stamped in a `finally` after the HTTP call), not from
+  just before it; a request is observed somewhere between those two points, so the observed gap is then at least
+  100 ms by construction and the existing `EdgarClientTest.realClockKeepsTheGapToo` stops flaking without being
+  edited. Cost: a bulk load is slower by roughly one request latency per request. Not taken: only a tolerance on the
+  real-clock assertion (still depends on jitter, and the existing test would keep flaking); measuring through the
+  package-private clock in a new test only (same reason). To undo: move the stamp back to the end of `pace()`.
+- **SB-604** — Shape of the weekly numbers in R. Choices: (1) input is `WeeklyR.ClosedTrade(exitAt Instant, r)`,
+  because `ClosedPositions` carries no exit time; (2) a week is identified by its Monday (Almaty date), weeks without
+  trades are not listed, oldest first; (3) within a week trades are sorted by exit time (ties keep input order) and
+  each week's drawdown curve starts at 0 on its own; (4) `sumR` is the plain sum, scale 4 HALF_UP. Not taken: an ISO
+  year+week label (the Monday is easier to show and sort); a drawdown carried over from earlier weeks (the week would
+  then not stand on its own). Undo: `WeeklyR.of`.
