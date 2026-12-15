@@ -1036,6 +1036,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   rounding. Not taken: key without issuer (one owner can file for several issuers); filter first (a corrected code
   would leave the wrong purchase in); treat a missing price as zero (a made-up value). Undo:
   `InsiderBuys.openMarketPurchases`, `InsiderBuys.Key`, `InsiderBuys.valueUsd`.
+- **AUTO-20261214-19** — How N same-key amended lines (issuer + owner + date + shares) replace their originals. Choice:
+  the SB-405 key stays; per key, the amended lines of the last amending filing (accession number of the last
+  amendment with that key, in list order) form a group that replaces every transaction with that key, placed where
+  the first of them stood, in their own order — one Form 4/A restating two equal-size lots gives two rows, and of two
+  Form 4/A filings for one key only the later one counts (SB-405's "last wins" between filings is kept). Not taken:
+  pairing originals and amendments one by one in order (guesses which lot a line corrects); adding price to the key
+  (a corrected price would no longer find its original); changing the key itself (left to AUTO-20261214-8, which
+  corrects share counts). Undo: `InsiderBuys.openMarketPurchases`.
 - **SB-403** — Two reporting owners on one Form 4: emit each transaction once or once per owner? Choice: **once**,
   attributed to the first `reportingOwner` (CIK and name), with the roles of **all** owners merged and the first
   non-blank `officerTitle` (refines SB-402, which read the roles of the first owner only). A joint filing reports
@@ -1043,6 +1051,16 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: one transaction per owner (the same purchase would count as several buyers for R4); first owner's
   roles only (loses the ten-percent-owner flag of the fund). Also pinned: the `derivativeTable` and
   `nonDerivativeHolding` rows give no result; a price given only as a `footnoteId` is null. Undo: `Form4Parser.parse`.
+- **SB-406** — The task left open which date a window counts, what "within 10 days" means at the edge, where the next
+  window starts and what the input is. Choice: the **transaction date** (`InsiderTransaction` has no filing date; the
+  filing-date knowledge of R4 is the caller's, who passes only filings already known); a window is
+  `[start, start + windowDays - 1]`, both ends inclusive (10 calendar days); per issuer CIK, a window starts at a
+  purchase, a window with ≥ `minInsiders` owners becomes a cluster and the next one starts after it, otherwise the
+  start slides to the next later purchase date; the input is any transactions, reduced by
+  `InsiderBuys.openMarketPurchases` (one place for "what is a buy"); owners are CIKs in order of first purchase, the
+  total sums `InsiderBuys.valueUsd` over every purchase in the window. Not taken: `last - first <= windowDays` (11
+  calendar days); fixed windows from the first purchase only (would miss B, C, D on days 9–12 after a lone A on
+  day 1); a pre-filtered input (a caller could forget the filter). Undo: `BuyCluster.find`.
 - **SB-409** — Details of `SubmissionsMapper` the task leaves open. Choices: the range is on `filingDate`, both ends
   included (R4 counts a purchase on its filing date); rows keep file order (SEC: newest first); a blank `reportDate`
   is `null`, not an error (SEC leaves it empty for some filings); a selected 4/4A row with a blank accession number
