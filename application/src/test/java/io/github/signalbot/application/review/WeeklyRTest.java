@@ -101,6 +101,21 @@ class WeeklyRTest {
     }
 
     @Test
+    void drawdownAndStreakFollowExitOrderNotInputOrder() {
+        // input order 2, -1, -1 would give drawdown 2, streak 2; exit order -1, 2, -1 gives drawdown 1, streak 1
+        List<Week> weeks = WeeklyR.of(List.of(
+                at("2026-12-15T11:00", "2"),
+                at("2026-12-15T10:00", "-1"),
+                at("2026-12-15T12:00", "-1")));
+
+        assertEquals(1, weeks.size());
+        Week w = weeks.get(0);
+        assertEquals(bd("1.0000"), w.maxDrawdownR());
+        assertEquals(1, w.longestLosingStreak());
+        assertEquals(Drawdown.of(rs("-1", "2", "-1")).maxDrawdownR(), w.maxDrawdownR());
+    }
+
+    @Test
     void isoWeekAcrossTheYearEnd() {
         // 2027-01-01 is a Friday: ISO week 53 of 2026, which starts Monday 2026-12-28
         List<Week> weeks = WeeklyR.of(List.of(
