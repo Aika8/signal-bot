@@ -336,3 +336,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261215-4 ← docs/backlog/tech-debt/2026-12-15-BT-009-2.md#1 «Decide whether an R4 cluster skipped by the liquidity filter is offered later»
 - accepted: AUTO-20261215-5 ← docs/backlog/tech-debt/2026-12-15-BT-009-3.md#1 «Make EdgarClientTest.realClockKeepsTheGapToo measure the gap where the client measures it»
 - left for Aika: issue#394#1 «Move FiledTransaction to application/insider and let InsiderContextLine take it»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261215-6 ← issue#397#1 «Describe R4's filing-date handling (FiledTransaction) in docs/edgar.md»

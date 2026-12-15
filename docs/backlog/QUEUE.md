@@ -6308,3 +6308,16 @@ Today's behaviour follows the documented BT-009 "skipped symbol" choice in `DECI
 Why: `adapters/src/test/java/io/github/signalbot/screen/backtest/EdgarClientTest.java:180` — the test stamps `System.nanoTime()` inside the mock server's request matcher, later than the client's own "request start" stamp it paces from, so the measured gap can fall a little under 100 ms on a busy runner; it failed in CI on PR #386 (run 49507936648) while `main` was green on the same code; found by BT-009, executor, 2026-12-15
 
 The pacing in `EdgarClient` itself looks right (it waits `MIN_INTERVAL` between its own request starts). Fix the test, not the client: either assert on the injected clock/sleeper only (the fake-clock test already covers the rule), or stamp the time at the same point the client does and allow a small tolerance. This test is existing, so the fix needs a task whose `rewrites` names it.
+
+### AUTO-20261215-6 — Describe R4's filing-date handling (FiledTransaction) in docs/edgar.md
+- status: todo
+- size: S
+- paths: `docs/edgar.md`
+- verify: `grep -nE 'FiledTransaction|InsiderClusterRule' docs/edgar.md`
+- expect: the "Reporting delay" section names `FiledTransaction` (filing date + transaction) and says `InsiderClusterRule` keeps only filings with `filed <= D` itself
+- source: issue#397#1
+- added: 2026-12-15
+
+Why: `docs/edgar.md:44-46` — written before BT-009 merged; it says the caller passes only filings already known, but on main `InsiderClusterRule` takes every `FiledTransaction` and filters by filing date; found by SB-412, reviewer, 2026-12-15
+
+Update the "Reporting delay" section of docs/edgar.md from the merged code of `application/.../backtest/rules/FiledTransaction.java` and `InsiderClusterRule.java`. Keep it to two or three lines. Make no new claims about SEC rules.
