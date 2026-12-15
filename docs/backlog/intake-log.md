@@ -330,3 +330,5 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-12-15
 - accepted: AUTO-20261215-1 ← issue#389#1 «Refuse "." and URL-unsafe characters in EDGAR document names»
+- accepted: AUTO-20261215-2 ← issue#391#1 «Make R4's novelty replay incremental per issuer»
+- left for Aika: issue#393#1 «R4 loses a cluster when the issuer's latest filing carries a variant ticker»: description empty or longer than ~1500 tokens
