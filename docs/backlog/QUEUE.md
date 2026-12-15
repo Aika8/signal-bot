@@ -6353,3 +6353,17 @@ Why: `application/src/main/java/io/github/signalbot/application/insider/InsiderC
 Add an overload of `InsiderContextLine.render` that takes `List<FiledTransaction>` and delegates to the existing
 logic, in a new test file. Moving `FiledTransaction` into `application/insider` touches BT-009's files: leave that
 to a separate task, not this one.
+
+### AUTO-20261215-9 — Backtest crashes when a held position's shares round to zero after a split
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java`, `application/src/test/java/io/github/signalbot/application/backtest/SimulationReverseSplitTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.SimulationReverseSplitTest'`
+- expect: green; a position of a few shares held through a reverse split that rounds its shares to 0 (e.g. 40 shares, 1-for-100) no longer throws from `Simulation.run`; the outcome (closed at the split, or kept at a fractional/minimum share, or skipped and counted) is the one written in `DECISIONS.md`
+- source: docs/backlog/tech-debt/2026-12-15-BT-026-1.md#1
+- added: 2026-12-15
+- priority: bug
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java` — `close` takes `PriceScale.shares(...)` for the exit day, which rounds half up and can be 0; `RMultiple.netResultKzt` then throws `IllegalArgumentException: boughtQty must be positive, was 0` and the whole run dies; found by BT-026 when raw and adjusted bars after D were replaced independently (every day a random "split"), 2026-12-15
+
+A real reverse split of a small holding does the same. How a position that rounds to zero shares ends is a money-flow question `DECISIONS.md` does not decide, so the task needs a decision first.
