@@ -350,3 +350,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261215-17 ← docs/backlog/proposals/2026-12-15-user.md#3 «A SELL refused by the trade count or the holding period says the shares stay guarded»
 - accepted: AUTO-20261215-18 ← docs/backlog/proposals/2026-12-15-user.md#4 «A BUY refused because Claude asked for less than one share says what Claude asked»
 - accepted: AUTO-20261215-19 ← docs/backlog/proposals/2026-12-15-user.md#5 «The BUY prompt shows ATR(14) with two decimals»
+- accepted: AUTO-20261215-20 ← docs/backlog/tech-debt/2026-12-15-SB-601-1.md#1 «Pin the Telegram message limit to one value across application and adapters»

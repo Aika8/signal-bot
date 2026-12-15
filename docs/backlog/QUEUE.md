@@ -6523,3 +6523,17 @@ Add a private `atr(BigDecimal)` that returns `value.setScale(2, RoundingMode.HAL
 for the ATR line only. Prices (stop, kept stop, limit) keep `price()` — SB-010 in DECISIONS.md decided not to round
 the numbers the operator places. Decided without Aika: round the ATR line only; undo by switching back to
 `price()`. New test file only.
+
+### AUTO-20261215-20 — Pin the Telegram message limit to one value across application and adapters
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/telegram/TelegramLimitConsistencyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.TelegramLimitConsistencyTest'`
+- expect: green; the test fails if `JournalFormatter.MAX_MESSAGE_CHARS` and `TelegramText.MAX_LENGTH` ever differ
+- source: docs/backlog/tech-debt/2026-12-15-SB-601-1.md#1
+- added: 2026-12-15
+
+Why: `application/src/main/java/io/github/signalbot/application/review/JournalFormatter.java:39` repeats `adapters/src/main/java/io/github/signalbot/telegram/TelegramText.java:20` (4096); `application` cannot import from `adapters`, so if the limit moves, both must change; found by SB-601, reviewer, 2026-12-15
+
+Add one test in `adapters` (which can see both modules) asserting that the two constants are equal, so a change to
+one without the other turns CI red. Do not move or rename either constant.
