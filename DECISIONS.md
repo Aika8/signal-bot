@@ -1051,3 +1051,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: one transaction per owner (the same purchase would count as several buyers for R4); first owner's
   roles only (loses the ten-percent-owner flag of the fund). Also pinned: the `derivativeTable` and
   `nonDerivativeHolding` rows give no result; a price given only as a `footnoteId` is null. Undo: `Form4Parser.parse`.
+- SB-410: what does `EdgarPaths` accept as CIK, and which document names? Choice: the CIK as a String of 1–10
+  digits, with or without leading zeros (`TickerCikMapper` gives `0000320193`, `FormIndexParser` a `long`; both
+  fit), written without zeros in the URL; zero is refused. A document must be one non-blank file name with no
+  `/`, `\` or `..` (no path escape in a URL built from filing data). Not taken: a `long` CIK overload (a second
+  entry point nobody calls yet); free-form document paths (would let index data point outside the filing folder).
+  Undo: `EdgarPaths.cikWithoutZeros` / `documentName`.
