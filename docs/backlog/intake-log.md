@@ -340,3 +340,13 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261215-7 ← docs/backlog/tech-debt/2026-12-15-SB-411-1.md#1 «Make EdgarClientTest.realClockKeepsTheGapToo deterministic»
 - accepted: AUTO-20261215-8 ← docs/backlog/tech-debt/2026-12-15-SB-411-2.md#1 «Let InsiderContextLine take FiledTransaction now that BT-009 has landed»
 - accepted: AUTO-20261215-9 ← docs/backlog/tech-debt/2026-12-15-BT-026-1.md#1 «Backtest crashes when a held position's shares round to zero after a split»
+- accepted: AUTO-20261215-10 ← docs/backlog/proposals/2026-12-15-analyst.md#1 «R4 does not offer a cluster again when its purchases are re-filed as Form 4/A»
+- accepted: AUTO-20261215-11 ← docs/backlog/proposals/2026-12-15-analyst.md#2 «R4 finds the symbol of a cluster whose latest Form 4 typed the ticker in lower case or with spaces»
+- accepted: AUTO-20261215-12 ← docs/backlog/proposals/2026-12-15-analyst.md#3 «A filed insider transaction cannot be dated after its own filing»
+- accepted: AUTO-20261215-13 ← docs/backlog/proposals/2026-12-15-analyst.md#4 «A database error at the fill reaches Telegram as the exception class, not as SQL»
+- accepted: AUTO-20261215-14 ← docs/backlog/proposals/2026-12-15-analyst.md#5 «An exit whose SELL cannot be created does not send SQL to Telegram»
+- accepted: AUTO-20261215-15 ← docs/backlog/proposals/2026-12-15-user.md#1 «A database failure after the verdict reaches Telegram as "database error", not as SQL»
+- accepted: AUTO-20261215-16 ← docs/backlog/proposals/2026-12-15-user.md#2 «A verdict refused because a prompt is still waiting says what waits and what to do»
+- accepted: AUTO-20261215-17 ← docs/backlog/proposals/2026-12-15-user.md#3 «A SELL refused by the trade count or the holding period says the shares stay guarded»
+- accepted: AUTO-20261215-18 ← docs/backlog/proposals/2026-12-15-user.md#4 «A BUY refused because Claude asked for less than one share says what Claude asked»
+- accepted: AUTO-20261215-19 ← docs/backlog/proposals/2026-12-15-user.md#5 «The BUY prompt shows ATR(14) with two decimals»
