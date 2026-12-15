@@ -1149,3 +1149,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   4/A purchase from the novelty check (a 4/A that reports a genuinely new purchase would be lost). Side effect: two
   separately filed lots with the same key count as one purchase for novelty. Undo: revert the commit
   (`InsiderClusterRule.newClusters`, `InsiderBuys.Key` visibility).
+- **SB-606** — How long is a bucket's text bar in `RHistogram`? Choice: one `█` per trade, unscaled, followed by
+  the count (`0…+1R ███ 3`; an empty bar for 0). Not taken: scaling to a fixed width (adds a rounding rule to agree
+  on; a week's review holds few trades). To undo: change `RHistogram.toText()` only.
