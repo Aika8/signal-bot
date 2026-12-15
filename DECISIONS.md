@@ -1068,3 +1068,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `from` after `to` is `IllegalArgumentException` (caller bug); `filings.files` is ignored as the task says. Not
   taken: filtering on `reportDate` (not when the market learns of it); throwing on a blank `reportDate` (would fail
   on a harmless SEC gap). Undo: `SubmissionsMapper.form4Filings`.
+- SB-410: what does `EdgarPaths` accept as CIK, and which document names? Choice: the CIK as a String of 1–10
+  digits, with or without leading zeros (`TickerCikMapper` gives `0000320193`, `FormIndexParser` a `long`; both
+  fit), written without zeros in the URL; zero is refused. A document must be one non-blank file name with no
+  `/`, `\` or `..` (no path escape in a URL built from filing data). Not taken: a `long` CIK overload (a second
+  entry point nobody calls yet); free-form document paths (would let index data point outside the filing folder).
+  Undo: `EdgarPaths.cikWithoutZeros` / `documentName`.
