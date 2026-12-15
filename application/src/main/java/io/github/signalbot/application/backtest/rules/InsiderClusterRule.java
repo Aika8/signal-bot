@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -24,14 +24,16 @@ import java.util.Set;
  * in the open market within {@link #WINDOW_DAYS} calendar days, as {@link BuyCluster#find} defines it, known on the
  * <b>filing date</b>.
  *
- * <p>On day D the rule sees only the filings with {@code filed <= D}. A cluster is a candidate on D when it is found
- * among those filings but was not yet found among the filings known on the symbol's previous session (the bar before
- * D in its adjusted series; with no earlier bar, the filings filed before D). A cluster counts as already found when
- * its purchases, minus every purchase that belonged to a cluster of the same issuer found on the previous session,
- * come from fewer than {@link #MIN_INSIDERS} different owners: a fourth owner joining, or a late filing moving the
- * window, does not make it new again, while three fresh owners are new even when {@link BuyCluster#find}'s windows
- * pull a purchase of an old cluster into theirs. So the same cluster is a candidate once, on the session its last
- * needed filing became known — a filing on a day without a session is seen on the next session.
+ * <p>On day D the rule sees only the filings with {@code filed <= D}. Whether a cluster is new is decided by
+ * replaying the issuer's filings one filing date at a time: on each filing date the issuer's open-market purchases
+ * known then, minus every purchase already in a cluster found on an earlier filing date ("used"), go through
+ * {@link BuyCluster#find}, and every cluster it finds uses its purchases. A cluster is a candidate on D when it was
+ * found on a filing date after the symbol's previous session (the bar before D in its adjusted series; with no
+ * earlier bar, D − 1) and not after D. So the same purchases are in a candidate once: a fourth owner joining, or a
+ * late filing moving the window, leaves fewer than {@link #MIN_INSIDERS} fresh owners, while three owners whose
+ * purchases were in no candidate become one however {@link BuyCluster#find}'s greedy windows would re-cut the old
+ * purchases around them. A filing on a day without a session is seen on the next session. The candidate's total
+ * and reason are those of the cluster of fresh purchases.
  *
  * <p>A candidate's symbol is the {@code issuerTicker} of the issuer's latest filing known on D; a symbol without an
  * input or without a bar on D is skipped. Candidates are ranked by the cluster's total in USD
@@ -88,17 +90,16 @@ public final class InsiderClusterRule implements EntryRule {
     public List<Candidate> rank(LocalDate day, Map<String, RuleInput> inputs) {
         Objects.requireNonNull(day, "day");
         Objects.requireNonNull(inputs, "inputs");
-        List<InsiderTransaction> known = knownOn(day);
-        Map<String, String> tickerByIssuer = new HashMap<>();
-        for (InsiderTransaction t : known) {
-            tickerByIssuer.put(t.issuerCik(), t.issuerTicker()); // sorted by filing date: the latest wins
+        Map<String, List<FiledTransaction>> byIssuer = new LinkedHashMap<>();
+        for (FiledTransaction f : filings) {
+            if (f.filed().isAfter(day)) {
+                break; // sorted by filing date
+            }
+            byIssuer.computeIfAbsent(f.tx().issuerCik(), k -> new ArrayList<>()).add(f);
         }
-        List<InsiderTransaction> purchases = InsiderBuys.openMarketPurchases(known);
-        List<BuyCluster> clusters = BuyCluster.find(known, MIN_INSIDERS, WINDOW_DAYS);
-        Map<LocalDate, Set<InsiderTransaction>> earlierByDate = new HashMap<>();
         Map<String, Candidate> bySymbol = new HashMap<>();
-        for (BuyCluster cluster : clusters) {
-            String symbol = tickerByIssuer.get(cluster.issuerCik());
+        for (List<FiledTransaction> issuerFilings : byIssuer.values()) {
+            String symbol = issuerFilings.get(issuerFilings.size() - 1).tx().issuerTicker(); // the latest filing
             RuleInput input = inputs.get(symbol);
             if (input == null) {
                 continue;
@@ -108,67 +109,69 @@ public final class InsiderClusterRule implements EntryRule {
                 continue; // no session on D for this symbol
             }
             LocalDate previous = bars.size() > 1 ? bars.get(bars.size() - 2).date() : day.minusDays(1);
-            Set<InsiderTransaction> earlier = earlierByDate.computeIfAbsent(previous,
-                    p -> purchasesInClusters(knownOn(p)));
-            if (freshOwners(cluster, purchases, earlier) < MIN_INSIDERS) {
-                continue; // found before: a candidate once
+            if (!issuerFilings.get(issuerFilings.size() - 1).filed().isAfter(previous)) {
+                continue; // nothing filed since the previous session: nothing can be new
             }
-            Candidate candidate = new Candidate(symbol, cluster.totalUsd(), cluster.owners().size()
-                    + " insiders bought " + cluster.totalUsd().toPlainString() + " USD from " + cluster.firstDate()
-                    + " to " + cluster.lastDate() + ", known on " + day);
-            bySymbol.merge(symbol, candidate, (a, b) -> a.score().compareTo(b.score()) >= 0 ? a : b);
+            for (BuyCluster cluster : newClusters(issuerFilings, previous)) {
+                Candidate candidate = new Candidate(symbol, cluster.totalUsd(), cluster.owners().size()
+                        + " insiders bought " + cluster.totalUsd().toPlainString() + " USD from "
+                        + cluster.firstDate() + " to " + cluster.lastDate() + ", known on " + day);
+                bySymbol.merge(symbol, candidate, (a, b) -> a.score().compareTo(b.score()) >= 0 ? a : b);
+            }
         }
         List<Candidate> out = new ArrayList<>(bySymbol.values());
         out.sort(Comparator.comparing(Candidate::score).reversed().thenComparing(Candidate::symbol));
         return List.copyOf(out);
     }
 
-    private List<InsiderTransaction> knownOn(LocalDate day) {
-        List<InsiderTransaction> known = new ArrayList<>();
-        for (FiledTransaction f : filings) {
-            if (f.filed().isAfter(day)) {
-                break;
-            }
-            known.add(f.tx());
-        }
-        return known;
-    }
-
-    /** The open-market purchases that lie in a cluster found among {@code known}. */
-    private static Set<InsiderTransaction> purchasesInClusters(List<InsiderTransaction> known) {
-        List<InsiderTransaction> purchases = InsiderBuys.openMarketPurchases(known);
-        Set<InsiderTransaction> inClusters = new HashSet<>();
-        for (BuyCluster cluster : BuyCluster.find(known, MIN_INSIDERS, WINDOW_DAYS)) {
-            inClusters.addAll(purchasesOf(cluster, purchases));
-        }
-        return inClusters;
-    }
-
     /**
-     * A cluster's purchases: the issuer's purchases dated {@code firstDate..lastDate}. {@link BuyCluster#find} puts
-     * every purchase of its window in the cluster and starts the next window after it, so this is exactly the window.
+     * Replays one issuer's filings day by filing day and returns the clusters that became known after
+     * {@code previous}. On each filing date the issuer's purchases known then, minus every purchase already in a
+     * cluster found on an earlier filing date, go through {@link BuyCluster#find}; each cluster found takes its
+     * purchases out of later days' input.
+     *
+     * @param issuerFilings the issuer's filings with {@code filed <= D}, sorted by filing date
      */
-    private static List<InsiderTransaction> purchasesOf(BuyCluster cluster, List<InsiderTransaction> purchases) {
-        List<InsiderTransaction> out = new ArrayList<>();
-        for (InsiderTransaction t : purchases) {
-            if (t.issuerCik().equals(cluster.issuerCik())
-                    && !t.transactionDate().isBefore(cluster.firstDate())
-                    && !t.transactionDate().isAfter(cluster.lastDate())) {
-                out.add(t);
+    private static List<BuyCluster> newClusters(List<FiledTransaction> issuerFilings, LocalDate previous) {
+        Set<InsiderTransaction> used = new HashSet<>();
+        List<InsiderTransaction> known = new ArrayList<>();
+        List<BuyCluster> out = new ArrayList<>();
+        int i = 0;
+        while (i < issuerFilings.size()) {
+            LocalDate filed = issuerFilings.get(i).filed();
+            while (i < issuerFilings.size() && issuerFilings.get(i).filed().equals(filed)) {
+                known.add(issuerFilings.get(i).tx());
+                i++;
+            }
+            List<InsiderTransaction> fresh = new ArrayList<>();
+            for (InsiderTransaction t : InsiderBuys.openMarketPurchases(known)) {
+                if (!used.contains(t)) {
+                    fresh.add(t);
+                }
+            }
+            for (BuyCluster cluster : BuyCluster.find(fresh, MIN_INSIDERS, WINDOW_DAYS)) {
+                used.addAll(purchasesOf(cluster, fresh));
+                if (filed.isAfter(previous)) {
+                    out.add(cluster);
+                }
             }
         }
         return out;
     }
 
-    /** Number of different owners among the cluster's purchases that were in no earlier cluster. */
-    private static int freshOwners(BuyCluster cluster, List<InsiderTransaction> purchases,
-                                   Set<InsiderTransaction> earlier) {
-        Set<String> owners = new LinkedHashSet<>();
-        for (InsiderTransaction t : purchasesOf(cluster, purchases)) {
-            if (!earlier.contains(t)) {
-                owners.add(t.ownerCik());
+    /**
+     * A cluster's purchases: the purchases it was found among dated {@code firstDate..lastDate}.
+     * {@link BuyCluster#find} puts every purchase of its window in the cluster and starts the next window after it,
+     * so this is exactly the window.
+     */
+    private static List<InsiderTransaction> purchasesOf(BuyCluster cluster, List<InsiderTransaction> purchases) {
+        List<InsiderTransaction> out = new ArrayList<>();
+        for (InsiderTransaction t : purchases) {
+            if (!t.transactionDate().isBefore(cluster.firstDate())
+                    && !t.transactionDate().isAfter(cluster.lastDate())) {
+                out.add(t);
             }
         }
-        return owners.size();
+        return out;
     }
 }

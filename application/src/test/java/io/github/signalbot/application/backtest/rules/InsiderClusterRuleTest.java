@@ -164,8 +164,32 @@ class InsiderClusterRuleTest {
             }
         }
         assertEquals(List.of(d(11).toString(), d(17).toString()), seen);
-        assertEquals(0, new BigDecimal("4000").compareTo(rank(filings, bars, d(17)).get(0).score()),
-                "the new window C, E, F, G");
+        assertEquals(0, new BigDecimal("3000").compareTo(rank(filings, bars, d(17)).get(0).score()),
+                "the fresh purchases E, F, G; C was already in the d11 candidate");
+    }
+
+    @Test
+    void threeFreshOwnersAreNewWhenALateFilingSplitsThemAcrossWindows() {
+        List<FiledTransaction> filings = new ArrayList<>(List.of(
+                buy(d(11), "0001", "AAA", "A", d(1), "100", "10"),
+                buy(d(11), "0001", "AAA", "B", d(2), "100", "10"),
+                buy(d(11), "0001", "AAA", "C", d(10), "100", "10"),
+                buy(d(15), "0001", "AAA", "E", d(12), "100", "10"),
+                buy(d(15), "0001", "AAA", "F", d(14), "100", "10"),
+                buy(d(16), "0001", "AAA", "Z", d(0), "100", "10"), // late, before the old cluster
+                buy(d(21), "0001", "AAA", "G", d(20), "100", "10")));
+        Map<String, List<DailyBar>> bars = bars("AAA");
+        List<String> seen = new ArrayList<>();
+        for (int offset = 0; offset < 28; offset++) {
+            LocalDate day = d(offset);
+            if (day.getDayOfWeek().getValue() <= 5 && !rank(filings, bars, day).isEmpty()) {
+                seen.add(day.toString());
+            }
+        }
+        assertEquals(List.of(d(11).toString(), d(21).toString()), seen);
+        Candidate fresh = rank(filings, bars, d(21)).get(0);
+        assertEquals(0, new BigDecimal("3000").compareTo(fresh.score()), "E, F, G");
+        assertTrue(fresh.reason().contains("from " + d(12) + " to " + d(20)), fresh.reason());
     }
 
     @Test

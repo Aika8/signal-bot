@@ -1063,17 +1063,22 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   day 1); a pre-filtered input (a caller could forget the filter). Undo: `BuyCluster.find`.
 - **BT-009** — The task left open what "the same cluster is a candidate once" means when a cluster changes after it
   became known, what "on the day it is filed" means for a filing on a day without a session, and which symbol a
-  cluster gets. Choice: a cluster is a candidate on D when `BuyCluster.find` over the filings with `filed <= D`
-  gives it and its purchases, minus every purchase that lay in a cluster of the same issuer found among the filings
-  known on the symbol's previous session (the bar before D; with none, D − 1), still come from at least
-  `MIN_INSIDERS` owners — a fourth owner joining or a late filing that moves the window is not new again, three
-  fresh owners are new even when `BuyCluster.find`'s greedy windows pull an old cluster's purchase into theirs
-  (review round 2 of PR #386: the earlier "windows overlap" test lost that case); a cluster's purchases are the
-  issuer's purchases dated `firstDate..lastDate` (exactly its window); three more owners joining an already known
-  window count as new too, and an amended (Form 4/A) purchase counts as a fresh one; a filing on a weekend or holiday is seen on the
+  cluster gets. Choice: the rule replays the issuer's filings one filing date at a time; on each filing date the
+  issuer's open-market purchases known then, minus every purchase already in a cluster found on an earlier filing
+  date ("used"), go through `BuyCluster.find`, and each cluster found uses its purchases. A cluster is a candidate on
+  D when it was found on a filing date after the symbol's previous session (the bar before D; with none, D − 1) and
+  not after D; its total and reason are those of the fresh purchases. So a fourth owner joining or a late filing
+  that moves the window is not new again, and three owners whose purchases were in no candidate become one however
+  `BuyCluster.find`'s greedy windows re-cut old purchases around them (review rounds 2 and 3 of PR #386: comparing
+  with the previous session's clusters, by window overlap or by fresh owners per window, lost a fresh trio when a
+  late filing absorbed or split it). Known edges: an amended (Form 4/A) purchase is a new object and counts as
+  fresh; an unused old purchase (e.g. a late filing dated before an old cluster) stays fresh and may join a later
+  cluster within its 10 days; a cluster found while its symbol was skipped (no input, no bar) still uses its
+  purchases (see `docs/backlog/tech-debt/2026-12-15-BT-009-2.md`). A filing on a weekend or holiday is seen on the
   next session; the symbol is the `issuerTicker` of the issuer's latest known filing; two new clusters of one symbol
   on one day give one candidate, the larger total. The rule stays stateless (recomputes from the constructor's
-  filings per day). Not taken: "new since D − 1 calendar day" (loses Saturday and Good Friday filings); exact
-  cluster equality (a fourth owner would trigger a second entry); keeping state between `rank` calls (breaks the
-  determinism `LookAheadCheck` asks for); "windows overlap" (see above). Undo: `InsiderClusterRule.rank` and
-  `freshOwners`.
+  filings per day; an issuer with no filing since the previous session is skipped without a replay). Not taken:
+  "new since D − 1 calendar day" (loses Saturday and Good Friday filings); exact cluster equality (a fourth owner
+  would trigger a second entry); keeping state between `rank` calls (breaks the determinism `LookAheadCheck` asks
+  for); "windows overlap" and "fresh owners per full-set window" against the previous session (see above). Undo:
+  `InsiderClusterRule.rank` and `newClusters`.
