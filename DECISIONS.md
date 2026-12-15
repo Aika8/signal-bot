@@ -1036,6 +1036,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   rounding. Not taken: key without issuer (one owner can file for several issuers); filter first (a corrected code
   would leave the wrong purchase in); treat a missing price as zero (a made-up value). Undo:
   `InsiderBuys.openMarketPurchases`, `InsiderBuys.Key`, `InsiderBuys.valueUsd`.
+- **AUTO-20261214-19** — How N same-key amended lines (issuer + owner + date + shares) replace their originals. Choice:
+  the SB-405 key stays; per key, the amended lines of the last amending filing (accession number of the last
+  amendment with that key, in list order) form a group that replaces every transaction with that key, placed where
+  the first of them stood, in their own order — one Form 4/A restating two equal-size lots gives two rows, and of two
+  Form 4/A filings for one key only the later one counts (SB-405's "last wins" between filings is kept). Not taken:
+  pairing originals and amendments one by one in order (guesses which lot a line corrects); adding price to the key
+  (a corrected price would no longer find its original); changing the key itself (left to AUTO-20261214-8, which
+  corrects share counts). Undo: `InsiderBuys.openMarketPurchases`.
 - **SB-403** — Two reporting owners on one Form 4: emit each transaction once or once per owner? Choice: **once**,
   attributed to the first `reportingOwner` (CIK and name), with the roles of **all** owners merged and the first
   non-blank `officerTitle` (refines SB-402, which read the roles of the first owner only). A joint filing reports
