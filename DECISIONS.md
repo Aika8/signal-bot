@@ -1109,6 +1109,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   would trigger a second entry); keeping state between `rank` calls (breaks the determinism `LookAheadCheck` asks
   for); "windows overlap" and "fresh owners per full-set window" against the previous session (see above). Undo:
   `InsiderClusterRule.rank` and `newClusters`.
+- **SB-601** — Details of the journal text the task leaves open. Choices: (1) R is rounded HALF_UP to two
+  decimals and always signed, `+` for zero and above (`+0.00R`), U+2212 below zero; (2) prices are shown as stored,
+  never rounded; (3) a reason is put on one line and cut at 250 characters with `…`, so ten entries of the longest
+  shape always fit in one 4 096-character message; (4) entries are shown in the order given while they fit and the
+  rest are counted in a last line `… N more not shown`; (5) a missing stop reads `stop not recorded`, a missing
+  stop source or exit kind is left out; (6) `JournalEntry` rejects an open trade with exit data and a closed one
+  without an exit price. Not taken: dropping the reason entirely when long (the reason is the journal's point);
+  sorting inside the formatter (the query, SB-602/603, picks the order). Undo: `JournalFormatter` constants.
 - **SB-411** — The line must show a filing date, but `InsiderTransaction` has none (open question in
   `docs/backlog/proposals/2026-12-14-analyst.md`), and "last 30 days" names a window. Choices: the caller passes the
   filing date per accession number (`Map<String, LocalDate>`, e.g. built from `SubmissionsMapper` rows) next to the
