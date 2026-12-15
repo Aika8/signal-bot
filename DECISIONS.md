@@ -1068,6 +1068,26 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `from` after `to` is `IllegalArgumentException` (caller bug); `filings.files` is ignored as the task says. Not
   taken: filtering on `reportDate` (not when the market learns of it); throwing on a blank `reportDate` (would fail
   on a harmless SEC gap). Undo: `SubmissionsMapper.form4Filings`.
+- SB-410: what does `EdgarPaths` accept as CIK, and which document names? Choice: the CIK as a String of 1–10
+  digits, with or without leading zeros (`TickerCikMapper` gives `0000320193`, `FormIndexParser` a `long`; both
+  fit), written without zeros in the URL; zero is refused. A document must be one non-blank file name with no
+  `/`, `\` or `..` (no path escape in a URL built from filing data). Not taken: a `long` CIK overload (a second
+  entry point nobody calls yet); free-form document paths (would let index data point outside the filing folder).
+  Undo: `EdgarPaths.cikWithoutZeros` / `documentName`.
+- **BT-028** — Details of `EdgarClient` the task leaves open. Choices: (1) a daily index answered with HTTP 404 is
+  a day without filings (EDGAR publishes none on weekends and holidays), every other failure throws
+  `SourceFailureException("edgar", …)` (D-001); every calendar day of the range is asked, no holiday calendar;
+  (2) the filing's XML is the one item of `index.json` whose name ends in `.xml` (any case); none or several →
+  the filing is skipped and named in `Result.skipped` (like the loader's skipped symbols, D-010 §6), not guessed;
+  (3) one row per accession (a Form 4 is listed under the issuer and each owner); the CIK kept is that of the first
+  row, which also builds the URLs; the accession is the file name of the index row without `.txt`; (4) the XML is
+  saved as `<data dir>/edgar/<accession>.xml`, and its presence is what "already there" means (no request at all);
+  `index.csv` is merged across runs (a row already there wins), sorted by filing date, then accession, written via
+  a temp file and a move; (5) the data dir is a constructor argument (the caller passes the history root) and the
+  environment a `Map`, the pacing measures the gap between request starts. Not taken: throwing on a missing
+  daily index (a multi-year range would fail on the first Saturday); picking the first of several XMLs (could save
+  the wrong document); a form column in `index.csv` (the task names three; the XML says 4 or 4/A). Undo:
+  `EdgarClient.fetch` / `xmlDocuments`.
 - **SB-411** — The line must show a filing date, but `InsiderTransaction` has none (open question in
   `docs/backlog/proposals/2026-12-14-analyst.md`), and "last 30 days" names a window. Choices: the caller passes the
   filing date per accession number (`Map<String, LocalDate>`, e.g. built from `SubmissionsMapper` rows) next to the

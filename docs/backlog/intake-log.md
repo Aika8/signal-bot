@@ -327,3 +327,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261214-17 ← docs/backlog/proposals/2026-12-14-user.md#5 «After a BUY fill, the operator is told which stop and trailing exit now guard the position»
 - accepted: AUTO-20261214-18 ← docs/backlog/proposals/2026-12-14-user.md#6 «A price typed when no trade is waiting gets an answer instead of silence»
 - accepted: AUTO-20261214-19 ← issue#380#1 «Keep genuine same-key insider lots apart when applying a Form 4/A»
+
+## 2026-12-15
+- accepted: AUTO-20261215-1 ← issue#389#1 «Refuse "." and URL-unsafe characters in EDGAR document names»
