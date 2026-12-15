@@ -128,12 +128,13 @@ public final class InsiderClusterRule implements EntryRule {
      * Replays one issuer's filings day by filing day and returns the clusters that became known after
      * {@code previous}. On each filing date the issuer's purchases known then, minus every purchase already in a
      * cluster found on an earlier filing date, go through {@link BuyCluster#find}; each cluster found takes its
-     * purchases out of later days' input.
+     * purchases out of later days' input. A purchase is identified by {@link InsiderBuys.Key}, so a Form 4/A that
+     * restates a used purchase is used too.
      *
      * @param issuerFilings the issuer's filings with {@code filed <= D}, sorted by filing date
      */
     private static List<BuyCluster> newClusters(List<FiledTransaction> issuerFilings, LocalDate previous) {
-        Set<InsiderTransaction> used = new HashSet<>();
+        Set<InsiderBuys.Key> used = new HashSet<>(); // by amendment key: a Form 4/A restating a used purchase is used
         List<InsiderTransaction> known = new ArrayList<>();
         List<BuyCluster> out = new ArrayList<>();
         int i = 0;
@@ -145,12 +146,14 @@ public final class InsiderClusterRule implements EntryRule {
             }
             List<InsiderTransaction> fresh = new ArrayList<>();
             for (InsiderTransaction t : InsiderBuys.openMarketPurchases(known)) {
-                if (!used.contains(t)) {
+                if (!used.contains(InsiderBuys.Key.of(t))) {
                     fresh.add(t);
                 }
             }
             for (BuyCluster cluster : BuyCluster.find(fresh, MIN_INSIDERS, WINDOW_DAYS)) {
-                used.addAll(purchasesOf(cluster, fresh));
+                for (InsiderTransaction t : purchasesOf(cluster, fresh)) {
+                    used.add(InsiderBuys.Key.of(t));
+                }
                 if (filed.isAfter(previous)) {
                     out.add(cluster);
                 }

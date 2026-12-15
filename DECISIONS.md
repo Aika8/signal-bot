@@ -1141,3 +1141,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   each week's drawdown curve starts at 0 on its own; (4) `sumR` is the plain sum, scale 4 HALF_UP. Not taken: an ISO
   year+week label (the Monday is easier to show and sort); a drawdown carried over from earlier weeks (the week would
   then not stand on its own). Undo: `WeeklyR.of`.
+- **AUTO-20261215-10** — Should a Form 4/A that restates a purchase already in an R4 cluster count as a fresh
+  purchase? Choice: no — `InsiderClusterRule` marks used purchases by `InsiderBuys.Key` (issuer, owner, transaction
+  date, shares by value; the SB-405 amendment identity, made public for this), not by object, so a restated purchase
+  is used when its original was. This replaces the BT-009 "known edge" (an amended purchase counted as fresh). Not
+  taken: leaving it (a correction alone gave a second R4 entry and inflated R4's trade count and E); dropping every
+  4/A purchase from the novelty check (a 4/A that reports a genuinely new purchase would be lost). Side effect: two
+  separately filed lots with the same key count as one purchase for novelty. Undo: revert the commit
+  (`InsiderClusterRule.newClusters`, `InsiderBuys.Key` visibility).
