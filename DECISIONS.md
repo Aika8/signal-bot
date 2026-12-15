@@ -1051,6 +1051,23 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   Not taken: one transaction per owner (the same purchase would count as several buyers for R4); first owner's
   roles only (loses the ten-percent-owner flag of the fund). Also pinned: the `derivativeTable` and
   `nonDerivativeHolding` rows give no result; a price given only as a `footnoteId` is null. Undo: `Form4Parser.parse`.
+- **SB-406** — The task left open which date a window counts, what "within 10 days" means at the edge, where the next
+  window starts and what the input is. Choice: the **transaction date** (`InsiderTransaction` has no filing date; the
+  filing-date knowledge of R4 is the caller's, who passes only filings already known); a window is
+  `[start, start + windowDays - 1]`, both ends inclusive (10 calendar days); per issuer CIK, a window starts at a
+  purchase, a window with ≥ `minInsiders` owners becomes a cluster and the next one starts after it, otherwise the
+  start slides to the next later purchase date; the input is any transactions, reduced by
+  `InsiderBuys.openMarketPurchases` (one place for "what is a buy"); owners are CIKs in order of first purchase, the
+  total sums `InsiderBuys.valueUsd` over every purchase in the window. Not taken: `last - first <= windowDays` (11
+  calendar days); fixed windows from the first purchase only (would miss B, C, D on days 9–12 after a lone A on
+  day 1); a pre-filtered input (a caller could forget the filter). Undo: `BuyCluster.find`.
+- **SB-409** — Details of `SubmissionsMapper` the task leaves open. Choices: the range is on `filingDate`, both ends
+  included (R4 counts a purchase on its filing date); rows keep file order (SEC: newest first); a blank `reportDate`
+  is `null`, not an error (SEC leaves it empty for some filings); a selected 4/4A row with a blank accession number
+  or primary document, or a date that is not ISO, throws; rows of other forms are not checked beyond their form;
+  `from` after `to` is `IllegalArgumentException` (caller bug); `filings.files` is ignored as the task says. Not
+  taken: filtering on `reportDate` (not when the market learns of it); throwing on a blank `reportDate` (would fail
+  on a harmless SEC gap). Undo: `SubmissionsMapper.form4Filings`.
 - SB-410: what does `EdgarPaths` accept as CIK, and which document names? Choice: the CIK as a String of 1–10
   digits, with or without leading zeros (`TickerCikMapper` gives `0000320193`, `FormIndexParser` a `long`; both
   fit), written without zeros in the URL; zero is refused. A document must be one non-blank file name with no
