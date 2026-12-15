@@ -345,3 +345,8 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261215-12 ← docs/backlog/proposals/2026-12-15-analyst.md#3 «A filed insider transaction cannot be dated after its own filing»
 - accepted: AUTO-20261215-13 ← docs/backlog/proposals/2026-12-15-analyst.md#4 «A database error at the fill reaches Telegram as the exception class, not as SQL»
 - accepted: AUTO-20261215-14 ← docs/backlog/proposals/2026-12-15-analyst.md#5 «An exit whose SELL cannot be created does not send SQL to Telegram»
+- accepted: AUTO-20261215-15 ← docs/backlog/proposals/2026-12-15-user.md#1 «A database failure after the verdict reaches Telegram as "database error", not as SQL»
+- accepted: AUTO-20261215-16 ← docs/backlog/proposals/2026-12-15-user.md#2 «A verdict refused because a prompt is still waiting says what waits and what to do»
+- accepted: AUTO-20261215-17 ← docs/backlog/proposals/2026-12-15-user.md#3 «A SELL refused by the trade count or the holding period says the shares stay guarded»
+- accepted: AUTO-20261215-18 ← docs/backlog/proposals/2026-12-15-user.md#4 «A BUY refused because Claude asked for less than one share says what Claude asked»
+- accepted: AUTO-20261215-19 ← docs/backlog/proposals/2026-12-15-user.md#5 «The BUY prompt shows ATR(14) with two decimals»

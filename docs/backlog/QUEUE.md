@@ -6434,3 +6434,92 @@ In `failed(row, e)`, when `e` is a `DataAccessException`, the reason is `"databa
 Why: `ExitGuardHandler.alertNoPrompt` (`ExitGuardHandler.java:100-102`) puts `cause.getMessage()` into the Telegram alert. The causes are a portfolio read (line 63) and `executionService.submit` (lines 83-87), which writes the `executions` row through JDBC. This is the same disagreement as the proposal above, against the "class name only, the message may carry SQL or a URL" rule of AUTO-20261207-3 and AUTO-20261214-13. Decided without Aika: same options and choice as above (class name for `DataAccessException` only), so that this message, the most urgent one the bot sends, stays readable. Undo by reverting the commit.
 
 Change only how `alertNoPrompt` builds `reason`. Use the shared helper if the proposal above or AUTO-20261211-4 has already added one, and do not write a third copy. New test file only.
+
+### AUTO-20261215-15 — A database failure after the verdict reaches Telegram as "database error", not as SQL
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionDatabaseErrorTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, 0 failed, every existing trigger test unchanged (`LiveDecisionLostVerdictTextTest` still gets `(db down)` for an `IllegalStateException("db down")`, `LiveDecisionNullMessageTest` and `LiveDecisionNoVerdictTextTest` unchanged); the new test, with `executionService.pending()` throwing `new BadSqlGrammarException("PreparedStatementCallback", "select secret_col from executions", new SQLException("x"))` on a BUY x5 verdict, sees exactly one alert `NO VERDICT: Claude's BUY x5 was not handled (database error: BadSqlGrammarException, details in the log); nothing was submitted and this verdict is dropped` that contains neither `select` nor `secret_col`; the same exception from `dailyPnl.realizedOn` gives the same text; a `DataAccessResourceFailureException("jdbc:postgresql://secret-host/db")` from the assembler gives `NO VERDICT: context unavailable (database error: DataAccessResourceFailureException, details in the log)` without `secret-host`; nothing is submitted
+- source: docs/backlog/proposals/2026-12-15-user.md#1
+- added: 2026-12-15
+- priority: bug
+
+Why: `LiveDecisionHandler.java:479-482` (`describe`) puts `e.getMessage()` of any exception into the operator text, used at `:169` (context), `:238-239` (after the verdict: `pending()`, `countBetween`, `realizedOn`, `submit` — all JDBC). A Spring `DataAccessException`'s message carries the SQL (`PreparedStatementCallback; bad SQL grammar [select …]`) or a connection URL, so I get a line of SQL in Telegram that tells me nothing and leaks internals. The Telegram commands already show only the class name for such errors (`SignalBotTelegramBot.java:95-98`, `:180-183`).
+
+In `describe` only: when `e` is an `org.springframework.dao.DataAccessException`, return `"database error: " +
+e.getClass().getSimpleName() + ", details in the log"`; every other exception keeps today's rule (message, or the
+simple class name when blank), so the pinned texts for `IllegalStateException` and `SourceFailureException` stay.
+The ERROR log line in `fail` keeps the full exception (it already logs `e`). Decided without Aika: only
+`DataAccessException`, because the existing tests pin the message of other exceptions; undo by removing the
+`instanceof` branch. Build the test like `LiveDecisionLostVerdictTextTest` (mocks, real `RiskLimitEvaluator`); no
+live call. New test file only.
+
+### AUTO-20261215-16 — A verdict refused because a prompt is still waiting says what waits and what to do
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionPendingRefusalTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, 0 failed, `LiveDecisionSamePendingTest` and `LiveDecisionPendingExitTest` unchanged (they match with `contains`); with a PENDING BUY #12 of AAPL, quantity `7.000000`, refPrice `190.120000`, a new BUY verdict for AAPL is notified with exactly `REJECTED: a BUY of AAPL is already PENDING (execution 12: x7 at ref 190.12); answer that prompt with Executed or Skipped — this verdict is dropped`; with a PENDING EXIT SELL #13 of AAPL, a BUY verdict gets exactly `REJECTED: a protective exit of AAPL is PENDING (execution 13): the stop or trailing take-profit fired and its SELL waits for your answer; no new BUY of AAPL until that SELL is filled, skipped or expired`; a row with a null quantity or refPrice drops that part (`(execution 12)`); nothing is submitted
+- source: docs/backlog/proposals/2026-12-15-user.md#2
+- added: 2026-12-15
+
+Why: `LiveDecisionHandler.java:198-199` and `:207-208`. As the operator I get `REJECTED — BUY AAPL not taken: a BUY of AAPL is already PENDING (execution 12)`. The prompts I see carry no execution number (that is queued, AUTO-20261207-6, not merged), so "execution 12" points at nothing; I do not know which earlier message it means, whether I must do something, or whether the new verdict will come back. "Protective exit" is a term the bot never explains in a message: I cannot tell that it means my stop fired and a SELL prompt is waiting.
+
+Append the waiting row's quantity and reference price (both `stripTrailingZeros().toPlainString()`, at least two
+decimals for the price as in `ExecutionPromptFormatter.price` — copy the small display rule, do not change the
+formatter) and the sentence from `expect`. Keep the existing prefix texts so the `contains` checks hold. No check,
+order or limit changes. Decided without Aika: the verdict is dropped, not queued — that is today's behaviour, now
+said; undo by restoring the two strings. Build like `LiveDecisionSamePendingTest` (stub `pending()` by name, as that
+test does). New test file only.
+
+### AUTO-20261215-17 — A SELL refused by the trade count or the holding period says the shares stay guarded
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSellRefusalTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, 0 failed, `LiveDecisionSellGainPriceTest` and `LiveDecisionPendingLimitsTest` unchanged; a gain-taking SELL of held AAPL inside the 24 h holding period is notified with a summary that starts with `REJECTED: ` + the evaluator's message and ends with exactly `; AAPL stays held — the stop and trailing take-profit still fire, they are not limited by this rule`; a SELL refused by the daily trade count ends the same way; a BUY refused by either rule has no such ending; the evaluator's text itself is unchanged
+- source: docs/backlog/proposals/2026-12-15-user.md#3
+- added: 2026-12-15
+
+Why: `LiveDecisionHandler.java:412-418` passes `risk.message()` unchanged, e.g. `Minimum holding period of 24h not met for a gain-taking sell` (`RiskLimitEvaluator.java:44-46`) or `Max 2 executed trades per day reached` (`:39-40`). When Claude says SELL and I read `REJECTED — SELL AAPL not taken`, my first fear is that I am locked in a falling position. README.md:88-92 says the exit guard's SELLs are not held back by these rules, but no message says it, and the exit guard path (`ExitGuardHandler.handle`) indeed never calls the evaluator.
+
+In `allowedByLimits`, when the verdict is a SELL and `risk.reason()` is `MAX_TRADES_PER_DAY` or
+`MIN_HOLDING_PERIOD`, append the sentence from `expect` (symbol from the verdict) to the reason passed to `reject`.
+Do not touch `RiskLimitEvaluator` (AUTO-20261201-13 rewords its messages; this suffix composes with any wording).
+Decided without Aika: say "stop and trailing take-profit" without checking that a guard is armed — the sentence is
+about the rule, and the queued /portfolio stop column will show the level; undo by removing the suffix. Build like
+`LiveDecisionSellGainPriceTest`; no live call. New test file only.
+
+### AUTO-20261215-18 — A BUY refused because Claude asked for less than one share says what Claude asked
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionFractionalClaudeQtyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' && ./gradlew :application:test`
+- expect: green, 0 failed, `PositionSizerTest` and every trigger test unchanged; a BUY verdict with quantity `0.5`, a usable ATR and enough cash and portfolio value is notified with exactly `REJECTED: Claude's quantity is below one share: Claude asked for 0.5; only whole shares are bought and Claude's quantity is an upper bound (D-003)`; nothing is submitted; a rejection limited by risk, concentration or cash keeps today's text
+- source: docs/backlog/proposals/2026-12-15-user.md#4
+- added: 2026-12-15
+
+Why: the parser accepts any positive quantity (`ClaudeVerdictParser.java:53-55`), `BuySizing` floors it to whole shares (`BuySizing.java:265-266`), and `PositionSizer` then rejects with the bare `Claude's quantity is below one share` (`PositionSizer.java:128`), reaching me through `LiveDecisionHandler.java:305-307`. The REJECTED message's second line shows `BUY AAPL x0.5 …`, so I see Claude asked for half a share, and the reason says "below one share" — but nowhere that the bot only buys whole shares, nor that it never raises Claude's number. Without that I would think the bot should have rounded up.
+
+In `handleBuy`, when `size.rejected()` and `SizeDecision.CLAUDE.equals(size.limitedBy())`, reject with
+`size.rejection() + ": Claude asked for " + verdict.quantity().stripTrailingZeros().toPlainString() + "; only whole
+shares are bought and Claude's quantity is an upper bound (D-003)"`; other bounds unchanged (AUTO-20261204-2 adds
+their numbers). Do not touch `PositionSizer`. Decided without Aika: wording only, the rule stays; undo by reverting.
+Build like `LiveDecisionHandlerAtrTest` (flat bars, ATR 2). New test file only.
+
+### AUTO-20261215-19 — The BUY prompt shows ATR(14) with two decimals
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptAtrDecimalsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, 0 failed, `ExecutionPromptFormatterTest` and `AddOnBuyPromptStopTest` unchanged (`ATR(14) 3.70` stays); a BUY whose `SizingInfo.atr()` is `new BigDecimal("3.456789")` shows the line `ATR(14) 3.46`; `2.005000` shows `ATR(14) 2.01` (HALF_UP); `3.7` shows `ATR(14) 3.70`; the `Stop …` line and the `1R` line are unchanged (an unrounded ATR stop still shows in full)
+- source: docs/backlog/proposals/2026-12-15-user.md#5
+- added: 2026-12-15
+
+Why: `Atr` computes at scale 6 (`Atr.java:48`, `:53`) and the prompt prints it with `price()`, which never drops digits (`ExecutionPromptFormatter.java:71`, rule at `:96-100`). So a real prompt reads `ATR(14) 3.456789`. The ATR is context for me, not a number I place — six decimals look like precision that is not there and make the prompt harder to scan, while the Claude prompt already shows the ATR at two decimals (`ClaudePromptAtrTest`: `ATR(14): 3.70`).
+
+Add a private `atr(BigDecimal)` that returns `value.setScale(2, RoundingMode.HALF_UP).toPlainString()` and use it
+for the ATR line only. Prices (stop, kept stop, limit) keep `price()` — SB-010 in DECISIONS.md decided not to round
+the numbers the operator places. Decided without Aika: round the ATR line only; undo by switching back to
+`price()`. New test file only.
