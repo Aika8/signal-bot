@@ -6242,3 +6242,16 @@ by restoring the empty branch. Build as `SignalBotCommandWhileAwaitingTest`; no 
 Why: `application/src/main/java/io/github/signalbot/application/insider/InsiderBuys.java:45-63`: the amendment key is (issuer, owner, date, shares). Every original with that key collapses into one slot, and only the last amendment with that key is kept. Two real lots of the same size on the same day therefore turn into one row whenever an amendment touches them, and the insider purchase value is undercounted. Found by SB-405, reviewer, 2026-12-14
 
 Change how `openMarketPurchases` applies amendments so that N amended lines with one key replace the originals with that key as a group: N amendments in, N rows out. Keep the current behaviour for a single amendment replacing a single original. If changing the key or the grouping is a trade-rule question, record the choice under `## Backlog run (December 2026)` in DECISIONS.md. Coordinate with the #377 task (a Form 4/A that corrects the share count), which touches the same key.
+
+### AUTO-20261215-1 — Refuse "." and URL-unsafe characters in EDGAR document names
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/edgar/EdgarPaths.java`, `adapters/src/test/java/io/github/signalbot/edgar/EdgarPathsDocumentNameTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.edgar.EdgarPaths*'`
+- expect: green; `EdgarPaths.document("320193", "0001234567-26-000123", x)` throws IllegalArgumentException for x = `.`, `a b.xml`, `a?b.xml`, `a#b.xml`, `a%20b.xml`; `form4.xml`, `wf-form4_1234.xml` and `primary_doc.xml` still build the URL; the new test fails before the fix
+- source: issue#389#1
+- added: 2026-12-15
+
+Why: `adapters/src/main/java/io/github/signalbot/edgar/EdgarPaths.java:64` — `documentName` refuses only `/`, `\` and `..`. A document name of `.` yields a URL that resolves to the filing folder, and `?`, `#`, space and `%` pass through unescaped, so a caller feeding names from a filing index could fetch the wrong resource or get a URI the HTTP client rejects; found by SB-410, reviewer, 2026-12-15
+
+Restrict a document name to a whitelist such as `[A-Za-z0-9._-]+` that is not `.` (keeping the existing `..` refusal), in `EdgarPaths.documentName` only. Add the new test file; do not edit `EdgarPathsTest`.
