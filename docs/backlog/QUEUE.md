@@ -6255,3 +6255,16 @@ Change how `openMarketPurchases` applies amendments so that N amended lines with
 Why: `adapters/src/main/java/io/github/signalbot/edgar/EdgarPaths.java:64` — `documentName` refuses only `/`, `\` and `..`. A document name of `.` yields a URL that resolves to the filing folder, and `?`, `#`, space and `%` pass through unescaped, so a caller feeding names from a filing index could fetch the wrong resource or get a URI the HTTP client rejects; found by SB-410, reviewer, 2026-12-15
 
 Restrict a document name to a whitelist such as `[A-Za-z0-9._-]+` that is not `.` (keeping the existing `..` refusal), in `EdgarPaths.documentName` only. Add the new test file; do not edit `EdgarPathsTest`.
+
+### AUTO-20261215-2 — Make R4's novelty replay incremental per issuer
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java`, `application/src/test/java/io/github/signalbot/application/backtest/rules/InsiderClusterRuleReplayCostTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.rules.InsiderClusterRuleReplayCostTest'`
+- expect: green; the candidates are identical to today's on the BT-009 scenarios and a random filing set, while one `rank` replays only the filing dates after the last one already replayed (or precomputes per issuer the filing date each cluster is found on, once, in the constructor)
+- source: issue#391#1
+- added: 2026-12-15
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/rules/InsiderClusterRule.java` — `newClusters` replays every filing date of an issuer on each session after a new filing for it, calling `InsiderBuys.openMarketPurchases` and `BuyCluster.find` per filing date: about F² × n per issuer over a backtest (F filing dates, n purchases), which the issuer index of BT-009-1 does not remove; found by BT-009, reviewer (deep, round 4), 2026-12-15
+
+Because the replay is prefix-stable (a filing date's step depends only on filings known then), the clusters and their "found on" dates can be computed once per issuer in the constructor and looked up by `(previous, D]` in `rank`; the output must stay the same. Do this only once a real run is measured slow; may be merged with BT-009-1.
