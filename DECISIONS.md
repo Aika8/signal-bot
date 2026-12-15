@@ -1109,3 +1109,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   would trigger a second entry); keeping state between `rank` calls (breaks the determinism `LookAheadCheck` asks
   for); "windows overlap" and "fresh owners per full-set window" against the previous session (see above). Undo:
   `InsiderClusterRule.rank` and `newClusters`.
+- **SB-411** — The line must show a filing date, but `InsiderTransaction` has none (open question in
+  `docs/backlog/proposals/2026-12-14-analyst.md`), and "last 30 days" names a window. Choices: the caller passes the
+  filing date per accession number (`Map<String, LocalDate>`, e.g. built from `SubmissionsMapper` rows) next to the
+  transactions; a purchase without one throws `IllegalArgumentException`; the line shows the latest transaction date
+  and the latest filing date among the purchases; the class does not filter by date (the window is the caller's
+  `InsiderFilings` fetch); the total is rounded half-up to whole thousands (`$1,235,000`; under $500 shows `$0`);
+  owners are distinct CIKs; transactions of more than one issuer CIK throw. Not taken: a new `FiledTransaction` type
+  here (BT-009 plans one in `application/backtest/rules`; two pairing types would be two places for one rule — move
+  it to `application/insider` when BT-009 lands, and this map argument can switch to it); dropping the filing date
+  from the line (the task asks for it); the filing date of the last transaction instead of the latest filing (a late
+  filing of an older buy is what the market learned last). Undo: `InsiderContextLine.render`.
