@@ -1,0 +1,11 @@
+Synthetic fixture: made-up companies and CIKs in the public form.idx layout; not real EDGAR data.
+Description:           Daily Index of EDGAR Dissemination Feed by Form Type
+Last Data Received:    March 5, 2024
+Comments:              (synthetic)
+ 
+ 
+Form Type   Company Name                                                  CIK         Date Filed  File Name
+---------------------------------------------------------------------------------------------------------------------------------------------
+4           SAMPLE ROBOTICS CORP                                          9000002     20240305    edgar/data/9000002/0009000002-24-000007.txt
+4           EXAMPLE OWNER TRUST                                           9000010     20240305    edgar/data/9000010/0009000002-24-000007.txt
+10-Q        FICTIONAL FOODS CO                                            9000004     20240305    edgar/data/9000004/0009000004-24-000008.txt
