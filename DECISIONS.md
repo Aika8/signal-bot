@@ -1061,3 +1061,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   total sums `InsiderBuys.valueUsd` over every purchase in the window. Not taken: `last - first <= windowDays` (11
   calendar days); fixed windows from the first purchase only (would miss B, C, D on days 9–12 after a lone A on
   day 1); a pre-filtered input (a caller could forget the filter). Undo: `BuyCluster.find`.
+- **SB-409** — Details of `SubmissionsMapper` the task leaves open. Choices: the range is on `filingDate`, both ends
+  included (R4 counts a purchase on its filing date); rows keep file order (SEC: newest first); a blank `reportDate`
+  is `null`, not an error (SEC leaves it empty for some filings); a selected 4/4A row with a blank accession number
+  or primary document, or a date that is not ISO, throws; rows of other forms are not checked beyond their form;
+  `from` after `to` is `IllegalArgumentException` (caller bug); `filings.files` is ignored as the task says. Not
+  taken: filtering on `reportDate` (not when the market learns of it); throwing on a blank `reportDate` (would fail
+  on a harmless SEC gap). Undo: `SubmissionsMapper.form4Filings`.
