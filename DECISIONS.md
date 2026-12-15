@@ -1127,3 +1127,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   edited. Cost: a bulk load is slower by roughly one request latency per request. Not taken: only a tolerance on the
   real-clock assertion (still depends on jitter, and the existing test would keep flaking); measuring through the
   package-private clock in a new test only (same reason). To undo: move the stamp back to the end of `pace()`.
+- **SB-606** — How long is a bucket's text bar in `RHistogram`? Choice: one `█` per trade, unscaled, followed by
+  the count (`0…+1R ███ 3`; an empty bar for 0). Not taken: scaling to a fixed width (adds a rounding rule to agree
+  on; a week's review holds few trades). To undo: change `RHistogram.toText()` only.
