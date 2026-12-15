@@ -1120,3 +1120,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   it to `application/insider` when BT-009 lands, and this map argument can switch to it); dropping the filing date
   from the line (the task asks for it); the filing date of the last transaction instead of the latest filing (a late
   filing of an older buy is what the market learned last). Undo: `InsiderContextLine.render`.
+- **AUTO-20261215-7** — How to make the EDGAR real-clock pacing check deterministic? Choice: `EdgarClient` now
+  counts `MIN_INTERVAL` from the end of the previous request (stamped in a `finally` after the HTTP call), not from
+  just before it; a request is observed somewhere between those two points, so the observed gap is then at least
+  100 ms by construction and the existing `EdgarClientTest.realClockKeepsTheGapToo` stops flaking without being
+  edited. Cost: a bulk load is slower by roughly one request latency per request. Not taken: only a tolerance on the
+  real-clock assertion (still depends on jitter, and the existing test would keep flaking); measuring through the
+  package-private clock in a new test only (same reason). To undo: move the stamp back to the end of `pace()`.
