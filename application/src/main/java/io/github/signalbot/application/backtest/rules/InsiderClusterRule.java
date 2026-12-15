@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -35,8 +36,8 @@ import java.util.Set;
  * purchases around them. A filing on a day without a session is seen on the next session. The candidate's total
  * and reason are those of the cluster of fresh purchases.
  *
- * <p>A candidate's symbol is the {@code issuerTicker} of the issuer's latest filing known on D; a symbol without an
- * input or without a bar on D is skipped. Candidates are ranked by the cluster's total in USD
+ * <p>A candidate's symbol is the newest {@code issuerTicker} among the issuer's filings known on D that, trimmed and
+ * upper-cased, has an input with a bar on D; an issuer with no such ticker is skipped. Candidates are ranked by the cluster's total in USD
  * ({@link BuyCluster#totalUsd}), best first, equal totals by symbol; two new clusters of one symbol on one day give
  * one candidate, the larger. The bars are read only for the session dates. The parameters are D-010's starting
  * values (D-005): they change only through a backtest.
@@ -99,15 +100,11 @@ public final class InsiderClusterRule implements EntryRule {
         }
         Map<String, Candidate> bySymbol = new HashMap<>();
         for (List<FiledTransaction> issuerFilings : byIssuer.values()) {
-            String symbol = issuerFilings.get(issuerFilings.size() - 1).tx().issuerTicker(); // the latest filing
-            RuleInput input = inputs.get(symbol);
-            if (input == null) {
-                continue;
+            String symbol = symbolOf(issuerFilings, day, inputs);
+            if (symbol == null) {
+                continue; // no ticker of the issuer has an input with a session on D
             }
-            List<DailyBar> bars = input.adjusted().bars();
-            if (bars.isEmpty() || !bars.get(bars.size() - 1).date().equals(day)) {
-                continue; // no session on D for this symbol
-            }
+            List<DailyBar> bars = inputs.get(symbol).adjusted().bars();
             LocalDate previous = bars.size() > 1 ? bars.get(bars.size() - 2).date() : day.minusDays(1);
             if (!issuerFilings.get(issuerFilings.size() - 1).filed().isAfter(previous)) {
                 continue; // nothing filed since the previous session: nothing can be new
@@ -122,6 +119,27 @@ public final class InsiderClusterRule implements EntryRule {
         List<Candidate> out = new ArrayList<>(bySymbol.values());
         out.sort(Comparator.comparing(Candidate::score).reversed().thenComparing(Candidate::symbol));
         return List.copyOf(out);
+    }
+
+    /**
+     * The symbol of an issuer on D: walking the issuer's known filings from the newest to the oldest, the first
+     * {@code issuerTicker}, trimmed and upper-cased, that has an input whose adjusted bars end on D; null if none.
+     * Filers type the ticker by hand, so the latest filing's raw ticker may be lower case, padded or {@code NONE}.
+     */
+    private static String symbolOf(List<FiledTransaction> issuerFilings, LocalDate day,
+                                   Map<String, RuleInput> inputs) {
+        for (int i = issuerFilings.size() - 1; i >= 0; i--) {
+            String symbol = issuerFilings.get(i).tx().issuerTicker().trim().toUpperCase(Locale.ROOT);
+            RuleInput input = inputs.get(symbol);
+            if (input == null) {
+                continue;
+            }
+            List<DailyBar> bars = input.adjusted().bars();
+            if (!bars.isEmpty() && bars.get(bars.size() - 1).date().equals(day)) {
+                return symbol;
+            }
+        }
+        return null;
     }
 
     /**
