@@ -6321,3 +6321,35 @@ The pacing in `EdgarClient` itself looks right (it waits `MIN_INTERVAL` between 
 Why: `docs/edgar.md:44-46` — written before BT-009 merged; it says the caller passes only filings already known, but on main `InsiderClusterRule` takes every `FiledTransaction` and filters by filing date; found by SB-412, reviewer, 2026-12-15
 
 Update the "Reporting delay" section of docs/edgar.md from the merged code of `application/.../backtest/rules/FiledTransaction.java` and `InsiderClusterRule.java`. Keep it to two or three lines. Make no new claims about SEC rules.
+
+### AUTO-20261215-7 — Make EdgarClientTest.realClockKeepsTheGapToo deterministic
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/EdgarClient.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/EdgarClientRealClockGapTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.EdgarClient*' --rerun`
+- expect: green on repeated runs; the real-clock gap check no longer depends on how long the request takes to reach the mock server
+- source: docs/backlog/tech-debt/2026-12-15-SB-411-1.md#1
+- added: 2026-12-15
+- priority: bug
+
+Why: `adapters/src/test/java/io/github/signalbot/screen/backtest/EdgarClientTest.java:180` — `EdgarClient.pace()` (line 266) records `lastRequestNanos` before the HTTP call, but the test stamps `System.nanoTime()` when the mock server matches the request. Jitter between those two points can make the gap the test measures a little under 100 ms. It failed once in a full `./gradlew build` on the SB-411 rebase (`expected: <true> but was: <false>` at line 180) and then passed 3 times out of 3 with `--rerun`. If this flakes in CI, unrelated PRs go red. Found by SB-411, executor, 2026-12-15
+
+Make the pacing check deterministic. Either measure the gap at the same point the client uses (e.g. through the
+package-private `nanoTime`/`Sleeper` constructor), or have `pace()` stamp the time after the sleep, right before the
+call, and give the real-clock assertion a small tolerance. Put the new check in a new test file; do not edit the
+existing test.
+
+### AUTO-20261215-8 — Let InsiderContextLine take FiledTransaction now that BT-009 has landed
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/insider/InsiderContextLine.java`, `application/src/test/java/io/github/signalbot/application/insider/InsiderContextLineFiledTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.insider.InsiderContextLine*'`
+- expect: green; an overload `render(List<FiledTransaction>)` gives the same line as `render(transactions, filingDateByAccession)` for the same data
+- source: docs/backlog/tech-debt/2026-12-15-SB-411-2.md#1
+- added: 2026-12-15
+
+Why: `application/src/main/java/io/github/signalbot/application/insider/InsiderContextLine.java:54` — SB-411 pairs a transaction with its filing date through a `Map<String, LocalDate>` by accession number, while BT-009 (merged) pairs them as `application/backtest/rules/FiledTransaction`. Two ways to carry the same pairing; the SB-411 bullet in `DECISIONS.md` planned to converge once BT-009 landed. Found by SB-411, executor (rebase), 2026-12-15
+
+Add an overload of `InsiderContextLine.render` that takes `List<FiledTransaction>` and delegates to the existing
+logic, in a new test file. Moving `FiledTransaction` into `application/insider` touches BT-009's files: leave that
+to a separate task, not this one.
