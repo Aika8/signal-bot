@@ -1127,3 +1127,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   edited. Cost: a bulk load is slower by roughly one request latency per request. Not taken: only a tolerance on the
   real-clock assertion (still depends on jitter, and the existing test would keep flaking); measuring through the
   package-private clock in a new test only (same reason). To undo: move the stamp back to the end of `pace()`.
+- **SB-604** — Shape of the weekly numbers in R. Choices: (1) input is `WeeklyR.ClosedTrade(exitAt Instant, r)`,
+  because `ClosedPositions` carries no exit time; (2) a week is identified by its Monday (Almaty date), weeks without
+  trades are not listed, oldest first; (3) within a week trades are sorted by exit time (ties keep input order) and
+  each week's drawdown curve starts at 0 on its own; (4) `sumR` is the plain sum, scale 4 HALF_UP. Not taken: an ISO
+  year+week label (the Monday is easier to show and sort); a drawdown carried over from earlier weeks (the week would
+  then not stand on its own). Undo: `WeeklyR.of`.
