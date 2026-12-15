@@ -331,3 +331,9 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-15
 - accepted: AUTO-20261215-1 ← issue#389#1 «Refuse "." and URL-unsafe characters in EDGAR document names»
 - accepted: AUTO-20261215-2 ← issue#391#1 «Make R4's novelty replay incremental per issuer»
+- left for Aika: issue#393#1 «R4 loses a cluster when the issuer's latest filing carries a variant ticker»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261215-3 ← docs/backlog/tech-debt/2026-12-15-BT-009-1.md#1 «Measure and index R4's per-day cluster search»
+- accepted: AUTO-20261215-4 ← docs/backlog/tech-debt/2026-12-15-BT-009-2.md#1 «Decide whether an R4 cluster skipped by the liquidity filter is offered later»
+- accepted: AUTO-20261215-5 ← docs/backlog/tech-debt/2026-12-15-BT-009-3.md#1 «Make EdgarClientTest.realClockKeepsTheGapToo measure the gap where the client measures it»
+- left for Aika: issue#394#1 «Move FiledTransaction to application/insider and let InsiderContextLine take it»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261215-6 ← issue#397#1 «Describe R4's filing-date handling (FiledTransaction) in docs/edgar.md»
