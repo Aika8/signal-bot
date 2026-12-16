@@ -1152,3 +1152,15 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - **SB-606** — How long is a bucket's text bar in `RHistogram`? Choice: one `█` per trade, unscaled, followed by
   the count (`0…+1R ███ 3`; an empty bar for 0). Not taken: scaling to a fixed width (adds a rounding rule to agree
   on; a week's review holds few trades). To undo: change `RHistogram.toText()` only.
+- **SB-605** — Details of the weekly review the task leaves open. Choices: (1) "last finished week" is the ISO week
+  (Almaty) of the latest Sunday on or before the run's date, so the Sunday 20:00 run reviews the week ending that
+  day (no US session is left in it) and a manual weekday run reviews the previous week; (2) a trade is a closed
+  position as in `closedResultsR()` (AUTO-20261206-10), its exit time the `filled_at` of the closing SELL;
+  `TradeQueryStore.closedTradesR()` replays the log through `ClosedPositions` one SELL at a time instead of a second
+  grouping rule (quadratic in fills, fine for a paper log); positions without R are left out; (3) "too few trades
+  to judge" uses `ExpectancySection.MIN_TRADES_TO_JUDGE` (20) over all closed trades in R, the week's numbers are
+  still shown; (4) the week's R distribution is `RHistogram` (SB-606); (5) a store failure gives a warning line
+  `⚠ closed trades not available: …` in the message, not an exception; (6) cron property
+  `signalbot.trigger.weekly-review-cron`, default `0 0 20 * * SUN`, zone Asia/Almaty. Not taken: the strictly
+  previous week on Sunday (a week late); adding exit time to `ClosedPositions` (outside the task's paths). Undo:
+  `WeeklyReviewJob.message`, `TradeQueryStore.closedTradesR`.
