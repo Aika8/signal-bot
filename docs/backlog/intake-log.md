@@ -354,3 +354,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-12-16
 - accepted: AUTO-20261216-1 ← docs/backlog/proposals/2026-12-16-summary.md#1 «Close a backtest position whose shares round to zero after a split as cash in lieu»
+- left for Aika: issue#412#1 «Review jobs send a database failure to Telegram as "database error", not as SQL»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261216-2 ← docs/backlog/tech-debt/2026-12-16-SB-605-1.md#1 «Mask database exception messages in the nightly and weekly review messages»
+- accepted: AUTO-20261216-3 ← docs/backlog/tech-debt/2026-12-16-AUTO-20261216-2-1.md#1 «Move the operator failure text into one shared helper»

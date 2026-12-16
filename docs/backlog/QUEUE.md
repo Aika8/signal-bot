@@ -6579,3 +6579,33 @@ What to do:
    least one share, write off at 0; undo: revert the commit (решено без Aika, summary 2026-12-15)". Do not touch any
    `D-NNN` entry or a starting value.
 7. In the PR description say that it replaces AUTO-20261215-9 (issue #400 can be closed after the merge).
+
+### AUTO-20261216-2 — Mask database exception messages in the nightly and weekly review messages
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/ReviewFailureReasonTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green; a new test makes the fake store throw a `DataAccessException` whose message holds SQL text and asserts that neither review message contains that text, only the exception's class (the test failed before the fix)
+- source: docs/backlog/tech-debt/2026-12-16-SB-605-1.md#1
+- added: 2026-12-16
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java:232` and `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java:149` — `reason(e)` puts a store exception's raw message, SQL or a connection URL included, into the operator's Telegram message; AUTO-20261215-15 masked exactly this in `LiveDecisionHandler.describe` (`adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:481`) but the review jobs were left out; found by SB-605, reviewer, 2026-12-16
+
+For a `DataAccessException` both review jobs should show `database error: <SimpleClassName>, details in the log` (as
+`LiveDecisionHandler.describe` does) and keep the full message in the WARN log. One fix covers both jobs; keep the
+other exceptions' behaviour (message, or class name when the message is blank).
+
+### AUTO-20261216-3 — Move the operator failure text into one shared helper
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/FailureText.java`, `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/telegram/FailureTextTest.java`
+- verify: `./gradlew :adapters:test`
+- expect: green; `LiveDecisionHandler` and both review jobs call the one helper, no copy of the `DataAccessException` mask is left
+- source: docs/backlog/tech-debt/2026-12-16-AUTO-20261216-2-1.md#1
+- added: 2026-12-16
+
+Why: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java:238` and `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:481` — the rule "message, else class name; a database exception shows only its class" now lives in two places (the review jobs share one copy, LiveDecisionHandler has the other, which AUTO-20261216-2 could not touch: outside its paths); found by AUTO-20261216-2, executor, 2026-12-16
+
+Create one small adapters-level helper (e.g. `FailureText.describe(Throwable)`) with today's behaviour and make the
+three callers use it. Keep every existing message text unchanged; existing tests must stay green untouched.
