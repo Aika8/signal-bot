@@ -22,7 +22,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Long-polling Telegram bot: {@code /portfolio}, {@code /pnl}, and the execution
+ * Long-polling Telegram bot: {@code /portfolio}, {@code /pnl}, {@code /journal}, and the execution
  * confirmation flow (Executed/Skipped buttons, then a fill-price reply).
  */
 public class SignalBotTelegramBot extends TelegramLongPollingBot {
@@ -37,12 +37,21 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     private final DailyPnlStore dailyPnl;
     private final ExecutionService executionService;
     private final PortfolioProperties portfolio;
+    /** Null when built without a journal: {@code /journal} is then ignored like any unknown text. */
+    private final JournalCommand journal;
     /** chatId -> execution id awaiting a fill-price reply. */
     private final Map<String, Long> awaitingPrice = new ConcurrentHashMap<>();
 
     public SignalBotTelegramBot(String token, String username, AccountQueryService accountQuery,
                                 PaperStateFormatter formatter, TelegramSender sender, DailyPnlStore dailyPnl,
                                 ExecutionService executionService, PortfolioProperties portfolio) {
+        this(token, username, accountQuery, formatter, sender, dailyPnl, executionService, portfolio, null);
+    }
+
+    public SignalBotTelegramBot(String token, String username, AccountQueryService accountQuery,
+                                PaperStateFormatter formatter, TelegramSender sender, DailyPnlStore dailyPnl,
+                                ExecutionService executionService, PortfolioProperties portfolio,
+                                JournalCommand journal) {
         super(token);
         this.username = username;
         this.accountQuery = accountQuery;
@@ -51,6 +60,7 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         this.dailyPnl = dailyPnl;
         this.executionService = executionService;
         this.portfolio = portfolio;
+        this.journal = journal;
     }
 
     @Override
@@ -86,6 +96,11 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
                 case "/pnl" -> sender.send(this, chatId, pnlSourcePrefix()
                         + formatter.formatPnl(accountQuery.snapshot(), dailyPnl.realizedOn(LocalDate.now(ALMATY)))
                         + pnlSourceNote());
+                case "/journal" -> {
+                    if (journal != null) {
+                        sender.send(this, chatId, journal.reply());
+                    }
+                }
                 default -> { /* ignore */ }
             }
         } catch (SourceFailureException e) {

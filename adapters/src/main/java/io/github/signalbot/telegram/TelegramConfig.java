@@ -5,6 +5,7 @@ import io.github.signalbot.config.PortfolioProperties;
 import io.github.signalbot.config.TelegramProperties;
 import io.github.signalbot.execution.ExecutionService;
 import io.github.signalbot.persistence.DailyPnlStore;
+import io.github.signalbot.persistence.JournalStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -25,9 +26,10 @@ public class TelegramConfig {
     public SignalBotTelegramBot signalBotTelegramBot(TelegramProperties props, AccountQueryService accountQuery,
                                                      PaperStateFormatter formatter, TelegramSender sender,
                                                      DailyPnlStore dailyPnl, ExecutionService executionService,
-                                                     PortfolioProperties portfolio) throws TelegramApiException {
-        SignalBotTelegramBot bot = new SignalBotTelegramBot(
-                props.token(), props.username(), accountQuery, formatter, sender, dailyPnl, executionService, portfolio);
+                                                     PortfolioProperties portfolio, JournalStore journalStore)
+            throws TelegramApiException {
+        SignalBotTelegramBot bot = new SignalBotTelegramBot(props.token(), props.username(), accountQuery, formatter,
+                sender, dailyPnl, executionService, portfolio, new JournalCommand(journalStore));
         new TelegramBotsApi(DefaultBotSession.class).registerBot(bot);
         LOG.info("Telegram bot '{}' registered (long polling).", props.username());
         return bot;
