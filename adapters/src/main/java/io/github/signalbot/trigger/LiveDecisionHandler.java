@@ -42,6 +42,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -474,9 +475,13 @@ public class LiveDecisionHandler {
     /** No verdict is built: log at ERROR and tell the operator, never fall back to HOLD. */
     /**
      * The text an operator sees for a failure: the message when it has one, otherwise the exception's class name,
-     * so a message-less exception never reads as "(null)" (AUTO-20261205-4).
+     * so a message-less exception never reads as "(null)" (AUTO-20261205-4). A database exception shows only its
+     * class: its message carries SQL or a connection URL, which stays in the ERROR log (AUTO-20261215-15).
      */
     private static String describe(Throwable e) {
+        if (e instanceof DataAccessException) {
+            return "database error: " + e.getClass().getSimpleName() + ", details in the log";
+        }
         String message = e.getMessage();
         return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
     }
