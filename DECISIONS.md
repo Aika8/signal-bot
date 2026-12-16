@@ -1168,3 +1168,20 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `atr`); (4) a SELL with nothing tracked as held is left out; (5) entries come oldest opening first, all of them
   (the caller, SB-603, takes the last 10). Not taken: one entry per BUY execution (an add-on BUY would show a trade
   that never closes); summing R in the store (second copy of the `ClosedPositions` rule). Undo: `JournalStore.walk`.
+- **SB-605** — Details of the weekly review the task leaves open. Choices: (1) "last finished week" is the ISO week
+  (Almaty) of the latest Sunday on or before the run's date, so the Sunday 20:00 run reviews the week ending that
+  day and a manual weekday run reviews the previous week; paper SELLs fill at any hour (`ExecutionService`), so an
+  exit after the Sunday run still belongs to that week: the next run adds a line `Closed after last week's review
+  (since <Sunday> <time>): n, sum = …R` for the previous week's exits from the first scheduled run on its Sunday
+  (computed from the same cron property) to its end — those trades stay out of this week's E, drawdown and
+  histogram, which keep `WeeklyR`'s ISO week; (2) a trade is a closed
+  position as in `closedResultsR()` (AUTO-20261206-10), its exit time the `filled_at` of the closing SELL;
+  `TradeQueryStore.closedTradesR()` replays the log through `ClosedPositions` one SELL at a time instead of a second
+  grouping rule (quadratic in fills, fine for a paper log); positions without R are left out; (3) "too few trades
+  to judge" uses `ExpectancySection.MIN_TRADES_TO_JUDGE` (20) over all closed trades in R, the week's numbers are
+  still shown; (4) the week's R distribution is `RHistogram` (SB-606); (5) a store failure gives a warning line
+  `⚠ closed trades not available: …` in the message, not an exception; (6) cron property
+  `signalbot.trigger.weekly-review-cron`, default `0 0 20 * * SUN`, zone Asia/Almaty. Not taken: the strictly
+  previous week on Sunday (a week late); a review window from run to run instead of the ISO week (a second week
+  rule beside `WeeklyR.weekStart`); moving the run time (the task fixes Sunday 20:00); adding exit time to `ClosedPositions` (outside the task's paths). Undo:
+  `WeeklyReviewJob.message`, `TradeQueryStore.closedTradesR`.

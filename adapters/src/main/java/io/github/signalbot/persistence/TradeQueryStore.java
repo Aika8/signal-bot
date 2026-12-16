@@ -1,12 +1,14 @@
 package io.github.signalbot.persistence;
 
 import io.github.signalbot.application.review.ClosedPositions;
+import io.github.signalbot.application.review.WeeklyR;
 import io.github.signalbot.domain.model.Action;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Read-side queries over the paper trade log. */
@@ -98,6 +100,57 @@ public class TradeQueryStore {
      */
     public long closedWithoutRCount() {
         return closedPositions().withoutR();
+    }
+
+    /**
+     * Every closed position so far that has a result in R, with the time it closed (the {@code filled_at} of the
+     * SELL that brought the held quantity back to 0), in closing order. Same positions and same R as
+     * {@link #closedResultsR()}; input for the weekly review (SB-605).
+     */
+    public List<WeeklyR.ClosedTrade> closedTradesR() {
+        List<Instant> filledAt = new ArrayList<>();
+        List<ClosedPositions.Fill> fills = db.sql("""
+                        SELECT sec_code, action, quantity, result_r, filled_at FROM paper_trade
+                        ORDER BY filled_at, id
+                        """)
+                .query((rs, i) -> {
+                    filledAt.add(rs.getTimestamp("filled_at").toInstant());
+                    return new ClosedPositions.Fill(rs.getString("sec_code"),
+                            Action.valueOf(rs.getString("action")), rs.getBigDecimal("quantity"),
+                            rs.getBigDecimal("result_r"));
+                })
+                .list();
+        return closedTrades(fills, filledAt);
+    }
+
+    /**
+     * Pairs each result of {@link ClosedPositions} with the fill time of the SELL that closed it. The grouping rule
+     * stays in {@link ClosedPositions} alone: the log is replayed one SELL at a time, and a SELL after which one more
+     * result exists is the closing one.
+     *
+     * @param fills    paper trades, oldest first (see {@link ClosedPositions#of})
+     * @param filledAt fill time of each element of {@code fills}, same size and order
+     * @throws IllegalArgumentException if the two lists differ in size, or a fill is invalid for {@link ClosedPositions}
+     */
+    public static List<WeeklyR.ClosedTrade> closedTrades(List<ClosedPositions.Fill> fills, List<Instant> filledAt) {
+        if (fills == null || filledAt == null || fills.size() != filledAt.size()) {
+            throw new IllegalArgumentException("fills and filledAt must be non-null and of the same size");
+        }
+        ClosedPositions.of(fills); // validates every fill once, with ClosedPositions' own messages
+        List<WeeklyR.ClosedTrade> trades = new ArrayList<>();
+        int known = 0;
+        for (int i = 0; i < fills.size(); i++) {
+            ClosedPositions.Fill f = fills.get(i);
+            if (f.action() != Action.SELL) {
+                continue;
+            }
+            List<BigDecimal> results = ClosedPositions.of(fills.subList(0, i + 1)).results();
+            if (results.size() > known) {
+                known = results.size();
+                trades.add(new WeeklyR.ClosedTrade(filledAt.get(i), results.get(known - 1)));
+            }
+        }
+        return List.copyOf(trades);
     }
 
     private ClosedPositions closedPositions() {
