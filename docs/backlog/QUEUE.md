@@ -6676,3 +6676,74 @@ Make `WeeklyR.weekStart` public (Javadoc unchanged) and use it in the job's filt
 Why: `README.md:201` still says the bot offers "`/portfolio`, `/pnl`". SB-603 added `/journal` (`SignalBotTelegramBot.java:99`) and SB-605 added a Sunday 20:00 Almaty weekly review (`WeeklyReviewJob.java:52`, property `signalbot.trigger.weekly-review-cron`). README is where the operator looks first (CLAUDE.md, "Start with README.md"). Decided without Aika: none needed, docs only. Undo by reverting the commit.
 
 Update the table row. Add two or three sentences where the nightly review is described (`README.md`, "Results in R"). Say what `/journal` shows (the last 10 trades, newest first, with reason, stop and R) and what the weekly review shows (n, win rate, E, sum of R, drawdown, losing streak, the R histogram; "too few trades to judge" under 20 closed trades). Give its cron property and default. Change nothing else.
+
+### AUTO-20261216-9 — The weekly review says how many closed trades have no 1R and are left out of its numbers
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/WeeklyReviewLeftOutTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, `WeeklyReviewJobTest` unchanged; in the new test, with `store.closedTradesR()` giving the trades of `WeeklyReviewJobTest.thisWeekAndEarlier()` (copied) and `store.closedWithoutRCount()` returning 2, the message contains the line `left out (no 1R stored): 2 closed trades, not in any number above\n` right after `All closed trades in R so far: 5\n`; with 0 the message contains no `left out`; when `closedWithoutRCount()` throws `IllegalStateException("x")` the rest of the message is unchanged, has no `left out` line, and one WARN is logged
+- source: docs/backlog/proposals/2026-12-16-user.md#1
+- added: 2026-12-16
+
+Why: `WeeklyReviewJob.java:89` reads only `tradeQuery.closedTradesR()`, which keeps `ClosedPositions.results()` and drops `withoutR()` (`TradeQueryStore.java:110-154`). A position closed without a stored 1R vanishes from the weekly message: `Closed trades: n` (`:101`) and `All closed trades in R so far` (`:115`) both undercount, and a week whose only exits lack 1R reads `No closed trades this week.` (`:98`). The nightly block already says `left out (no 1R)` (`ExpectancySection.java:39`) from `TradeQueryStore.closedWithoutRCount()` (`:101-103`); the weekly review, which I read on Sunday to judge the week, says nothing. I would believe I made fewer trades than I did.
+
+Read `WeeklyReviewJob.message` and `ExpectancySection.format` first. After the `All closed trades in R so far` line,
+call `tradeQuery.closedWithoutRCount()` once; when it is above 0 append the line in `expect`. Wrap only that call in
+try/catch (`RuntimeException`): on failure log one WARN with the message and leave the line out — never fail the
+review for it. The count is all-time (the store has no per-week count); the wording "not in any number above"
+covers the week too. Do not change any existing line or the order of the existing lines. New test file only, with
+the mocked store set up as in `WeeklyReviewJobTest` (a Mockito mock returns 0 for the count by default, so existing
+tests stay as they are).
+
+### AUTO-20261216-10 — The weekly review ends with one line that says what R, E, drawdown and the streak mean
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/WeeklyReviewLegendTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, `WeeklyReviewJobTest` unchanged; the new test shows that `message(SUNDAY)` ends with exactly one legend line `R = a closed trade's result after fees, before tax, ÷ the tenge it risked at entry (1R); E = average R per closed trade; 0R is neither a win nor a loss; max drawdown = the largest fall of the week's running sum of R; losing streak = consecutive losing trades; weeks run Monday–Sunday, Almaty time.\n` in three cases (a week with trades, `No closed trades this week.`, under 20 trades); the failure message (`closedTradesR()` throws) has no legend; the legend contains neither `too few trades` nor `Closed after`
+- source: docs/backlog/proposals/2026-12-16-user.md#2
+- added: 2026-12-16
+
+Why: `WeeklyReviewJob.java:101-106` prints `Closed trades: 4, win rate 50 %, E = +0.38R, sum = +1.50R` / `Max drawdown 2.00R, longest losing streak 2`. Nothing in the message defines R or E; `longest losing streak 2` has no unit (trades? days?); `Max drawdown 2.00R` is unsigned while `sum` is signed, so I could not tell whether 2.00R is a loss; and a 0R trade lowers the win rate without being a loss (`Expectancy.java:12-13`), so `win rate 50 %` does not mean the other half lost. The header `Weekly review 2026-12-07 – 2026-12-13` (`:85`) does not say in which time zone the week is cut.
+
+Read `RMultiple` (Javadoc `:11-21`: R = net result after fees ÷ `risk_kzt`, tax not in R), `Expectancy` and
+`Drawdown` first; if the legend text above does not match what they compute, write what they compute and say so in
+the PR. Append the legend as the last line of `message` on every path except the `closed trades not available` one.
+Keep it in one constant in `WeeklyReviewJob`. Change no existing line. If the "left out (no 1R stored)" proposal
+above has merged, the legend still comes last. New test file only.
+
+### AUTO-20261216-11 — /journal ends with how many trades it shows and what its words mean
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/JournalCommand.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/JournalFooterTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `JournalCommandTest` and every other existing test unchanged (`reply()` stays exactly as it is); a new public `JournalCommand.footer()` returns, for 25 stored trades, `Last 10 of 25 trades, newest first.` and for 3 trades `All 3 trades, newest first.`, each followed by `\n` and the legend line `Prices are in the instrument's own currency. stop = the stop set at the opening BUY (atr / claude: where it came from); it may have moved up since. exit: stop = protective stop hit, trail = trailing take-profit, verdict = a SELL from Claude's verdict. R = result after fees, before tax, ÷ the tenge risked at entry (1R).`; with no trades or a failing store it returns an empty string; the bot's `/journal` sends `reply() + "\n\n" + footer()` when that is at most `JournalFormatter.MAX_MESSAGE_CHARS` characters and footer is not empty, else `reply()` alone
+- source: docs/backlog/proposals/2026-12-16-user.md#3
+- added: 2026-12-16
+
+Why: `JournalCommand.java:204,215-220` shows the last 10 trades and never says so, so with 25 trades I read the 10 as my whole history. The lines (`JournalFormatter.java:12-17`) are `2026-11-20 MSFT · entry 410.00 · stop 400.00 (claude)` / `exit 2026-11-27 at 422.50 (trail) · +1.25R`: no currency on any price, `(claude)` / `(atr)` and `(trail)` / `(stop)` / `(verdict)` are code words (`JournalStore.java:113-121`), and for an open trade `stop 400.00` is the stop at entry, not today's guard after a kept/raised stop — I would misjudge my current risk. `R: n/a (no 1R stored)` (`JournalFormatter.java:93`) assumes I know what 1R is.
+
+Read `JournalCommand`, `JournalFormatter`, `JournalStore` Javadoc and `RMultiple` Javadoc first; if a legend word
+does not match the code, write what the code does. Add `footer()` to `JournalCommand` (it reads `store.entries()`
+once; catch `RuntimeException` → empty string, no log spam beyond one WARN). In `SignalBotTelegramBot`'s `/journal`
+case, append the footer only when the whole text fits in one message (the bot sends one message, no split, `:101`).
+Keep `reply()` and `JournalFormatter` unchanged — their output is pinned by existing tests. If AUTO-20261216-6 (the
+paper-only note) has merged, put the footer before that note. New test file only; build the bot as in
+`JournalCommandTest` / `SignalBotSourceNoteTest`.
+
+### AUTO-20261216-12 — A journal trade closed by several SELLs says its exit price is the last of N sells
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/JournalStore.java`, `adapters/src/test/java/io/github/signalbot/persistence/JournalStoreExitLabelTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.JournalStoreExitLabelTest'`
+- expect: green, runs without Docker; a package-private static `JournalStore.exitLabel(String source, BigDecimal limitPrice, int sells)` returns `verdict`, `trail`, `stop` and null exactly as `exitKind` does today when `sells` is 1, and `verdict, last of 2 sells` / `stop, last of 3 sells` / `last of 2 sells` (unknown source) when `sells` is above 1; `JournalStoreIntegrationTest` is unchanged (and green in CI)
+- source: docs/backlog/proposals/2026-12-16-user.md#4
+- added: 2026-12-16
+
+Why: `JournalStore.java:95-103` closes a position with the data of the SELL that brings the held quantity to 0: `exit <date> at <that SELL's price>`. A position sold in two parts (a Claude SELL for part, then the stop for the rest) shows only the last price, so `exit 2026-11-27 at 400.00 (stop) · +0.40R` looks like a loss stopped out at the stop while the R (the whole position's, `ClosedPositions`) is positive. Nothing tells me there was an earlier sale. Decided without Aika: options (a) a weighted average exit price, (b) mark the label with the number of SELLs, (c) leave it; chosen (b) because it adds no new computed number and keeps "prices as stored, never rounded" (`JournalFormatter.java:20`). Undo by reverting the commit.
+
+Count the SELLs per open position in `walk` (a counter in `Position`) and replace `exitKind(f)` with
+`exitLabel(f.source, f.limitPrice, position.sells)`; move today's `exitKind` body into `exitLabel` unchanged for
+one SELL. Change nothing in `JournalEntry` or `JournalFormatter` (the label is printed inside the existing
+parentheses). New test file only, testing the static method; do not edit `JournalStoreIntegrationTest`.
