@@ -15,7 +15,7 @@ import java.util.Objects;
  * @param decisionDay   the day D the rule ranked it top, on its close
  * @param entryDay      the day it was bought, at the open (D + 1)
  * @param exitDay       the day it was sold
- * @param exitType      what fired the exit
+ * @param exitType      what fired the exit; null only for a {@code cashInLieu} trade (no guard exit)
  * @param sharesAtEntry raw shares bought on {@code entryDay}
  * @param sharesAtExit  raw shares sold on {@code exitDay} ({@code PriceScale.shares}: a split in between changes it)
  * @param entry         adjusted entry price, slippage included
@@ -28,19 +28,35 @@ import java.util.Objects;
  * @param netResult     raw proceeds − raw cost − fees ({@code RMultiple.netResultKzt})
  * @param oneR          the risk taken at entry ({@code SizeDecision.riskKzt})
  * @param r             {@code RMultiple.of(netResult, oneR)}
+ * @param cashInLieu    true when a split left less than half a share and the position was paid out on
+ *                      {@code exitDay} at its raw close × the fractional shares, no sell fee
+ *                      ({@code sharesAtExit} 0; Backlog run, AUTO-20261215-9)
  */
 public record BacktestTrade(String symbol, LocalDate decisionDay, LocalDate entryDay, LocalDate exitDay,
                             ExitType exitType, long sharesAtEntry, long sharesAtExit,
                             BigDecimal entry, BigDecimal stop, BigDecimal exit,
                             BigDecimal rawEntry, BigDecimal rawStop, BigDecimal rawExit,
-                            BigDecimal fees, BigDecimal netResult, BigDecimal oneR, BigDecimal r) {
+                            BigDecimal fees, BigDecimal netResult, BigDecimal oneR, BigDecimal r,
+                            boolean cashInLieu) {
+
+    /** A trade closed by the exit guard ({@code cashInLieu} false). */
+    public BacktestTrade(String symbol, LocalDate decisionDay, LocalDate entryDay, LocalDate exitDay,
+                         ExitType exitType, long sharesAtEntry, long sharesAtExit,
+                         BigDecimal entry, BigDecimal stop, BigDecimal exit,
+                         BigDecimal rawEntry, BigDecimal rawStop, BigDecimal rawExit,
+                         BigDecimal fees, BigDecimal netResult, BigDecimal oneR, BigDecimal r) {
+        this(symbol, decisionDay, entryDay, exitDay, exitType, sharesAtEntry, sharesAtExit, entry, stop, exit,
+                rawEntry, rawStop, rawExit, fees, netResult, oneR, r, false);
+    }
 
     public BacktestTrade {
         Objects.requireNonNull(symbol, "symbol");
         Objects.requireNonNull(decisionDay, "decisionDay");
         Objects.requireNonNull(entryDay, "entryDay");
         Objects.requireNonNull(exitDay, "exitDay");
-        Objects.requireNonNull(exitType, "exitType");
+        if (!cashInLieu) {
+            Objects.requireNonNull(exitType, "exitType");
+        }
         Objects.requireNonNull(entry, "entry");
         Objects.requireNonNull(stop, "stop");
         Objects.requireNonNull(exit, "exit");
