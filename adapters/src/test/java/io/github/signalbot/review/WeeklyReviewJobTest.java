@@ -262,4 +262,72 @@ class WeeklyReviewJobTest {
         assertTrue(at22.contains("Closed after last week's review (since 2026-12-13 22:00): 1, sum = +2.00R"), at22);
         assertFalse(monday.contains("Closed after last week's review"), monday);
     }
+
+    private static List<WeeklyR.ClosedTrade> novemberTradesPlusOneThisWeek(int november) {
+        List<WeeklyR.ClosedTrade> trades = new ArrayList<>();
+        for (int day = 1; day < november; day++) {
+            trades.add(trade(String.format("2026-11-%02dT22:00", day), "0.5000"));
+        }
+        trades.add(trade("2026-12-08T22:00", "1.0000"));
+        return trades;
+    }
+
+    @Test
+    void exactlyTwentyTradesInAllAreEnoughToJudge() {
+        when(store.closedTradesR()).thenReturn(novemberTradesPlusOneThisWeek(20));
+
+        String text = job(null).message(SUNDAY);
+
+        assertTrue(text.contains("All closed trades in R so far: 20\n"), text);
+        assertFalse(text.contains("too few trades to judge"), text);
+    }
+
+    @Test
+    void nineteenTradesInAllAreTooFewToJudge() {
+        when(store.closedTradesR()).thenReturn(novemberTradesPlusOneThisWeek(19));
+
+        String text = job(null).message(SUNDAY);
+
+        assertTrue(text.contains("All closed trades in R so far: 19\n"), text);
+        assertTrue(text.contains("too few trades to judge (19 of 20)"), text);
+    }
+
+    @Test
+    void eachClosingSellIsPairedWithItsOwnPositionsR() {
+        List<ClosedPositions.Fill> fills = List.of(
+                new ClosedPositions.Fill("AAA", Action.BUY, new BigDecimal("10"), null),
+                new ClosedPositions.Fill("BBB", Action.BUY, new BigDecimal("5"), null),
+                new ClosedPositions.Fill("CCC", Action.BUY, new BigDecimal("2"), null),
+                new ClosedPositions.Fill("BBB", Action.SELL, new BigDecimal("5"), new BigDecimal("-1.0000")),
+                new ClosedPositions.Fill("CCC", Action.SELL, new BigDecimal("2"), new BigDecimal("0.4000")),
+                new ClosedPositions.Fill("AAA", Action.SELL, new BigDecimal("10"), new BigDecimal("2.5000")));
+        List<Instant> at = List.of(Instant.parse("2026-12-07T15:00:00Z"), Instant.parse("2026-12-07T16:00:00Z"),
+                Instant.parse("2026-12-07T17:00:00Z"), Instant.parse("2026-12-08T15:00:00Z"),
+                Instant.parse("2026-12-09T15:00:00Z"), Instant.parse("2026-12-10T15:00:00Z"));
+
+        List<WeeklyR.ClosedTrade> trades = TradeQueryStore.closedTrades(fills, at);
+
+        assertEquals(List.of(
+                new WeeklyR.ClosedTrade(Instant.parse("2026-12-08T15:00:00Z"), new BigDecimal("-1.0000")),
+                new WeeklyR.ClosedTrade(Instant.parse("2026-12-09T15:00:00Z"), new BigDecimal("0.4000")),
+                new WeeklyR.ClosedTrade(Instant.parse("2026-12-10T15:00:00Z"), new BigDecimal("2.5000"))), trades);
+    }
+
+    @Test
+    void onAWeekdayExitsOfTheRunningWeekStayOutOfLastWeeksNumbersAndHistogram() {
+        List<WeeklyR.ClosedTrade> trades = new ArrayList<>(thisWeekAndEarlier());
+        trades.add(trade("2026-12-14T10:00", "0.5000"));      // Monday of the running week
+        trades.add(trade("2026-12-15T22:00", "-0.5000"));     // Tuesday of the running week
+        when(store.closedTradesR()).thenReturn(trades);
+
+        String text = job(null).message(LocalDate.of(2026, 12, 16));
+
+        assertTrue(text.startsWith("Weekly review 2026-12-07 – 2026-12-13\n"), text);
+        assertTrue(text.contains("Closed trades: 4, win rate 50 %, E = +0.38R, sum = +1.50R"), text);
+        assertTrue(text.contains("≤ −1R ██ 2"), text);
+        assertFalse(text.contains("−1R…0 █"), text);
+        assertFalse(text.contains("0…+1R █"), text);
+        assertTrue(text.contains("+1R…+2R █ 1"), text);
+        assertTrue(text.contains("≥ +2R █ 1"), text);
+    }
 }
