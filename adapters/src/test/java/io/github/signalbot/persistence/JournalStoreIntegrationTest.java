@@ -45,7 +45,8 @@ class JournalStoreIntegrationTest {
     @Test
     void buyGetsTheLatestBuyRationaleAtOrBeforePushAndAVerdictSellClosesIt() {
         decision("AAPL", "BUY", "old reason", T0.minusSeconds(3600));
-        decision("AAPL", "BUY", "fresh reason", T0);                 // exactly at pushed_at: counts
+        decision("AAPL", "BUY", "fresh reason", T0.minusSeconds(120));
+        // newer than the right decision and still before pushed_at: only the symbol and BUY filters skip them
         decision("AAPL", "SELL", "a sell is not a buy reason", T0.minusSeconds(60));
         decision("MSFT", "BUY", "other symbol", T0.minusSeconds(30));
         decision("AAPL", "BUY", "too late", T0.plusSeconds(1));
@@ -65,6 +66,16 @@ class JournalStoreIntegrationTest {
         assertEquals(0, e.exitPrice().compareTo(new BigDecimal("110")));
         assertEquals("verdict", e.exitKind());
         assertEquals(0, e.resultR().compareTo(new BigDecimal("1.5")));
+    }
+
+    @Test
+    void aBuyDecisionExactlyAtPushedAtIsTheReason() {
+        decision("META", "BUY", "earlier reason", T0.minusSeconds(60));
+        decision("META", "BUY", "reason at the push", T0);
+        long buy = execution("META", "BUY", "VERDICT", "300", "290", "CLAUDE", null, T0);
+        trade(buy, "META", "BUY", "2", "300", null, T0.plusSeconds(5));
+
+        assertEquals("reason at the push", only("META").reason());
     }
 
     @Test
