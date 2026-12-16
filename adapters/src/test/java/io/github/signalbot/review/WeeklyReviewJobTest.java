@@ -213,4 +213,53 @@ class WeeklyReviewJobTest {
         assertThrows(IllegalArgumentException.class, () -> TradeQueryStore.closedTrades(
                 List.of(new ClosedPositions.Fill("AAA", Action.BUY, BigDecimal.ONE, null)), List.of()));
     }
+
+    @Test
+    void anExitAfterTheSundayRunIsReportedByTheNextRun() {
+        // Run 2026-12-13 20:00 Almaty reviewed week 12-07..12-13; the 21:00 exit belongs to that week but came late.
+        when(store.closedTradesR()).thenReturn(List.of(
+                trade("2026-12-13T19:59", "1.0000"),      // before the run: already in last week's review
+                trade("2026-12-13T21:00", "-1.0000"),     // after the run: late
+                trade("2026-12-13T23:59", "2.5000"),      // after the run: late
+                trade("2026-12-14T00:00", "0.5000")));    // Monday: this week
+
+        String text = job(null).message(LocalDate.of(2026, 12, 20));
+
+        assertTrue(text.startsWith("Weekly review 2026-12-14 – 2026-12-20\n"), text);
+        assertTrue(text.contains("Closed after last week's review (since 2026-12-13 20:00): 2, sum = +1.50R\n"), text);
+        assertTrue(text.contains("Closed trades: 1, win rate 100 %, E = +0.50R, sum = +0.50R"), text);
+    }
+
+    @Test
+    void anExitExactlyAtTheRunTimeCountsAsLate() {
+        when(store.closedTradesR()).thenReturn(List.of(trade("2026-12-13T20:00", "-1.0000")));
+
+        String text = job(null).message(LocalDate.of(2026, 12, 20));
+
+        assertTrue(text.contains("Closed after last week's review (since 2026-12-13 20:00): 1, sum = -1.00R"), text);
+        assertTrue(text.contains("No closed trades this week."), text);
+    }
+
+    @Test
+    void noLateExitsNoLateLine() {
+        when(store.closedTradesR()).thenReturn(thisWeekAndEarlier());
+
+        assertFalse(job(null).message(SUNDAY).contains("Closed after last week's review"));
+    }
+
+    @Test
+    void theLateWindowFollowsTheCronProperty() {
+        when(store.closedTradesR()).thenReturn(List.of(
+                trade("2026-12-13T21:00", "1.0000"),
+                trade("2026-12-13T22:30", "2.0000")));
+        TelegramProperties noChat = new TelegramProperties(false, null, null, null);
+
+        String at22 = new WeeklyReviewJob(store, botProvider, sender, noChat, "0 0 22 * * SUN")
+                .message(LocalDate.of(2026, 12, 20));
+        String monday = new WeeklyReviewJob(store, botProvider, sender, noChat, "0 0 9 * * MON")
+                .message(LocalDate.of(2026, 12, 21));
+
+        assertTrue(at22.contains("Closed after last week's review (since 2026-12-13 22:00): 1, sum = +2.00R"), at22);
+        assertFalse(monday.contains("Closed after last week's review"), monday);
+    }
 }
