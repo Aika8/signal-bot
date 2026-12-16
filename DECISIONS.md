@@ -1168,3 +1168,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `atr`); (4) a SELL with nothing tracked as held is left out; (5) entries come oldest opening first, all of them
   (the caller, SB-603, takes the last 10). Not taken: one entry per BUY execution (an add-on BUY would show a trade
   that never closes); summing R in the store (second copy of the `ClosedPositions` rule). Undo: `JournalStore.walk`.
+- **SB-603** — Order and wiring of `/journal`. Choices: (1) the reply shows the last 10 entries of `JournalStore`
+  (the 10 latest openings) newest first, so the latest trade is on top of the chat message; (2) the old 8-argument
+  `SignalBotTelegramBot` constructor stays and builds a bot without a journal (`/journal` is then ignored like any
+  unknown text), so existing tests compile unchanged; `TelegramConfig` uses the new 9-argument one; (3) a store
+  failure replies like `/portfolio`: `SourceFailureException` shows its message, any other failure only the class
+  name. Not taken: oldest first (store order). Undo: `JournalCommand.reply()`.
