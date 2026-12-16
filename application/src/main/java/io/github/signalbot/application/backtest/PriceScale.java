@@ -58,8 +58,8 @@ public final class PriceScale {
 
     /**
      * Shares held on {@code day} for {@code sharesAtEntry} bought on {@code entryDay}: a 2-for-1 split in between
-     * doubles them. The result is rounded to the nearest whole share (half up), so a rounded adjusted close does
-     * not lose a share to noise (Backlog run, BT-034).
+     * doubles them. The result is {@link #exactShares} rounded to the nearest whole share (half up), so a rounded
+     * adjusted close does not lose a share to noise (Backlog run, BT-034).
      *
      * @param sharesAtEntry shares bought on {@code entryDay}, not negative
      * @param entryDay      the day the shares were bought
@@ -69,6 +69,22 @@ public final class PriceScale {
      *                                  {@code entryDay}, or a series has no bar on either day
      */
     public long shares(long sharesAtEntry, LocalDate entryDay, LocalDate day) {
+        return exactShares(sharesAtEntry, entryDay, day).setScale(0, RoundingMode.HALF_UP).longValueExact();
+    }
+
+    /**
+     * The share count of {@link #shares} before its rounding: {@code shares × raw(entry) × adjusted(day) ÷
+     * (adjusted(entry) × raw(day))}, {@link MathContext#DECIMAL64}. A 1-for-100 reverse split turns 40 shares
+     * into 0.4 (Backlog run, AUTO-20261215-9: such a position is closed as cash in lieu).
+     *
+     * @param sharesAtEntry shares bought on {@code entryDay}, not negative
+     * @param entryDay      the day the shares were bought
+     * @param day           a day not before {@code entryDay}
+     * @return the fractional shares held on {@code day}
+     * @throws IllegalArgumentException if {@code sharesAtEntry} is negative, {@code day} is before
+     *                                  {@code entryDay}, or a series has no bar on either day
+     */
+    public BigDecimal exactShares(long sharesAtEntry, LocalDate entryDay, LocalDate day) {
         Objects.requireNonNull(entryDay, "entryDay");
         Objects.requireNonNull(day, "day");
         if (sharesAtEntry < 0) {
@@ -77,12 +93,12 @@ public final class PriceScale {
         if (day.isBefore(entryDay)) {
             throw new IllegalArgumentException("day " + day + " is before the entry day " + entryDay);
         }
-        // shares × scale(entry) ÷ scale(day), kept as one exact fraction before the single rounding
+        // shares × scale(entry) ÷ scale(day), kept as one fraction before the single rounding in shares
         BigDecimal numerator = BigDecimal.valueOf(sharesAtEntry)
                 .multiply(closeOf(raw, entryDay, "raw"))
                 .multiply(nonZeroAdjustedClose(day));
         BigDecimal denominator = nonZeroAdjustedClose(entryDay).multiply(nonZeroRawClose(day));
-        return numerator.divide(denominator, 0, RoundingMode.HALF_UP).longValueExact();
+        return numerator.divide(denominator, PRECISION);
     }
 
     private BigDecimal nonZeroAdjustedClose(LocalDate day) {
