@@ -362,3 +362,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261216-6 ← docs/backlog/proposals/2026-12-16-analyst.md#3 «/journal says it lists paper trades only when the portfolio source is a file or the broker»
 - accepted: AUTO-20261216-7 ← docs/backlog/proposals/2026-12-16-analyst.md#4 «The weekly review's histogram uses WeeklyR's week rule instead of its own date filter»
 - accepted: AUTO-20261216-8 ← docs/backlog/proposals/2026-12-16-analyst.md#5 «README lists /journal and the weekly review»
+- accepted: AUTO-20261216-9 ← docs/backlog/proposals/2026-12-16-user.md#1 «The weekly review says how many closed trades have no 1R and are left out of its numbers»
+- accepted: AUTO-20261216-10 ← docs/backlog/proposals/2026-12-16-user.md#2 «The weekly review ends with one line that says what R, E, drawdown and the streak mean»
+- accepted: AUTO-20261216-11 ← docs/backlog/proposals/2026-12-16-user.md#3 «/journal ends with how many trades it shows and what its words mean»
+- accepted: AUTO-20261216-12 ← docs/backlog/proposals/2026-12-16-user.md#4 «A journal trade closed by several SELLs says its exit price is the last of N sells»
