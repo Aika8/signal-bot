@@ -1185,6 +1185,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   previous week on Sunday (a week late); a review window from run to run instead of the ISO week (a second week
   rule beside `WeeklyR.weekStart`); moving the run time (the task fixes Sunday 20:00); adding exit time to `ClosedPositions` (outside the task's paths). Undo:
   `WeeklyReviewJob.message`, `TradeQueryStore.closedTradesR`.
+- **SB-603** — Order and wiring of `/journal`. Choices: (1) the reply shows the last 10 entries of `JournalStore`
+  (the 10 latest openings) newest first, so the latest trade is on top of the chat message; (2) the old 8-argument
+  `SignalBotTelegramBot` constructor stays and builds a bot without a journal (`/journal` is then ignored like any
+  unknown text), so existing tests compile unchanged; `TelegramConfig` uses the new 9-argument one; (3) a store
+  failure replies like `/portfolio`: `SourceFailureException` shows its message, any other failure only the class
+  name. Not taken: oldest first (store order). Undo: `JournalCommand.reply()`.
 - AUTO-20261215-9 / issue #400: a backtest position whose shares round to 0 after a split is closed on that day as
   cash in lieu (raw close × exact fractional shares, no sell fee, `BacktestTrade.cashInLieu`); not taken: keep at
   least one share, write off at 0; undo: revert the commit (решено без Aika, summary 2026-12-15)
