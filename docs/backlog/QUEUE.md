@@ -6609,3 +6609,70 @@ Why: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java:23
 
 Create one small adapters-level helper (e.g. `FailureText.describe(Throwable)`) with today's behaviour and make the
 three callers use it. Keep every existing message text unchanged; existing tests must stay green untouched.
+
+### AUTO-20261216-4 — Guard incoming Telegram chats through a new bot constructor and keep the unguarded ones package-private for tests
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotAllowedChatTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, 0 failed, every existing test file unchanged; in `SignalBotAllowedChatTest` a bot built with the new constructor and allowed chat `42` answers `/portfolio` from chat `42` (calls `accountQuery.snapshot()`, sends to `42`); `/portfolio`, `/pnl` and `/journal` from chat `999` send nothing and never call `accountQuery` or the journal; an `exec:FILL:7` or `exec:SKIP:7` callback from chat `999` never calls `executionService`; with a blank or null allowed chat every update is ignored; a source check reads `TelegramConfig.java` and asserts its `new SignalBotTelegramBot(` call passes `props.chatId()`; the 8- and 9-argument constructors are no longer `public`
+- source: docs/backlog/proposals/2026-12-16-analyst.md#1
+- added: 2026-12-16
+- priority: bug
+- replaces: AUTO-20261211-3
+
+Why: the bot still answers anyone. `SignalBotTelegramBot.java:72-81` (`onUpdateReceived`) handles every update from any chat: `/portfolio` and `/pnl` (with `portfolio.source=private`, real holdings), the new `/journal` (SB-603, `:99-103`), and FILL/SKIP buttons (`handleCallback`). The fix was first proposed on 2026-12-03, finished on branch `claude/auto-20261207-1`, and is parked twice (issues #241, #277). It is parked because the task changed the only constructor, and since then four existing tests build the bot with the 8-argument constructor (`SignalBotCommandFailureTest`, `SignalBotCommandWhileAwaitingTest`, `SignalBotSourceNoteTest`, `SignalBotFillFailureTest`). Editing them needs a `rewrites` field, which intake cannot set. Decided without Aika: how to add the guard without editing those tests; options (a) wait for Aika to requeue with `rewrites` (issue #277, option 1), (b) a new guarded constructor and keep the old ones, (c) drop the guard; chosen (b) because it closes a nine-day-old security gap now. Its downside in #277 ("the old constructor is a way around the guard") is reduced in two ways. The old constructors become package-private, so only the `telegram` package (its tests and `TelegramConfig`) can call them. A source check pins that `TelegramConfig` uses the guarded one. Undo by reverting the commit; (a) can still replace it later.
+
+Read issue #277 and the task AUTO-20261207-1 (`python3 scripts/backlog/backlog.py show AUTO-20261207-1`), the specification: silent ignore with one WARN naming the foreign chat id, blank chat id = nobody, chat id taken from the message or from the callback's message. The guard code itself already exists in commit `5ec4745` on `origin/claude/auto-20261211-3` (`fromAllowedChat`). Take that method, not its constructor change. In `SignalBotTelegramBot`, add a `public` 10-argument constructor: today's 9 arguments plus `String allowedChatId` last. Make the 8- and 9-argument constructors package-private. They delegate with a private "unguarded" marker, so they keep today's behaviour for the existing tests; say so in their Javadoc ("tests only: no chat guard"). The guard runs first in `onUpdateReceived`, only for a bot built with the 10-argument constructor. In `TelegramConfig`, call the 10-argument constructor with `props.chatId()`. The source check in the new test reads `src/main/java/io/github/signalbot/telegram/TelegramConfig.java` relative to the module directory. It fails if the file is missing. Change nothing else in the bot, and do not edit any existing test. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md` with the choice above. In the PR description say that it replaces AUTO-20261211-3 (and so AUTO-20261207-1).
+
+### AUTO-20261216-5 — A stored BUY decision that no longer parses leaves the journal reason empty instead of breaking /journal
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/JournalStore.java`, `adapters/src/test/java/io/github/signalbot/persistence/JournalStoreReasonTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.JournalStoreReasonTest'`
+- expect: green, runs without Docker; a package-private static `JournalStore.rationale(ClaudeVerdictParser, String text, String symbol, Instant at)` returns the rationale of a valid stored BUY response; returns null for a blank rationale, for text with no JSON object, and for JSON the parser refuses (e.g. a number outside its bounds), never throws `DecisionFailedException`; `JournalStoreIntegrationTest` is unchanged (and green in CI)
+- source: docs/backlog/proposals/2026-12-16-analyst.md#2
+- added: 2026-12-16
+
+Why: `JournalStore.java:131-139` (`reason`) re-parses every stored BUY decision with today's `ClaudeVerdictParser` inside the row mapper. The parser throws `DecisionFailedException` (a `RuntimeException`, `ClaudeVerdictParser.java:32-103`) for anything it refuses. The text was valid when it was stored, but the parser's rules have grown over time (bounds on scale and precision, positive quantity), so the next tightening can make one old row unparseable. That row then fails the whole query. `JournalCommand.reply` turns the failure into "⚠️ /journal unavailable: internal error (DecisionFailedException)" on every call, for good. The journal is the operator's record of every trade, and the reason is an optional field (`JournalFormatter` already prints `reason: not recorded`). Decided without Aika: what an unreadable stored rationale does; options (a) fail the journal (today), (b) null reason with one WARN naming the decision's symbol and time, (c) show the raw text; chosen (b) because the journal stays usable and (c) could put a long or odd reply into Telegram. Undo by reverting the commit.
+
+Move the body of `reason(rs)` into the new static method and have `reason(rs)` call it. Catch `DecisionFailedException` only, log one WARN (symbol, decision time, the exception message), and return null. Do not write a second parser or change `ClaudeVerdictParser`. New test file only. Build the parser with `new ClaudeVerdictParser()`.
+
+### AUTO-20261216-6 — /journal says it lists paper trades only when the portfolio source is a file or the broker
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotJournalSourceNoteTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, existing tests unchanged; with `PortfolioProperties(PAPER, null)` the `/journal` reply is exactly `JournalCommand.reply()`; with `FILE` or `PRIVATE` it is that text followed by one line `Journal: paper-wallet trades only; source <FILE|PRIVATE> holdings are not in it.`; a bot built without a journal still ignores `/journal`
+- source: docs/backlog/proposals/2026-12-16-analyst.md#3
+- added: 2026-12-16
+
+Why: AUTO-20261211-10 (`SignalBotTelegramBot.java:117-137`) made `/portfolio` and `/pnl` say which numbers come from the paper wallet when `portfolio.source` is not `PAPER`. The new `/journal` (SB-603, `SignalBotTelegramBot.java:99-103`) sends `journal.reply()` with no such note. `JournalStore` reads only paper `executions` and `paper_trade`. Under `portfolio.source=file` or `private`, `/portfolio` shows the real holdings and `/journal` shows a different set of trades, without saying so. Decided without Aika: note or not; options (a) a note line as for `/portfolio`, (b) nothing; chosen (a) because it follows the rule already merged for the two other commands. Undo by removing the note method.
+
+Add a private `journalSourceNote()` next to `portfolioSourceNote()` (it uses `nonPaperSource()`) and append it to `journal.reply()` in the `/journal` case. Keep `JournalCommand` unchanged. The new test builds the bot with the 9-argument constructor, a mocked `TelegramSender` and a `JournalCommand` over a stub `JournalStore`, set up as in `SignalBotSourceNoteTest`. If the chat-guard proposal above has merged, build it with the 10-argument constructor and allowed chat `42`. New test file only.
+
+### AUTO-20261216-7 — The weekly review's histogram uses WeeklyR's week rule instead of its own date filter
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/review/WeeklyR.java`, `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/WeeklyReviewHistogramWeekTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.review.*' && ./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, existing tests unchanged; `WeeklyR.weekStart(Instant)` is public; `WeeklyReviewJob.message` picks the histogram's trades with `WeeklyR.weekStart(t.exitAt()).equals(weekStart)`; the new test shows that for trades closed Sunday 23:30 Almaty and Monday 00:10 Almaty, the histogram total equals the week's `Closed trades: n`, in both weeks
+- source: docs/backlog/proposals/2026-12-16-analyst.md#4
+- added: 2026-12-16
+
+Why: CLAUDE.md "one business rule lives in one place". `WeeklyR.java:96-99` says which week a trade belongs to. `WeeklyReviewJob.java:107-111` says it again, as an Almaty date range `[weekStart, weekEnd]`, to choose the trades for `RHistogram`. The two agree today. If either changes (e.g. a different zone or week start), the histogram and the week's n, E and drawdown in the same message would count different trades. Decided without Aika: none needed, a refactor with no change in behaviour. Undo by reverting the commit.
+
+Make `WeeklyR.weekStart` public (Javadoc unchanged) and use it in the job's filter. Change nothing else in either class. New test file only, with the fake store set up as in `WeeklyReviewJobTest`.
+
+### AUTO-20261216-8 — README lists /journal and the weekly review
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `grep -n '/journal' README.md && grep -n -i 'weekly review' README.md && grep -n 'weekly-review-cron' README.md`
+- expect: each grep prints at least one line; the "Going live" table row for `TELEGRAM_ENABLED` names `/portfolio`, `/pnl`, `/journal` and the nightly and weekly review push
+- source: docs/backlog/proposals/2026-12-16-analyst.md#5
+- added: 2026-12-16
+
+Why: `README.md:201` still says the bot offers "`/portfolio`, `/pnl`". SB-603 added `/journal` (`SignalBotTelegramBot.java:99`) and SB-605 added a Sunday 20:00 Almaty weekly review (`WeeklyReviewJob.java:52`, property `signalbot.trigger.weekly-review-cron`). README is where the operator looks first (CLAUDE.md, "Start with README.md"). Decided without Aika: none needed, docs only. Undo by reverting the commit.
+
+Update the table row. Add two or three sentences where the nightly review is described (`README.md`, "Results in R"). Say what `/journal` shows (the last 10 trades, newest first, with reason, stop and R) and what the weekly review shows (n, win rate, E, sum of R, drawdown, losing streak, the R histogram; "too few trades to judge" under 20 closed trades). Give its cron property and default. Change nothing else.
