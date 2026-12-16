@@ -6595,3 +6595,17 @@ Why: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java:23
 For a `DataAccessException` both review jobs should show `database error: <SimpleClassName>, details in the log` (as
 `LiveDecisionHandler.describe` does) and keep the full message in the WARN log. One fix covers both jobs; keep the
 other exceptions' behaviour (message, or class name when the message is blank).
+
+### AUTO-20261216-3 — Move the operator failure text into one shared helper
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/FailureText.java`, `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java`, `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/telegram/FailureTextTest.java`
+- verify: `./gradlew :adapters:test`
+- expect: green; `LiveDecisionHandler` and both review jobs call the one helper, no copy of the `DataAccessException` mask is left
+- source: docs/backlog/tech-debt/2026-12-16-AUTO-20261216-2-1.md#1
+- added: 2026-12-16
+
+Why: `adapters/src/main/java/io/github/signalbot/review/NightlyReviewJob.java:238` and `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:481` — the rule "message, else class name; a database exception shows only its class" now lives in two places (the review jobs share one copy, LiveDecisionHandler has the other, which AUTO-20261216-2 could not touch: outside its paths); found by AUTO-20261216-2, executor, 2026-12-16
+
+Create one small adapters-level helper (e.g. `FailureText.describe(Throwable)`) with today's behaviour and make the
+three callers use it. Keep every existing message text unchanged; existing tests must stay green untouched.
