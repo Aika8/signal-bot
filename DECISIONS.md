@@ -1141,6 +1141,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   each week's drawdown curve starts at 0 on its own; (4) `sumR` is the plain sum, scale 4 HALF_UP. Not taken: an ISO
   year+week label (the Monday is easier to show and sort); a drawdown carried over from earlier weeks (the week would
   then not stand on its own). Undo: `WeeklyR.of`.
+- **AUTO-20261215-11** — Which symbol an R4 cluster gets when the latest Form 4's `issuerTicker` is typed in lower
+  case, padded or does not match an input (issue #393). Chosen: each ticker is `trim().toUpperCase(Locale.ROOT)`ed and
+  the rule walks the issuer's known filings from the newest to the oldest, taking the first normalised ticker that has
+  an input whose adjusted bars end on D; none → the issuer is skipped as before. This refines BT-009's "the symbol is
+  the `issuerTicker` of the issuer's latest known filing". Not taken: leaving it (a miss on the day a cluster becomes
+  known loses it for good); mapping the CIK through `company_tickers.json` (needs an adapter, BT-030 — can replace
+  this later). Undo: `InsiderClusterRule.symbolOf`.
 - **AUTO-20261215-10** — Should a Form 4/A that restates a purchase already in an R4 cluster count as a fresh
   purchase? Choice: no — `InsiderClusterRule` marks used purchases by `InsiderBuys.Key` (issuer, owner, transaction
   date, shares by value; the SB-405 amendment identity, made public for this), not by object, so a restated purchase
