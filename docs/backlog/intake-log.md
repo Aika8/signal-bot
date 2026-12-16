@@ -357,3 +357,8 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: issue#412#1 «Review jobs send a database failure to Telegram as "database error", not as SQL»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261216-2 ← docs/backlog/tech-debt/2026-12-16-SB-605-1.md#1 «Mask database exception messages in the nightly and weekly review messages»
 - accepted: AUTO-20261216-3 ← docs/backlog/tech-debt/2026-12-16-AUTO-20261216-2-1.md#1 «Move the operator failure text into one shared helper»
+- accepted: AUTO-20261216-4 ← docs/backlog/proposals/2026-12-16-analyst.md#1 «Guard incoming Telegram chats through a new bot constructor and keep the unguarded ones package-private for tests»
+- accepted: AUTO-20261216-5 ← docs/backlog/proposals/2026-12-16-analyst.md#2 «A stored BUY decision that no longer parses leaves the journal reason empty instead of breaking /journal»
+- accepted: AUTO-20261216-6 ← docs/backlog/proposals/2026-12-16-analyst.md#3 «/journal says it lists paper trades only when the portfolio source is a file or the broker»
+- accepted: AUTO-20261216-7 ← docs/backlog/proposals/2026-12-16-analyst.md#4 «The weekly review's histogram uses WeeklyR's week rule instead of its own date filter»
+- accepted: AUTO-20261216-8 ← docs/backlog/proposals/2026-12-16-analyst.md#5 «README lists /journal and the weekly review»
