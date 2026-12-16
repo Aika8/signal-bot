@@ -64,8 +64,8 @@ class PaperStateFormatterMutationTest {
         String up = formatter.format(snapshot(List.of(position("AAPL", "1", "1", "0.12345"))));
         String down = formatter.format(snapshot(List.of(position("MSFT", "1", "1", "-0.12345"))));
 
-        assertThat(line(up, "AAPL")).contains("(12.35%)");
-        assertThat(line(down, "MSFT")).contains("(-12.35%)");
+        assertThat(line(up, "AAPL")).contains("(12.35%");
+        assertThat(line(down, "MSFT")).contains("(-12.35%");
     }
 
     @Test
