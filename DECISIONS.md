@@ -1141,6 +1141,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   each week's drawdown curve starts at 0 on its own; (4) `sumR` is the plain sum, scale 4 HALF_UP. Not taken: an ISO
   year+week label (the Monday is easier to show and sort); a drawdown carried over from earlier weeks (the week would
   then not stand on its own). Undo: `WeeklyR.of`.
+- **AUTO-20261215-11** — Which symbol an R4 cluster gets when the latest Form 4's `issuerTicker` is typed in lower
+  case, padded or does not match an input (issue #393). Chosen: each ticker is `trim().toUpperCase(Locale.ROOT)`ed and
+  the rule walks the issuer's known filings from the newest to the oldest, taking the first normalised ticker that has
+  an input whose adjusted bars end on D; none → the issuer is skipped as before. This refines BT-009's "the symbol is
+  the `issuerTicker` of the issuer's latest known filing". Not taken: leaving it (a miss on the day a cluster becomes
+  known loses it for good); mapping the CIK through `company_tickers.json` (needs an adapter, BT-030 — can replace
+  this later). Undo: `InsiderClusterRule.symbolOf`.
 - **AUTO-20261215-10** — Should a Form 4/A that restates a purchase already in an R4 cluster count as a fresh
   purchase? Choice: no — `InsiderClusterRule` marks used purchases by `InsiderBuys.Key` (issuer, owner, transaction
   date, shares by value; the SB-405 amendment identity, made public for this), not by object, so a restated purchase
@@ -1152,9 +1159,22 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - **SB-606** — How long is a bucket's text bar in `RHistogram`? Choice: one `█` per trade, unscaled, followed by
   the count (`0…+1R ███ 3`; an empty bar for 0). Not taken: scaling to a fixed width (adds a rounding rule to agree
   on; a week's review holds few trades). To undo: change `RHistogram.toText()` only.
+- **SB-602** — What is one journal trade, and which fill dates count? Choices: (1) a trade is a position as in
+  `ClosedPositions` (filled executions of one symbol from the BUY that opens it while flat until the held quantity
+  returns to 0); further BUYs add to it without a new entry, so the entry, its stop and its reason are the opening
+  BUY's; (2) the result in R is the position's, computed by `ClosedPositions` from its SELLs' `result_r` (equals
+  the closing SELL's own `result_r` when one SELL closes it), null when one SELL has none; (3) dates are the
+  `paper_trade.filled_at` (else `resolved_at`) in Asia/Almaty; stop source is shown in lower case (`claude`,
+  `atr`); (4) a SELL with nothing tracked as held is left out; (5) entries come oldest opening first, all of them
+  (the caller, SB-603, takes the last 10). Not taken: one entry per BUY execution (an add-on BUY would show a trade
+  that never closes); summing R in the store (second copy of the `ClosedPositions` rule). Undo: `JournalStore.walk`.
 - **SB-605** — Details of the weekly review the task leaves open. Choices: (1) "last finished week" is the ISO week
   (Almaty) of the latest Sunday on or before the run's date, so the Sunday 20:00 run reviews the week ending that
-  day (no US session is left in it) and a manual weekday run reviews the previous week; (2) a trade is a closed
+  day and a manual weekday run reviews the previous week; paper SELLs fill at any hour (`ExecutionService`), so an
+  exit after the Sunday run still belongs to that week: the next run adds a line `Closed after last week's review
+  (since <Sunday> <time>): n, sum = …R` for the previous week's exits from the first scheduled run on its Sunday
+  (computed from the same cron property) to its end — those trades stay out of this week's E, drawdown and
+  histogram, which keep `WeeklyR`'s ISO week; (2) a trade is a closed
   position as in `closedResultsR()` (AUTO-20261206-10), its exit time the `filled_at` of the closing SELL;
   `TradeQueryStore.closedTradesR()` replays the log through `ClosedPositions` one SELL at a time instead of a second
   grouping rule (quadratic in fills, fine for a paper log); positions without R are left out; (3) "too few trades
@@ -1162,5 +1182,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   still shown; (4) the week's R distribution is `RHistogram` (SB-606); (5) a store failure gives a warning line
   `⚠ closed trades not available: …` in the message, not an exception; (6) cron property
   `signalbot.trigger.weekly-review-cron`, default `0 0 20 * * SUN`, zone Asia/Almaty. Not taken: the strictly
-  previous week on Sunday (a week late); adding exit time to `ClosedPositions` (outside the task's paths). Undo:
+  previous week on Sunday (a week late); a review window from run to run instead of the ISO week (a second week
+  rule beside `WeeklyR.weekStart`); moving the run time (the task fixes Sunday 20:00); adding exit time to `ClosedPositions` (outside the task's paths). Undo:
   `WeeklyReviewJob.message`, `TradeQueryStore.closedTradesR`.
