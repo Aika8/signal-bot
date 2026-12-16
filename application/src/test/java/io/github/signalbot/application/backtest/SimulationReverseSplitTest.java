@@ -132,6 +132,54 @@ class SimulationReverseSplitTest {
         assertSame("99995.60", result.days().get(result.days().size() - 1).equity(), "equity stays");
     }
 
+    /**
+     * The split-day bars of {@link #positionBelowHalfAShareAfterReverseSplitIsPaidOutAsCashInLieu} with the raw close
+     * set apart from the raw open and from the adjusted close: from day 27 on, raw opens 12000 and closes 12500
+     * (scale 1.25, as from a later adjustment) while the adjusted bar opens 9900 and closes 10000. Days before 27
+     * are unchanged, so entry, stop and size are the same 40 shares at raw 100.10.
+     */
+    private static Simulation.Result runWithDistinctSplitDayPrices() {
+        List<DailyBar> adjusted = new ArrayList<>();
+        for (DailyBar a : adjusted("622.5")) {
+            adjusted.add(a.date().isBefore(day(SPLIT)) ? a
+                    : new DailyBar(a.date(), d("9900"), a.high(), a.low(), a.close(), a.volume()));
+        }
+        List<DailyBar> raw = new ArrayList<>();
+        for (DailyBar r : raw(adjusted("622.5"), 100)) {
+            raw.add(r.date().isBefore(day(SPLIT)) ? r
+                    : new DailyBar(r.date(), d("12000"), d("13500"), d("11500"), d("12500"), r.volume()));
+        }
+        ListedUniverse universe = new ListedUniverse(List.of(new ListedUniverse.Listing("RRR", day(0), null)));
+        SimulationConfig config = new SimulationConfig(d("100000"), false, 10, CENT_PER_SHARE, RiskLimits.defaults());
+        return new Simulation(config).run(new OnceRule(day(24)), universe, Map.of("RRR", adjusted),
+                Map.of("RRR", raw), day(24), day(LAST));
+    }
+
+    @Test
+    void cashInLieuUsesTheSplitDaysRawCloseNotTheAdjustedCloseOrTheOpen() {
+        Simulation.Result result = runWithDistinctSplitDayPrices();
+
+        assertEquals(1, result.trades().size());
+        BacktestTrade trade = result.trades().get(0);
+        assertEquals(day(SPLIT), trade.exitDay());
+        assertTrue(trade.cashInLieu());
+        assertEquals(40, trade.sharesAtEntry());
+        assertEquals(0, trade.sharesAtExit());
+        assertSame("12500", trade.rawExit(), "the split day's raw close, not the raw open 12000");
+        assertSame("10000", trade.exit(), "the split day's adjusted close, not the adjusted open 9900");
+        assertSame("0.40", trade.fees(), "the buy fee only");
+        // exact shares 40 × 100 × 10000 ÷ (10000 × 12500) = 0.32; proceeds 12500 × 0.32 = 4000
+        // (adjusted close 10000 × 0.32 would give 3200, the raw open 12000 × 0.32 would give 3840)
+        // realised 4000 − 4004 = −4; net −4 − 0.40 = −4.40; R −4.40 / 996
+        assertSame("-4.40", trade.netResult(), "net result");
+        assertSame("-0.0044", trade.r(), "R");
+
+        Simulation.Day split = dayOf(result, SPLIT);
+        assertSame("99995.60", split.cash(), "95995.60 + proceeds 4000");
+        assertSame("0", split.positionsValue(), "nothing held");
+        assertSame("99995.60", split.equity(), "equity includes the proceeds");
+    }
+
     @Test
     void reverseSplitLeavingAtLeastOneShareKeepsThePosition() {
         // ATR 124.5, ratio 10: raw entry 1001, raw stop 752; 1R allows 40 shares, the 30 % cap

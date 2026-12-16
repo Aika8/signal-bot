@@ -1188,3 +1188,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - AUTO-20261215-9 / issue #400: a backtest position whose shares round to 0 after a split is closed on that day as
   cash in lieu (raw close × exact fractional shares, no sell fee, `BacktestTrade.cashInLieu`); not taken: keep at
   least one share, write off at 0; undo: revert the commit (решено без Aika, summary 2026-12-15)
+- AUTO-20261216-1: the adjusted `exit` of a cash-in-lieu `BacktestTrade` is that day's adjusted close (the task named
+  only the raw close); a display field, cash and R use the raw close; not taken: the adjusted open, null; undo:
+  change the one argument in `Simulation.Run.payOutIfBelowOneShare`.
