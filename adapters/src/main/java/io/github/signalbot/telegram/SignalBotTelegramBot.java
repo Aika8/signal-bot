@@ -39,19 +39,47 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     private final PortfolioProperties portfolio;
     /** Null when built without a journal: {@code /journal} is then ignored like any unknown text. */
     private final JournalCommand journal;
+    /** The only chat the bot acts for ({@code signalbot.telegram.chat-id}); blank means none. Used only when guarded. */
+    private final String allowedChatId;
+    /** False only for the package-private test constructors (the private "unguarded" marker). */
+    private final boolean guarded;
+    private static final boolean GUARDED = true;
+    private static final boolean UNGUARDED = false;
     /** chatId -> execution id awaiting a fill-price reply. */
     private final Map<String, Long> awaitingPrice = new ConcurrentHashMap<>();
 
-    public SignalBotTelegramBot(String token, String username, AccountQueryService accountQuery,
-                                PaperStateFormatter formatter, TelegramSender sender, DailyPnlStore dailyPnl,
-                                ExecutionService executionService, PortfolioProperties portfolio) {
+    /** Tests only: no chat guard. Every chat is served, as before AUTO-20261216-4. */
+    SignalBotTelegramBot(String token, String username, AccountQueryService accountQuery,
+                         PaperStateFormatter formatter, TelegramSender sender, DailyPnlStore dailyPnl,
+                         ExecutionService executionService, PortfolioProperties portfolio) {
         this(token, username, accountQuery, formatter, sender, dailyPnl, executionService, portfolio, null);
     }
 
+    /** Tests only: no chat guard. Every chat is served, as before AUTO-20261216-4. */
+    SignalBotTelegramBot(String token, String username, AccountQueryService accountQuery,
+                         PaperStateFormatter formatter, TelegramSender sender, DailyPnlStore dailyPnl,
+                         ExecutionService executionService, PortfolioProperties portfolio,
+                         JournalCommand journal) {
+        this(token, username, accountQuery, formatter, sender, dailyPnl, executionService, portfolio, journal,
+                null, UNGUARDED);
+    }
+
+    /**
+     * The production constructor: the bot acts only for {@code allowedChatId} ({@code signalbot.telegram.chat-id});
+     * any other chat is silently ignored, and a blank or null {@code allowedChatId} serves nobody.
+     */
     public SignalBotTelegramBot(String token, String username, AccountQueryService accountQuery,
                                 PaperStateFormatter formatter, TelegramSender sender, DailyPnlStore dailyPnl,
                                 ExecutionService executionService, PortfolioProperties portfolio,
-                                JournalCommand journal) {
+                                JournalCommand journal, String allowedChatId) {
+        this(token, username, accountQuery, formatter, sender, dailyPnl, executionService, portfolio, journal,
+                allowedChatId, GUARDED);
+    }
+
+    private SignalBotTelegramBot(String token, String username, AccountQueryService accountQuery,
+                                 PaperStateFormatter formatter, TelegramSender sender, DailyPnlStore dailyPnl,
+                                 ExecutionService executionService, PortfolioProperties portfolio,
+                                 JournalCommand journal, String allowedChatId, boolean guarded) {
         super(token);
         this.username = username;
         this.accountQuery = accountQuery;
@@ -61,6 +89,8 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         this.executionService = executionService;
         this.portfolio = portfolio;
         this.journal = journal;
+        this.allowedChatId = allowedChatId;
+        this.guarded = guarded;
     }
 
     @Override
@@ -71,6 +101,9 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     @Override
     public void onUpdateReceived(Update update) {
         try {
+            if (guarded && !fromAllowedChat(update)) {
+                return;
+            }
             if (update.hasCallbackQuery()) {
                 handleCallback(update.getCallbackQuery());
             } else if (update.hasMessage() && update.getMessage().hasText()) {
@@ -79,6 +112,29 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         } catch (Exception e) {
             LOG.warn("Failed to handle Telegram update: {}", e.getMessage());
         }
+    }
+
+    /**
+     * AUTO-20261216-4 (spec of AUTO-20261207-1): only the configured chat is served. A foreign chat gets no reply at
+     * all (a reply would confirm the bot exists); a blank configured chat id serves nobody. The chat id comes from
+     * the message, or for a button from the callback's message.
+     */
+    private boolean fromAllowedChat(Update update) {
+        Long chatId = null;
+        if (update.hasCallbackQuery()) {
+            CallbackQuery query = update.getCallbackQuery();
+            if (query.getMessage() != null) {
+                chatId = query.getMessage().getChatId();
+            }
+        } else if (update.hasMessage()) {
+            chatId = update.getMessage().getChatId();
+        }
+        if (allowedChatId == null || allowedChatId.isBlank() || chatId == null
+                || !allowedChatId.trim().equals(chatId.toString())) {
+            LOG.warn("Ignoring Telegram update from chat {} (not the configured chat).", chatId);
+            return false;
+        }
+        return true;
     }
 
     private void handleText(String chatId, String text) throws Exception {

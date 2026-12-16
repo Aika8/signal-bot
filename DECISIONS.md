@@ -1197,3 +1197,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - AUTO-20261216-1: the adjusted `exit` of a cash-in-lieu `BacktestTrade` is that day's adjusted close (the task named
   only the raw close); a display field, cash and R use the raw close; not taken: the adjusted open, null; undo:
   change the one argument in `Simulation.Run.payOutIfBelowOneShare`.
+- AUTO-20261216-4: how to guard incoming Telegram chats without editing the four existing bot tests; chosen: a new
+  public 10-argument `SignalBotTelegramBot` constructor (`…, JournalCommand, String allowedChatId`) that ignores every
+  chat but `signalbot.telegram.chat-id` (blank = nobody, one WARN with the foreign chat id), used by `TelegramConfig`;
+  the 8- and 9-argument constructors become package-private, unguarded, "tests only"; not taken: wait for Aika to
+  requeue with `rewrites` (issue #277, option 1) — leaves the security gap open; drop the guard — the bot answers
+  anyone; undo: revert the commit (решено без Aika, replaces AUTO-20261211-3 / AUTO-20261207-1)
