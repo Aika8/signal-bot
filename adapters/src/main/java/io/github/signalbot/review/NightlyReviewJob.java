@@ -23,6 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -228,8 +229,16 @@ public class NightlyReviewJob {
         }
     }
 
-    /** The exception's message, or its simple class name when the message is missing or blank. */
-    private static String reason(RuntimeException e) {
+    /**
+     * The failure text the operator sees in a review message: the exception's message, or its simple class name
+     * when the message is missing or blank. A database exception shows only its class: its message carries SQL or
+     * a connection URL, which stays in the log (AUTO-20261216-2, as {@code LiveDecisionHandler.describe}). Shared
+     * by the nightly and the weekly review.
+     */
+    static String reason(RuntimeException e) {
+        if (e instanceof DataAccessException) {
+            return "database error: " + e.getClass().getSimpleName() + ", details in the log";
+        }
         String message = e.getMessage();
         return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
     }
