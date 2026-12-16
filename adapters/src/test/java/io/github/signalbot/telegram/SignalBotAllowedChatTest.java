@@ -4,9 +4,12 @@ import io.github.signalbot.application.account.AccountQueryService;
 import io.github.signalbot.application.account.AccountSnapshot;
 import io.github.signalbot.config.PortfolioProperties;
 import io.github.signalbot.config.PortfolioSource;
+import io.github.signalbot.execution.ExecutionResult;
 import io.github.signalbot.execution.ExecutionService;
+import io.github.signalbot.execution.ExecutionState;
 import io.github.signalbot.persistence.DailyPnlStore;
 import org.junit.jupiter.api.Test;
+import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Chat;
 import org.telegram.telegrambots.meta.api.objects.Message;
@@ -18,12 +21,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -45,8 +53,16 @@ class SignalBotAllowedChatTest {
     private final JournalCommand journal = mock(JournalCommand.class);
 
     private SignalBotTelegramBot bot(String allowedChatId) {
-        return new SignalBotTelegramBot("token", "bot", accountQuery, formatter, sender, dailyPnl, executionService,
-                new PortfolioProperties(PortfolioSource.PAPER, null), journal, allowedChatId);
+        SignalBotTelegramBot bot = spy(new SignalBotTelegramBot("token", "bot", accountQuery, formatter, sender,
+                dailyPnl, executionService, new PortfolioProperties(PortfolioSource.PAPER, null), journal,
+                allowedChatId));
+        // No live Telegram call on any path: answering the button press is stubbed.
+        try {
+            doReturn(true).when(bot).execute(any(AnswerCallbackQuery.class));
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+        return bot;
     }
 
     private static Message message(long chatId, String text) {
@@ -99,13 +115,30 @@ class SignalBotAllowedChatTest {
     }
 
     @Test
-    void executionButtonsFromAForeignChatNeverReachTheExecutionService() {
+    void executionButtonsFromAForeignChatNeverReachTheExecutionService() throws Exception {
         SignalBotTelegramBot bot = bot(ALLOWED);
 
         bot.onUpdateReceived(callbackUpdate(FOREIGN, "exec:FILL:7"));
         bot.onUpdateReceived(callbackUpdate(FOREIGN, "exec:SKIP:7"));
 
         verifyNoInteractions(executionService, sender);
+        verify(bot, never()).execute(any(AnswerCallbackQuery.class));
+    }
+
+    @Test
+    void executionButtonsFromTheAllowedChatReachTheExecutionService() throws Exception {
+        when(executionService.state(7L)).thenReturn(Optional.of(ExecutionState.PENDING));
+        when(executionService.skip(7L, "skipped via Telegram")).thenReturn(
+                new ExecutionResult(7L, ExecutionResult.Outcome.SKIPPED, ExecutionState.SKIPPED, null, null));
+        SignalBotTelegramBot bot = bot(ALLOWED);
+
+        bot.onUpdateReceived(callbackUpdate(42L, "exec:FILL:7"));
+        bot.onUpdateReceived(callbackUpdate(42L, "exec:SKIP:7"));
+
+        verify(executionService).state(7L);
+        verify(executionService).skip(7L, "skipped via Telegram");
+        verify(sender).send(eq(bot), eq(ALLOWED), eq("Reply with the fill price, or 'ok' for last price."));
+        verify(sender).send(eq(bot), eq(ALLOWED), eq("Skipped."));
     }
 
     @Test
