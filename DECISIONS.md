@@ -1159,3 +1159,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - **SB-606** — How long is a bucket's text bar in `RHistogram`? Choice: one `█` per trade, unscaled, followed by
   the count (`0…+1R ███ 3`; an empty bar for 0). Not taken: scaling to a fixed width (adds a rounding rule to agree
   on; a week's review holds few trades). To undo: change `RHistogram.toText()` only.
+- **SB-602** — What is one journal trade, and which fill dates count? Choices: (1) a trade is a position as in
+  `ClosedPositions` (filled executions of one symbol from the BUY that opens it while flat until the held quantity
+  returns to 0); further BUYs add to it without a new entry, so the entry, its stop and its reason are the opening
+  BUY's; (2) the result in R is the position's, computed by `ClosedPositions` from its SELLs' `result_r` (equals
+  the closing SELL's own `result_r` when one SELL closes it), null when one SELL has none; (3) dates are the
+  `paper_trade.filled_at` (else `resolved_at`) in Asia/Almaty; stop source is shown in lower case (`claude`,
+  `atr`); (4) a SELL with nothing tracked as held is left out; (5) entries come oldest opening first, all of them
+  (the caller, SB-603, takes the last 10). Not taken: one entry per BUY execution (an add-on BUY would show a trade
+  that never closes); summing R in the store (second copy of the `ClosedPositions` rule). Undo: `JournalStore.walk`.
