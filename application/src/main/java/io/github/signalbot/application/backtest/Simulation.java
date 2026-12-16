@@ -50,6 +50,8 @@ import java.util.TreeSet;
  *       the cash before the open net of the buy fee on the most shares it buys; a rejected size is skipped and
  *       counted. The guard is armed in adjusted prices (stop only, or with {@link TrailingPolicy} when the config
  *       says so) and the entry bar's low is checked for the stop.</li>
+ *   <li><b>Cash in lieu</b>: a held position whose {@code PriceScale.shares} of D is 0 (a big reverse split) is
+ *       closed at D's raw close × {@code PriceScale.exactShares}, no sell fee ({@code BacktestTrade.cashInLieu}).</li>
  *   <li><b>Exits</b> of the positions entered before D: {@link BarFills#exit} on D's adjusted bar. Shares sold are
  *       {@code PriceScale.shares} of D, the price is the adjusted fill on D's raw scale, fees on raw shares and raw
  *       notional.</li>
@@ -207,6 +209,9 @@ public final class Simulation {
                 realizedGrossToday = BigDecimal.ZERO;
                 String enteredToday = pending == null ? null : enter(pending, day);
                 for (Position position : List.copyOf(open.values())) {
+                    payOutIfBelowOneShare(position, day);
+                }
+                for (Position position : List.copyOf(open.values())) {
                     if (!position.symbol().equals(enteredToday)) {
                         barOn(adjusted, position.symbol(), day).flatMap(bar ->
                                         BarFills.exit(guard, position.symbol(), bar, false))
@@ -302,6 +307,41 @@ public final class Simulation {
                     fill.type(), position.shares(), sharesNow, position.entry(), position.stop(), fill.price(),
                     position.rawEntry(), position.rawStop(), rawExit, position.buyFee().add(sellFee), net,
                     position.oneR(), r));
+        }
+
+        /**
+         * Closes a position whose shares round to 0 on {@code day} (a big reverse split) as cash in lieu: proceeds
+         * = the day's raw close × the exact fractional shares, no sell fee; R as in {@link #close} (Backlog run,
+         * AUTO-20261215-9). Nothing happens on a day the symbol has no bar in either series.
+         */
+        private void payOutIfBelowOneShare(Position position, LocalDate day) {
+            String symbol = position.symbol();
+            Optional<DailyBar> adjustedBar = barOn(adjusted, symbol, day);
+            Optional<DailyBar> rawBar = barOn(raw, symbol, day);
+            if (adjustedBar.isEmpty() || rawBar.isEmpty()) {
+                return;
+            }
+            PriceScale scale = scale(symbol);
+            if (scale.shares(position.shares(), position.entryDay(), day) != 0) {
+                return;
+            }
+            BigDecimal fraction = scale.exactShares(position.shares(), position.entryDay(), day);
+            BigDecimal rawExit = rawBar.get().close();
+            BigDecimal proceeds = rawExit.multiply(fraction);
+            BigDecimal realized = proceeds.subtract(position.rawEntry().multiply(BigDecimal.valueOf(position.shares())));
+            // the whole holding is paid out: sold and bought quantities are the same fraction, the whole buy fee counts
+            BigDecimal net = RMultiple.netResultKzt(realized, BigDecimal.ZERO, position.buyFee(), fraction, fraction);
+            BigDecimal r = RMultiple.of(net, position.oneR())
+                    .orElseThrow(() -> new IllegalStateException("no 1R for " + symbol));
+            cash = cash.add(proceeds);
+            tradesToday++;
+            realizedGrossToday = realizedGrossToday.add(realized);
+            guard.disarm(symbol);
+            open.remove(symbol);
+            trades.add(new BacktestTrade(symbol, position.decisionDay(), position.entryDay(), day, null,
+                    position.shares(), 0, position.entry(), position.stop(), adjustedBar.get().close(),
+                    position.rawEntry(), position.rawStop(), rawExit, position.buyFee(), net, position.oneR(), r,
+                    true));
         }
 
         private void mark(LocalDate day) {

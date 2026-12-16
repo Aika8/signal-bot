@@ -1159,3 +1159,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - **SB-606** — How long is a bucket's text bar in `RHistogram`? Choice: one `█` per trade, unscaled, followed by
   the count (`0…+1R ███ 3`; an empty bar for 0). Not taken: scaling to a fixed width (adds a rounding rule to agree
   on; a week's review holds few trades). To undo: change `RHistogram.toText()` only.
+- AUTO-20261215-9 / issue #400: a backtest position whose shares round to 0 after a split is closed on that day as
+  cash in lieu (raw close × exact fractional shares, no sell fee, `BacktestTrade.cashInLieu`); not taken: keep at
+  least one share, write off at 0; undo: revert the commit (решено без Aika, summary 2026-12-15)
