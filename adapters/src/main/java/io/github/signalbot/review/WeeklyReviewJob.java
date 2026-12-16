@@ -89,7 +89,7 @@ public class WeeklyReviewJob {
             all = tradeQuery.closedTradesR();
         } catch (RuntimeException e) {
             LOG.warn("Weekly review: closed trades not available: {}", e.getMessage());
-            return sb.append("⚠ closed trades not available: ").append(reason(e)).toString();
+            return sb.append("⚠ closed trades not available: ").append(NightlyReviewJob.reason(e)).toString();
         }
         Optional<WeeklyR.Week> week = WeeklyR.of(all).stream()
                 .filter(w -> w.weekStart().equals(weekStart))
@@ -144,11 +144,6 @@ public class WeeklyReviewJob {
         return Optional.of("Closed after last week's review (since " + lastRun.toLocalDate() + " "
                 + lastRun.format(DateTimeFormatter.ofPattern("HH:mm")) + "): " + late.size()
                 + ", sum = " + signed(sum) + "R\n");
-    }
-
-    private static String reason(RuntimeException e) {
-        String message = e.getMessage();
-        return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
     }
 
     private static String percent(BigDecimal fraction) {
