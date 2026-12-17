@@ -229,6 +229,12 @@ public class LiveDecisionHandler {
                 Verdict sell = whole.compareTo(verdict.quantity()) == 0 ? verdict
                         : new Verdict(verdict.symbol(), verdict.action(), whole, verdict.entry(), verdict.stop(),
                                 verdict.takeProfit(), verdict.confidence(), verdict.rationale(), verdict.expiresAt());
+                // D-001 (AUTO-20261217-16): an unknown price is not 0 — a 0 ref price would pass as loss-cutting and
+                // skip the daily trade count and the holding period.
+                if (refPrice(sell, ctx).signum() <= 0) {
+                    reject(verdict, "no reference price (no market data feed and Claude gave no entry)");
+                    return;
+                }
                 if (!allowedByLimits(sell, ctx, now, pending)) {
                     return;
                 }
@@ -260,6 +266,13 @@ public class LiveDecisionHandler {
         BigDecimal entry = refPrice(verdict, ctx);
         if (entry.signum() <= 0) {
             reject(verdict, "no entry price");
+            return;
+        }
+        Position held = findPosition(ctx.portfolio(), symbol);
+        if (held != null && (held.priceCurrency() != LIVE_CCY || held.venue() != LIVE_VENUE)) {
+            // AUTO-20261217-15: sizing prices the entry in USD with US fees; a non-US/USD holding would be mis-sized.
+            reject(verdict, "the live path trades US/USD only; " + symbol + " is held as " + held.venue() + "/"
+                    + held.priceCurrency());
             return;
         }
         Optional<String> blackout = earningsBlackout(symbol);
