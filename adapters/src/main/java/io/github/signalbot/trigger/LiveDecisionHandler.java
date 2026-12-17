@@ -476,11 +476,15 @@ public class LiveDecisionHandler {
     /**
      * The text an operator sees for a failure: the message when it has one, otherwise the exception's class name,
      * so a message-less exception never reads as "(null)" (AUTO-20261205-4). A database exception shows only its
-     * class: its message carries SQL or a connection URL, which stays in the ERROR log (AUTO-20261215-15).
+     * class: its message carries SQL or a connection URL, which stays in the ERROR log (AUTO-20261215-15). This also
+     * holds when the database exception is a cause, e.g. wrapped by {@code ContextAssembler} into a
+     * {@code SourceFailureException} (AUTO-20261217-17).
      */
     private static String describe(Throwable e) {
-        if (e instanceof DataAccessException) {
-            return "database error: " + e.getClass().getSimpleName() + ", details in the log";
+        for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof DataAccessException) {
+                return "database error: " + t.getClass().getSimpleName() + ", details in the log";
+            }
         }
         String message = e.getMessage();
         return message == null || message.isBlank() ? e.getClass().getSimpleName() : message;
