@@ -383,3 +383,9 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-13 ← issue#443#1 «Log an orderly close of the Alpaca stream at INFO, an abnormal one at ERROR»
 - accepted: AUTO-20261217-14 ← docs/backlog/tech-debt/2026-12-17-SB-804-2.md#1 «Read the paper portfolio's snapshot time from the injected Clock»
 - left for Aika: docs/backlog/tech-debt/2026-12-17-SB-804-1.md#1 «Index executions by (state, resolved_at) for the nightly review's window queries»: path adapters/src/main/resources/db/migration/V8__executions_state_resolved_at_index.sql is protected, visual, or build/test/contract configuration
+- accepted: AUTO-20261217-15 ← docs/backlog/tech-debt/2026-12-17-SB-805-1.md#1 «Reject a live BUY of a symbol held in a currency other than USD or on a venue other than US»
+- accepted: AUTO-20261217-16 ← docs/backlog/tech-debt/2026-12-17-SB-805-2.md#1 «Refuse a live SELL that has neither a market price nor an entry from Claude»
+- accepted: AUTO-20261217-17 ← docs/backlog/tech-debt/2026-12-17-SB-805-3.md#1 «A database failure while assembling the context reaches Telegram as "database error", not as SQL»
+- accepted: AUTO-20261217-18 ← docs/backlog/tech-debt/2026-12-17-SB-805-4.md#1 «Pin that no risk limit reads RiskContext.orderNotionalKzt, and price it with the live currency constant»
+- accepted: AUTO-20261217-19 ← docs/backlog/tech-debt/2026-12-17-SB-805-5.md#1 «ContextAssembler reads the 24 h news window from an injected Clock»
+- accepted: AUTO-20261217-20 ← docs/backlog/tech-debt/2026-12-17-SB-805-6.md#1 «Tell the operator once when an armed stop cannot be checked by the snapshot poller»

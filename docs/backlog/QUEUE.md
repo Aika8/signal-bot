@@ -6956,3 +6956,105 @@ Why: `adapters/src/main/java/io/github/signalbot/persistence/PaperPortfolioReade
 Keep the existing 4-argument constructor (delegating with `Clock.systemUTC()`; existing tests use it) and add an
 `@Autowired` 5-argument one taking `Clock`; use `Instant.now(clock)` at line 79. No other behaviour change: pricing,
 the no-feed fallback and the `SourceFailureException`s stay as they are. Add the new test file; do not edit existing tests.
+
+### AUTO-20261217-15 — Reject a live BUY of a symbol held in a currency other than USD or on a venue other than US
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionNonUsdHeldTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged; with a market price of 120, FX 500 KZT/USD and 550 KZT/EUR, and the context holding `SAP` as `Venue.KASE_GLOBAL` / `Ccy.EUR`, a BUY verdict for `SAP` is never submitted and the summary passed to `Notifier.send` starts with `REJECTED:` and contains `KASE_GLOBAL` and `EUR`; a BUY of a symbol held as `US` / `USD` (and of a symbol not held) is sized and submitted exactly as today; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-805-1.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:81` — the live path prices every verdict in `LIVE_CCY = USD` on `LIVE_VENUE = US` (SB-009 choice 1) without checking the held position it finds by ticker alone (`findPosition`, `:465-473`). For a symbol held in EUR on KASE Global (reachable with `portfolio.source=file|private` and that ticker in the watchlist — the watchlist is "US symbols" only by a YAML comment, `WatchlistProperties` does not check it), `size` converts the entry at the USD rate and charges the US per-share fee (`:359-361`), so with 550/500 the 1R, the concentration cap and the cash cap are each about 10 % too large, `SizingInfo.riskKzt` (and so every later R) is 10 % off, while the paper wallet books an add-on BUY of a held EUR row in EUR with the percentage fee (`PaperWalletImpl.java:88-89`, pinned by SB-206); a KZT-quoted KASE symbol is converted at ~500× its value and is always "below one share"; found by SB-805, executor, 2026-12-17
+
+In `handleBuy`, right after the "no entry price" check and before the earnings blackout, look up the held position
+(`findPosition(ctx.portfolio(), symbol)`); when it exists and its `priceCurrency` is not `LIVE_CCY` or its `venue` is
+not `LIVE_VENUE` (a `null` field counts as "not"), call `reject(verdict, "the live path trades US/USD only; " + symbol
++ " is held as " + venue + "/" + currency)` and return. Do not change `size`, `FxConverter`, `FeeModel` or the SELL
+branch (a SELL lowers risk; how it should price a non-USD holding is left to Aika — see `docs/backlog/reports/SB-805.md`).
+New test file only, built like `LiveDecisionNoMarketPriceTest`. This only refuses trades, so it needs no `D-NNN`.
+
+### AUTO-20261217-16 — Refuse a live SELL that has neither a market price nor an entry from Claude
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionSellNoPriceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged (`LiveDecisionNoMarketPriceTest.sellWithoutSnapshotIsSubmittedAsToday`, which has Claude's entry, still submits); a SELL x5 of a held symbol with `DecisionContext.snapshot() == null` and `verdict.entry() == null`, after 2 trades today and opened 1 hour ago, is never submitted and the summary passed to `Notifier.send` is `REJECTED: no reference price (no market data feed and Claude gave no entry)`; the new test failed before the fix (it was submitted with ref price 0)
+- source: docs/backlog/tech-debt/2026-12-17-SB-805-2.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:427-432` — `refPrice` returns `BigDecimal.ZERO` when there is no snapshot and the verdict has no entry (allowed for a SELL: `ClaudeVerdictParser` reads `entry` with `decimalOrNull`). The SELL is then submitted with ref price 0 (`:235`, shown in the confirm prompt), and `sellRealizesGain` (`:448-449`) compares 0 with the average entry, so every such SELL counts as loss-cutting and skips both the daily trade count and the 24 h minimum holding period (`RiskLimitEvaluator.java` "A SELL … that does not realise a gain"). An unknown price became the number 0 (D-001); found by SB-805, executor, 2026-12-17
+
+In the SELL branch of `handle`, after the whole-share check and before `allowedByLimits`, when
+`refPrice(sell, ctx).signum() <= 0` call `reject(verdict, "no reference price (no market data feed and Claude gave no
+entry)")` and return. Do not change `refPrice` itself (the BUY path already rejects before it can return 0) or the
+SELL with Claude's entry (pinned). New test file only, built like `LiveDecisionNoMarketPriceTest`.
+
+### AUTO-20261217-17 — A database failure while assembling the context reaches Telegram as "database error", not as SQL
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionContextDatabaseErrorTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged (`LiveDecisionDatabaseErrorTextTest`, `LiveDecisionNoVerdictTextTest`, `LiveDecisionNullMessageTest` included); with a real `ContextAssembler` whose `PortfolioReader.read()` throws `new BadSqlGrammarException("PreparedStatementCallback", "select secret_col from paper_position", new SQLException("x"))`, the one alert is `NO VERDICT: context unavailable (database error: BadSqlGrammarException, details in the log)` and contains neither `select` nor `secret_col`; a `SourceFailureException("alpaca", "HTTP 503")` from the feed still reads `alpaca: HTTP 503`; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-805-3.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/ContextAssembler.java:132-143` wraps any `RuntimeException` of a reader into `SourceFailureException(source, e.getMessage(), e)`. Under `portfolio.source=paper` (the default) the portfolio and cash readers are JDBC (`PaperPortfolioReader`, `PaperCashReader`), so a database failure becomes `portfolio: PreparedStatementCallback; bad SQL grammar [select …]`. `LiveDecisionHandler.describe` (`LiveDecisionHandler.java:481-487`) masks only an exception that *is* a `DataAccessException` (AUTO-20261215-15), so this one passes its SQL into `NO VERDICT: context unavailable (…)` (`:170`) on Telegram; found by SB-805, executor, 2026-12-17
+
+In `describe` only: walk `e` and its causes (stop at a `null` cause or a cause equal to itself); when any of them is a
+`DataAccessException`, return `"database error: " + thatCause.getClass().getSimpleName() + ", details in the log"`.
+Everything else keeps today's rule. Do not change `ContextAssembler` (its own tests pin the wrapped message) and do not
+write a second masking helper: if one already exists by then (AUTO-20261215-14, the review jobs' task), use it.
+
+### AUTO-20261217-18 — Pin that no risk limit reads RiskContext.orderNotionalKzt, and price it with the live currency constant
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `application/src/main/java/io/github/signalbot/application/risk/RiskContext.java`, `application/src/test/java/io/github/signalbot/application/risk/RiskContextNotionalUnusedTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.risk.*' :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing test unchanged; the new test evaluates the same BUY and SELL verdicts with `orderNotionalKzt` 0 and 1 000 000 000 000 (all else equal, including at each limit's edge) and gets the same `RiskDecision` each time; `LiveDecisionHandler` no longer names `Ccy.USD` outside the `LIVE_CCY` constant
+- source: docs/backlog/tech-debt/2026-12-17-SB-805-4.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:441` converts every order's notional with the literal `Ccy.USD` (not `LIVE_CCY`), from `verdict.entry()` first; `RiskContext.orderNotionalKzt` (`RiskContext.java:16`, "KZT notional this verdict would add") is read by no production code since concentration moved into `PositionSizer` (D-003; `RiskLimitEvaluator` Javadoc) — only `RiskLimitEvaluatorTest` sets it. A wrong currency there therefore changes no decision today, but the field reads like a live input and the next limit that trusts it would silently get a USD-converted number for every symbol; found by SB-805, executor, 2026-12-17
+
+Replace the literal with `LIVE_CCY` at `LiveDecisionHandler.java:441`; add to the `@param orderNotionalKzt` Javadoc of
+`RiskContext` that no limit reads it (concentration caps the BUY size in `PositionSizer`, D-003) and that the live path
+converts it as USD. Do not remove the field (a public record component; removing it is Aika's call) and do not change
+`RiskLimitEvaluator`. New test file only.
+
+### AUTO-20261217-19 — ContextAssembler reads the 24 h news window from an injected Clock
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ContextAssembler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ContextAssemblerNewsClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged (the old constructors keep working with `Clock.systemUTC()`); with `Clock.fixed(2026-12-02T15:00:00Z)` `assemble` asks `NewsFeed.newsSince(symbol, 2026-12-01T15:00:00Z)` exactly
+- source: docs/backlog/tech-debt/2026-12-17-SB-805-5.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/ContextAssembler.java:71` — the news window of every decision context is `Instant.now().minus(24h)`, so which news Claude sees cannot be tested at its edge, while `config/ClockConfig` provides a `Clock` bean (already used by `LiveDecisionHandler` for D-006); the same gap in `LiveDecisionHandler` and `ExecutionService` is queued (AUTO-20261201-7, AUTO-20261201-20); found by SB-805, executor, 2026-12-17
+
+Add an `@Autowired` constructor that also takes `java.time.Clock` (the existing bean); the current two constructors
+delegate with `Clock.systemUTC()` and lose `@Autowired`. Use `clock.instant()` for the window only. New test file only.
+
+### AUTO-20261217-20 — Tell the operator once when an armed stop cannot be checked by the snapshot poller
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/SnapshotGuardPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/SnapshotGuardPollerAlertTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test unchanged (the current 4-argument constructor keeps working without alerts); with `AAPL` armed and `ContextAssembler.snapshot("AAPL")` returning `null` on three polls in a row, `Notifier.alert("AAPL", …)` is called exactly once and the text says the stop of AAPL is not being checked; after one poll with a price and then another `null`, it is called a second time; a poll with a price never alerts; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-805-6.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/SnapshotGuardPoller.java:36-44` — a snapshot that fails or comes back without a price is skipped silently (`ContextAssembler.snapshot` turns the failure into `null` and a WARN, `ContextAssembler.java:107-118`), and an exception is a WARN with the message only. This poller is the safety net for the stream (its Javadoc); when both are down, every armed stop and trailing exit is unwatched and the operator, who has to sell by hand, hears nothing, poll after poll; found by SB-805, executor, 2026-12-17
+
+Add an `@Autowired` constructor that also takes `ObjectProvider<Notifier>`; the current one delegates with none (no
+alerts, as today). Keep a per-symbol "alerted" set: on a `null` snapshot, a `null` last price or an exception, alert
+once (`notifier.alert(symbol, "the stop of " + symbol + " is not being checked: no price from the market feed; watch it
+by hand")`) and remember the symbol; a poll with a price forgets it; a disarmed symbol is forgotten too. A failing
+`alert` is logged and never stops the loop. No new property, no retry count (an alert per outage, not per poll).
+New test file only.
