@@ -1203,3 +1203,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   the 8- and 9-argument constructors become package-private, unguarded, "tests only"; not taken: wait for Aika to
   requeue with `rewrites` (issue #277, option 1) — leaves the security gap open; drop the guard — the bot answers
   anyone; undo: revert the commit (решено без Aika, replaces AUTO-20261211-3 / AUTO-20261207-1)
+- **AUTO-20261217-21** — Where is a news item without a headline dropped (Finnhub's mapper turns a missing headline
+  into `""`, and `NewsPoller` passed it on as a T2 trigger `"news: "`, a paid Claude call on no content)? Choice:
+  `NewsPoller` skips an item whose headline is null or blank, with one WARN naming the symbol, url and time; the
+  mapper keeps `""` as a faithful copy of what Finnhub sent. Not taken: wait for Aika to add `rewrites` to
+  AUTO-20261217-7 (issue #440, option 1) — leaves the hole open; drop the task. Undo: revert the commit; the check
+  can still move into the mapper later (replaces AUTO-20261217-7)
