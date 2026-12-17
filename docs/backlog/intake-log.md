@@ -380,3 +380,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-10 ← docs/backlog/tech-debt/2026-12-17-SB-803-3.md#1 «Log an execution prompt that could not be sent at ERROR with the stack trace»
 - accepted: AUTO-20261217-11 ← docs/backlog/tech-debt/2026-12-17-SB-803-4.md#1 «Pin what the bot does with a malformed or unknown button callback»
 - accepted: AUTO-20261217-12 ← docs/backlog/tech-debt/2026-12-17-SB-803-5.md#1 «Keep the Telegram bot token out of TelegramProperties.toString»
+- accepted: AUTO-20261217-13 ← issue#443#1 «Log an orderly close of the Alpaca stream at INFO, an abnormal one at ERROR»

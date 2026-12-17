@@ -9,6 +9,7 @@ import io.github.signalbot.domain.model.PriceSnapshot;
 import io.github.signalbot.domain.model.PriceTick;
 import io.github.signalbot.domain.port.MarketDataFeed;
 import jakarta.websocket.ClientEndpointConfig;
+import jakarta.websocket.CloseReason;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.EndpointConfig;
 import jakarta.websocket.Session;
@@ -74,6 +75,16 @@ public class AlpacaMarketDataFeed implements MarketDataFeed {
                     send(session, Map.of("action", "auth", "key", props.keyId(), "secret", props.apiSecret()));
                     send(session, Map.of("action", "subscribe", "trades", List.copyOf(symbols)));
                 }
+
+                @Override
+                public void onClose(Session session, CloseReason closeReason) {
+                    LOG.error("Alpaca stream closed: {} {}", closeReason.getCloseCode(), closeReason.getReasonPhrase());
+                }
+
+                @Override
+                public void onError(Session session, Throwable error) {
+                    LOG.error("Alpaca stream error: {}", error.getMessage());
+                }
             };
             Session session = ClientManager.createClient().connectToServer(
                     endpoint, ClientEndpointConfig.Builder.create().build(), URI.create(props.streamUrl()));
@@ -96,7 +107,7 @@ public class AlpacaMarketDataFeed implements MarketDataFeed {
         try {
             session.getAsyncRemote().sendText(objectMapper.writeValueAsString(payload));
         } catch (Exception e) {
-            LOG.warn("Failed to send Alpaca stream command: {}", e.getMessage());
+            LOG.error("Failed to send Alpaca stream command: {}", e.getMessage());
         }
     }
 }
