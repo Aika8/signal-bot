@@ -389,3 +389,22 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-18 ← docs/backlog/tech-debt/2026-12-17-SB-805-4.md#1 «Pin that no risk limit reads RiskContext.orderNotionalKzt, and price it with the live currency constant»
 - accepted: AUTO-20261217-19 ← docs/backlog/tech-debt/2026-12-17-SB-805-5.md#1 «ContextAssembler reads the 24 h news window from an injected Clock»
 - accepted: AUTO-20261217-20 ← docs/backlog/tech-debt/2026-12-17-SB-805-6.md#1 «Tell the operator once when an armed stop cannot be checked by the snapshot poller»
+- accepted: AUTO-20261217-21 ← docs/backlog/proposals/2026-12-17-analyst.md#1 «Skip a news item without a headline in NewsPoller instead of in the Finnhub mapper»
+- accepted: AUTO-20261217-22 ← docs/backlog/proposals/2026-12-17-analyst.md#2 «The test classpath keeps every live switch off even when .env is exported into the shell»
+- accepted: AUTO-20261217-23 ← docs/backlog/proposals/2026-12-17-analyst.md#3 «Mutations: BuySizing»
+- accepted: AUTO-20261217-24 ← docs/backlog/proposals/2026-12-17-analyst.md#4 «Mutations: TrailingPolicy»
+- accepted: AUTO-20261217-25 ← docs/backlog/proposals/2026-12-17-analyst.md#5 «Mutations: StopNeverLowered»
+- accepted: AUTO-20261217-26 ← docs/backlog/proposals/2026-12-17-analyst.md#6 «Mutations: ClosedPositions»
+- accepted: AUTO-20261217-27 ← docs/backlog/proposals/2026-12-17-analyst.md#7 «Mutations: the weekly review's WeeklyR, Drawdown and RHistogram»
+- left for Aika: issue#449#1 «Store the nightly review in the daily_reviews columns its names describe»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261217-28 ← docs/backlog/proposals/2026-12-17-user.md#1 «A fired exit for a symbol the portfolio does not hold tells the operator instead of only logging»
+- accepted: AUTO-20261217-29 ← docs/backlog/proposals/2026-12-17-user.md#2 «The Skipped button of a protective-exit SELL says the shares stay unguarded»
+- accepted: AUTO-20261217-30 ← docs/backlog/proposals/2026-12-17-user.md#3 «Tell the operator once when a position's trailing take-profit activates»
+- accepted: AUTO-20261217-31 ← docs/backlog/proposals/2026-12-17-user.md#4 «The suggested limit of a trailing exit is shown in whole cents, rounded down»
+- accepted: AUTO-20261217-32 ← docs/backlog/proposals/2026-12-17-user.md#5 «The exit alert's suggested limit is shown in whole cents, rounded down»
+- accepted: AUTO-20261217-33 ← docs/backlog/tech-debt/2026-12-17-SB-807-1.md#1 «Read the verdict's time from the injected Clock in ClaudeDecisionEngine»
+- accepted: AUTO-20261217-34 ← docs/backlog/tech-debt/2026-12-17-SB-807-2.md#1 «Format numbers in R in one place for the nightly and the weekly review»
+- accepted: AUTO-20261217-35 ← docs/backlog/tech-debt/2026-12-17-SB-806-1.md#1 «A file cash entry without a balance is a source failure, not 0 KZT»
+- accepted: AUTO-20261217-36 ← docs/backlog/tech-debt/2026-12-17-SB-806-2.md#1 «Telegram enabled without a bot token or chat id should fail at startup»
+- accepted: AUTO-20261217-37 ← docs/backlog/tech-debt/2026-12-17-SB-806-3.md#1 «Alpaca or Finnhub enabled without its key should fail at startup, naming the property»
+- accepted: AUTO-20261217-38 ← docs/backlog/tech-debt/2026-12-17-SB-806-4.md#1 «Keep the Alpaca key and the Finnhub token out of the properties' toString»

@@ -7058,3 +7058,289 @@ once (`notifier.alert(symbol, "the stop of " + symbol + " is not being checked: 
 by hand")`) and remember the symbol; a poll with a price forgets it; a disarmed symbol is forgotten too. A failing
 `alert` is logged and never stops the loop. No new property, no retry count (an alert per outage, not per poll).
 New test file only.
+
+### AUTO-20261217-21 — Skip a news item without a headline in NewsPoller instead of in the Finnhub mapper
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/NewsPollerBlankHeadlineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.NewsPoller*' --tests 'io.github.signalbot.news.*'`
+- expect: green, 0 failed, every existing test file unchanged (`FinnhubMappersMutationTest` included). In the new `NewsPollerBlankHeadlineTest`, a fake feed returns three AAPL items with headlines `""`, `"   "` and `null` and one with `"aapl beats"`. Only `"aapl beats"` reaches `TriggerEvaluator.onNews`/the dispatcher. One WARN per skipped item names the symbol and the item's url and time. An item with an empty headline does not stop the other items or symbols of the same poll.
+- source: docs/backlog/proposals/2026-12-17-analyst.md#1
+- added: 2026-12-17
+- priority: bug
+- replaces: AUTO-20261217-7
+
+Why: AUTO-20261217-7 is parked (issue #440) because the fix it asks for (in `FinnhubNewsMapper.java:43`, `node.path("headline").asText("")`) contradicts `FinnhubMappersMutationTest.java:74`. That test pins `null` headline → `""` in the mapper, and the task has no `rewrites`. The bug is still there: `NewsPoller.java:60` passes the `""` headline to `TriggerEvaluator.onNews` (`TriggerEvaluator.java:65`). That makes a T2 trigger `"news: "`, which costs a paid Claude call on a signal with no content (D-001: an error turned into data). Decided without Aika: where to drop a headline-less item; options (a) wait for Aika to add `rewrites` to AUTO-20261217-7 (#440 option 1), (b) skip it in `NewsPoller`, which owns turning items into triggers, and leave the mapper as it is, (c) drop the task; chosen (b) because it closes the hole now without editing any test, and the mapper's `""` stays a faithful copy of what Finnhub sent. Undo by reverting the commit; (a) can still move the check into the mapper later.
+
+Read `NewsPoller.poll` and `NewsPollerTest`/`NewsPollerDedupTest` (how the poller is built with a fake `NewsFeed`, a real `TriggerEvaluator` and a `SignalDispatcher`). In the item loop, before the dedup key, when `item.headline() == null || item.headline().isBlank()`: log `LOG.warn("Skipping a {} news item without a headline (url {}, at {})", symbol, item.url(), item.ts())` and `continue`. Change nothing else: not the `since` mark, not the key, not the mapper, not `TriggerEvaluator`. If AUTO-20261217-6 (clock in `NewsPoller`) has merged, build the poller through its constructor. New test file only. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md` with the choice above. In the PR description say that it replaces AUTO-20261217-7 (issue #440).
+
+### AUTO-20261217-22 — The test classpath keeps every live switch off even when .env is exported into the shell
+- status: todo
+- size: S
+- paths: `adapters/src/test/resources/config/application.yml`, `adapters/src/test/java/io/github/signalbot/config/TestConfigNoLiveSwitchesTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.TestConfigNoLiveSwitchesTest'`
+- expect: green, runs without Docker. The test builds a `StandardEnvironment` and adds a `SystemEnvironmentPropertySource` named `systemEnvironment` holding `TELEGRAM_ENABLED=true`, `CLAUDE_ENABLED=true`, `ALPACA_ENABLED=true`, `FINNHUB_ENABLED=true`, `AUTONOMOUS=true`, `DRY_RUN=false`, `EXECUTION_MODE=AUTO` and `PORTFOLIO_SOURCE=private`. It then applies Boot's config data loading (`ConfigDataEnvironmentPostProcessor.applyTo(env)`) and reads `signalbot.telegram.enabled`, `signalbot.claude.enabled`, `signalbot.alpaca.enabled`, `signalbot.finnhub.enabled` and `signalbot.autonomous.enabled` = `false`, `signalbot.trigger.dry-run` = `true`, `signalbot.execution.mode` = `MANUAL`, `signalbot.portfolio.source` = `paper`. A second case without that property source reads the same values. No existing test changes.
+- source: docs/backlog/proposals/2026-12-17-analyst.md#2
+- added: 2026-12-17
+
+Why: CLAUDE.md "No live calls to Alpaca, Finnhub, Telegram or Claude from … a test". The eleven `@SpringBootTest` classes (`adapters/src/test/java/io/github/signalbot/persistence/*IntegrationTest.java`, e.g. `JournalStoreIntegrationTest.java:30`) boot the whole application with `adapters/src/main/resources/application.yml`. In that file every live switch is an environment placeholder (`application.yml:26` `${TELEGRAM_ENABLED:false}`, `:31`, `:38`, `:41`, `:48`, `:52`, `:61`, `:68`). `README.md:233` tells the operator to run `export $(grep -v '^#' .env | xargs)` before a live run. A `./gradlew build` in that same shell, on a machine with Docker (the integration tests need it), then boots those tests with Telegram long polling, the Alpaca stream, Finnhub polling and Claude switched on, and with real keys. `PORTFOLIO_SOURCE=private` would also make them fail at startup. Only the default values keep tests offline today, and no test checks that. Decided without Aika: how to keep tests offline; options (a) a test-only `config/application.yml`, which Spring Boot loads after `classpath:/application.yml` and which takes precedence over it, (b) `@SpringBootTest(properties=…)` on every integration test (edits existing tests), (c) a README warning only; chosen (a) because it is one new file that every current and future `@SpringBootTest` picks up. The literal values win over the main file's placeholders, and `@SpringBootTest(properties=…)` still overrides them. Undo by deleting the file.
+
+Create `adapters/src/test/resources/config/application.yml` with only these keys: `signalbot.telegram.enabled: false`, `signalbot.claude.enabled: false`, `signalbot.alpaca.enabled: false`, `signalbot.finnhub.enabled: false`, `signalbot.autonomous.enabled: false`, `signalbot.trigger.dry-run: true`, `signalbot.execution.mode: MANUAL`, `signalbot.portfolio.source: paper`. Start it with a comment pointing to CLAUDE.md's "no live calls from a test". Do not copy anything else from the main file; Spring merges the two. Do not touch the main `application.yml`, any build file or any existing test. If `ConfigDataEnvironmentPostProcessor.applyTo` is not usable in Boot 3.4.2, fall back to reading the test file with `YamlPropertySourceLoader` and asserting that it sets each key to the literal value (no application context, no beans), and say so in the PR.
+
+### AUTO-20261217-23 — Mutations: BuySizing
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/risk/BuySizingMutationTest.java`, `docs/backlog/reports/mutations-buysizing.md`
+- verify: `git diff --exit-code origin/main -- application/src/main/java/io/github/signalbot/application/risk/BuySizing.java && ./gradlew :application:test --tests 'io.github.signalbot.application.risk.BuySizingMutationTest'`
+- expect: the class is unchanged; green; the report lists ≥ 12 mutants and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#3
+- added: 2026-12-17
+
+Why: `BuySizing` (`application/src/main/java/io/github/signalbot/application/risk/BuySizing.java:48-73`) is the whole D-003 BUY size of the live path and of the backtest (D-010 §2): the concentration and cash bounds, Claude's quantity floored and clamped at 0, and the two-pass fee estimate. The SB-7xx mutation series covered `PositionSizer` (SB-712), `StopPolicy` (SB-711) and `RiskLimitEvaluator` (SB-713), but not this class, which feeds `PositionSizer` its caps. `BuySizingTest` alone has never been measured. A mutant such as `subtract(heldKzt)` → `add(heldKzt)`, `FLOOR` → `CEILING` in `sharesFor`, `signum() <= 0` → `< 0`, `TWO` → `ONE` or skipping pass 2 would put more than 1R or more than 30 % into one symbol. Decided without Aika: none needed, tests only.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md` (one mutation at a time by exact text replacement, run `:application:test --tests 'io.github.signalbot.application.risk.*'`, read killed/survived from the JUnit XML, restore the class after every run). Read `BuySizingTest`, `PositionSizerMutationTest` and `docs/backlog/reports/SB-712.md` first. Do not pin that the cash bound ignores the buy fee: AUTO-20261201-2 (parked, issue #137) may change that. Kill the cash-bound mutants with a fee function that returns 0. Report: the table before and after.
+
+### AUTO-20261217-24 — Mutations: TrailingPolicy
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/trigger/TrailingPolicyMutationTest.java`, `docs/backlog/reports/mutations-trailingpolicy.md`
+- verify: `git diff --exit-code origin/main -- application/src/main/java/io/github/signalbot/application/trigger/TrailingPolicy.java && ./gradlew :application:test --tests 'io.github.signalbot.application.trigger.TrailingPolicyMutationTest'`
+- expect: the class is unchanged; green; the report lists ≥ 10 mutants and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#4
+- added: 2026-12-17
+
+Why: `TrailingPolicy.forFill` (`application/src/main/java/io/github/signalbot/application/trigger/TrailingPolicy.java:31-43`) is "the one place the D-004 factors live, shared by live execution and the backtest": activation `fill + 2R`, offset `1 × ATR`, spread `0.1 × ATR`, and the empty cases (no ATR, ATR ≤ 0, no stop, fill ≤ stop). SB-714 mutated `ExitGuard`, which consumes these levels, but not the class that computes them. A mutant that swaps the offset and the spread, uses `stop` instead of `fill` as the base of the activation, or arms trailing at `r == 0` would change every exit without any test failing, unless one does. Decided without Aika: none needed, tests only. The factors are starting values (D-005): the mutants only prove that a change is caught.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`; tests per mutant `:application:test --tests 'io.github.signalbot.application.trigger.*'`. Read `TrailingPolicyTest`, `TrailingPropertyTest` and `docs/backlog/reports/SB-714.md` first. Include each factor moved by a small step in both directions, each `signum` edge, and the null checks. Report: the table before and after.
+
+### AUTO-20261217-25 — Mutations: StopNeverLowered
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/execution/StopNeverLoweredMutationTest.java`, `docs/backlog/reports/mutations-stopneverlowered.md`
+- verify: `git diff --exit-code origin/main -- adapters/src/main/java/io/github/signalbot/execution/StopNeverLowered.java && ./gradlew :adapters:test --tests 'io.github.signalbot.execution.StopNeverLoweredMutationTest'`
+- expect: the class is unchanged; green; the report lists ≥ 6 mutants (the class is small) and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#5
+- added: 2026-12-17
+
+Why: README "Exits"/"Stop and position size" says "The stop is never moved down after entry". `StopNeverLowered` (`adapters/src/main/java/io/github/signalbot/execution/StopNeverLowered.java:28-39`) is the one copy of that rule. The fill (`ExecutionService.stopNeverLowered`) and the BUY prompt both use it. It has one test class (`StopNeverLoweredTest`) and was not part of the SB-7xx series. Mutants worth trying: `compareTo(newStop) > 0` → `>= 0` or `< 0`, dropping `newStop == null ||`, dropping `stored != null`, matching any symbol, and `stopToArm` returning `newStop` always. Each of these would let an add-on BUY lower the stop of the whole position. Decided without Aika: none needed, tests only.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`. Tests per mutant: `:adapters:test --tests 'io.github.signalbot.execution.*'` (the Testcontainers tests skip without Docker; say so in the report). Read `StopNeverLoweredTest` and the add-on tests in `io.github.signalbot.execution` first. Report: the table before and after.
+
+### AUTO-20261217-26 — Mutations: ClosedPositions
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/review/ClosedPositionsMutationTest.java`, `docs/backlog/reports/mutations-closedpositions.md`
+- verify: `git diff --exit-code origin/main -- application/src/main/java/io/github/signalbot/application/review/ClosedPositions.java && ./gradlew :application:test --tests 'io.github.signalbot.application.review.ClosedPositionsMutationTest'`
+- expect: the class is unchanged; green; the report lists ≥ 10 mutants and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#6
+- added: 2026-12-17
+
+Why: `ClosedPositions` (`application/src/main/java/io/github/signalbot/application/review/ClosedPositions.java`) decides what one "trade" of the expectancy is (AUTO-20261206-10). It does so for the nightly "Trades in R", the new weekly review (`TradeQueryStore.closedTradesR`) and the R in `/journal` (`JournalStore.java:96-99`). SB-715 mutated `RMultiple` and `Expectancy` but not the grouping that feeds them n. A mutant that closes at `held < 0` instead of `<= 0`, keeps per-symbol state across symbols, adds instead of subtracts a SELL, or counts a position with a missing R in `results()` changes every E and win rate the operator reads. Decided without Aika: none needed, tests only.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`; tests per mutant `:application:test --tests 'io.github.signalbot.application.review.*'`. Read `ClosedPositionsTest` and `docs/backlog/reports/SB-715.md` first. Pin the documented rule "a SELL with nothing tracked as held closes a position on its own" as it stands. Report: the table before and after.
+
+### AUTO-20261217-27 — Mutations: the weekly review's WeeklyR, Drawdown and RHistogram
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/review/WeeklyRMathMutationTest.java`, `docs/backlog/reports/mutations-weekly-r.md`
+- verify: `git diff --exit-code origin/main -- application/src/main/java/io/github/signalbot/application/review/WeeklyR.java application/src/main/java/io/github/signalbot/application/review/Drawdown.java application/src/main/java/io/github/signalbot/application/review/RHistogram.java && ./gradlew :application:test --tests 'io.github.signalbot.application.review.WeeklyRMathMutationTest'`
+- expect: the three classes are unchanged; green; the report lists ≥ 15 mutants across the three classes and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#7
+- added: 2026-12-17
+
+Why: SB-605 (the weekly review) is the newest money-facing arithmetic, and none of it has been mutated. `Drawdown` (`Drawdown.java:39-64`) is also the backtest's drawdown (`BacktestMetrics.java:84`). Its rules are written in the Javadoc but pinned only by the example tests `DrawdownTest`, `RHistogramTest` and `WeeklyRTest`: peak starts at 0, a 0R trade ends a streak, half-open bucket edges at −1, 0, +1, +2, ISO week in Asia/Almaty, exit order within a week. Mutants: peak starting at the first trade, `fall > max` → `>=` (equivalent?), `signum() < 0` → `<= 0` for the streak, each bucket comparison `<` ↔ `<=`, `previousOrSame(MONDAY)` → `next…`, zone → UTC, sorting dropped. Decided without Aika: none needed, tests only.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`, applied to the three classes in turn; tests per mutant `:application:test --tests 'io.github.signalbot.application.review.*' --tests 'io.github.signalbot.application.backtest.*'`. If AUTO-20261216-7 has merged, `WeeklyR.weekStart` is public; the tests may call it either way through `WeeklyR.of`. Report: one table per class, before and after.
+
+### AUTO-20261217-28 — A fired exit for a symbol the portfolio does not hold tells the operator instead of only logging
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitNotHeldAlertTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `TrailingExitHandlerTest.noPositionHeldSubmitsNothing` and every other existing test unchanged; in the new test, an `EXIT_STOP` signal for AAPL at 89 with an empty portfolio calls `Notifier.alert("AAPL", m)` exactly once where `m` is `EXIT_STOP fired for AAPL at 89, but the portfolio does not hold AAPL: no SELL prompt. The guard is removed and will not fire again; if you do hold AAPL, sell by hand.`; `Notifier.send` is never called; no execution is submitted; with no notifier bean nothing is thrown and one INFO line is logged as today; a notifier whose `alert` throws does not make `handle` throw
+- source: docs/backlog/proposals/2026-12-17-user.md#1
+- added: 2026-12-17
+
+Why: `ExitGuardHandler.java:73-75` — when the fired symbol is not in `portfolioReader.read()`, the guard is already disarmed and deleted (`:51-53`) and the only trace is `LOG.info("Exit … but no position held; disarmed only")`. The stop I was relying on fired and I hear nothing. With `portfolio.source=file` (`application.yml:38`) a paper-filled position that is missing from the file lands here, so the protective exit silently disappears; even with the paper source it means the guard and the wallet disagreed, which I want to know.
+
+Read `ExitGuardHandler.handle` and `alertNoPrompt` first. In the `held == null` branch, keep the INFO log and also
+send the alert in `expect` through the same null-safe, try/catch pattern `alertNoPrompt` uses (reuse it if the text
+fits; otherwise a sibling private method). Prices as `toPlainString()` of the trigger price, as the existing alert
+does. Do not change `push`, the SELL path, or the texts of the existing alerts. Build the handler in the new test as
+`TrailingExitHandlerTest` does (`handler()` at `:82`), with a mocked `ObjectProvider<Notifier>`.
+
+### AUTO-20261217-29 — The Skipped button of a protective-exit SELL says the shares stay unguarded
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExitPromptSkipLabelTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, `TrailingExitHandlerTest` (text pinned at `:162`) and `ExecutionPromptFormatterTest` unchanged; in the new test, for a stored row with source `EXIT` and action SELL the keyboard passed to `TelegramSender.sendMarkup` has buttons `Executed` (callback `exec:FILL:21`) and `Skipped — keep, no stop` (callback `exec:SKIP:21`); for a row with source `VERDICT` (SELL or BUY), and when the row cannot be read, the second button is `Skipped` as today; the message text is byte-for-byte today's in every case
+- source: docs/backlog/proposals/2026-12-17-user.md#2
+- added: 2026-12-17
+
+Why: since AUTO-20261214-1, skipping (or letting expire) an EXIT SELL leaves the shares with no stop and no trailing exit: `ExecutionService.skip` adds `… is now held without a stop or trailing exit; it is not guarded until a new BUY is filled.` (`ExecutionService.java:211-230`), and an expired exit only logs a WARN (`:272`). I learn this only after pressing Skipped. The prompt itself (`TelegramExecutionGateway.java:48-57`) offers the same plain `Skipped` for a stop-loss exit as for a BUY, and AUTO-20261207-14 deliberately adds nothing for EXIT. On the most consequential button the bot shows, the cost of the choice should be visible before I press it.
+
+In `promptExecution`, choose the second button's text from the row already read (`row`, `:45`):
+`row.map(ExecutionRow::source).orElse(null) == ExecutionSource.EXIT ? "Skipped — keep, no stop" : "Skipped"`.
+Callback data and the message text do not change (the bot matches on `exec:SKIP:`). Decided without Aika: a button
+label, not a prompt line, so the pinned prompt text stays; undo by restoring the constant label. Build the gateway in
+the new test as `TrailingExitHandlerTest.promptShowsTheStoredSuggestedLimit` does and capture the
+`InlineKeyboardMarkup`.
+
+### AUTO-20261217-30 — Tell the operator once when a position's trailing take-profit activates
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/TrailingStateWriter.java`, `adapters/src/test/java/io/github/signalbot/trigger/TrailingActivationNoticeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `TrailingStaleWriteTest`, `TrailingRestartTest`, `ExitRestartTest` unchanged (they use the two-argument constructor, which sends nothing); in the new test, with a guard armed via `ExitGuard.armTrailing("AAPL", 96, new TrailingLevels(108, 2, 0.2))`, a price of 107 then `afterPrice` sends nothing; a price of 108.5 then `afterPrice` calls `Notifier.alert("AAPL", m)` once with `m` = `Trailing take-profit is on for AAPL: the price reached 108.50 (activation 108.00 = fill + 2R). It now sells when the price falls 2.00 below the best price; the stop stays.`; a further price of 110 then `afterPrice` sends nothing more; after `remember("AAPL", new TrailingState(110, true))` (a restart) the next `afterPrice` sends nothing; after `disarm` and a fresh `armTrailing` the next activation is told again; a notifier whose `alert` throws neither stops the state from being saved nor makes `afterPrice` throw
+- source: docs/backlog/proposals/2026-12-17-user.md#3
+- added: 2026-12-17
+
+Why: D-004 changes how a trade exits once the price reaches fill + 2R (`TrailingPolicy.java:16-24`, `ExitGuard.java:130-136`), but the only trace of activation is a `best_price/activated` write (`TrailingStateWriter.java:47-66`) — no message. Between the BUY prompt and the exit alert I never learn that the position switched from "stop only" to "trailing", nor at which distance it will now sell, so a SELL alert a few days later at a price well above my entry comes as a surprise.
+
+Read `TrailingStateWriter` and `ExitGuard.snapshot` first. Add a constructor
+`TrailingStateWriter(ExitGuard, PositionGuardStore, ObjectProvider<Notifier>)` marked `@Autowired`; the existing
+two-argument one delegates with `null` (no notice). Keep a separate `Set<String> told` (concurrent): when
+`afterPrice` sees an activated snapshot for a symbol not in `told` and the symbol was not remembered as activated by
+`remember`, send the alert in `expect` (prices: at least two decimals, as `ExecutionPromptFormatter.price` shows
+them; best = `snapshot.best()`), then add the symbol to `told`; `remember(symbol, activated)` adds it to `told` without
+a notice; a non-activated or empty snapshot removes it. The notice is independent of the save: send it whether or
+not `saveTrailingState` succeeds, at most once. Do not change `ExitGuard`, the D-004 factors, or what is saved.
+
+### AUTO-20261217-31 — The suggested limit of a trailing exit is shown in whole cents, rounded down
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/SuggestedLimitCentsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, `ExecutionPromptFormatterTest` and `TrailingExitHandlerTest` unchanged (`109.8` still shows `Suggested limit 109.80`); in the new test `format("AAPL", SELL, 7, 110, null, null, new BigDecimal("109.765432"))` gives the second line `Suggested limit 109.76`; `109.769999` gives `109.76`; `109.8` gives `109.80`; `0.123456` gives `0.12`; the first line and every BUY line are unchanged
+- source: docs/backlog/proposals/2026-12-17-user.md#4
+- added: 2026-12-17
+
+Why: the limit is `breakout − 0.1 × ATR(14)` (`ExitGuard.java:141-142`, `TrailingPolicy.java:21`), with ATR unrounded, and stored as `NUMERIC(20,6)`; the prompt prints it with every decimal it carries (`ExecutionPromptFormatter.java:55`, `price()` at `:95-100` "nothing is rounded away"). A limit like `109.765432` cannot be typed into a broker for a US stock above $1 (cent ticks), so I have to round it myself, and rounding up would make the sell limit less likely to fill on a falling price.
+
+Add a private `limit(BigDecimal)` that returns `value.setScale(2, RoundingMode.DOWN).toPlainString()` and use it for
+the `Suggested limit` line only; `price()` stays as it is for the stop, kept stop and ATR. Display only: the stored
+`executions.limit_price` and the D-004 spread are not changed. Decided without Aika: cents and round down (the
+protective direction for a SELL); undo by switching the line back to `price()`. Say in the class Javadoc that the
+limit line is in whole cents, rounded down.
+
+### AUTO-20261217-32 — The exit alert's suggested limit is shown in whole cents, rounded down
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitAlertLimitCentsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing test unchanged (none pins a limit in the alert); in the new test an `EXIT_TRAIL` signal at 110 with suggested limit `109.765432` sends the summary `SELL AAPL now — EXIT_TRAIL hit at 110, limit 109.76`; a limit `109.8` gives `, limit 109.80`; a stop exit (no limit) is byte-for-byte today's `SELL AAPL now — EXIT_STOP hit at 89`; the SELL `Verdict` and the `suggestedLimit` passed to `ExecutionService.submit` are the unrounded values
+- source: docs/backlog/proposals/2026-12-17-user.md#5
+- added: 2026-12-17
+
+Why: `ExitGuardHandler.java:126-127` appends `", limit " + signal.suggestedLimit()` raw, so the urgent alert I read first shows a limit with up to six or more decimals (`ExitGuard.java:142`: breakout − 0.1 × unrounded ATR), while the prompt that follows (see the proposal above) should show cents. The two numbers I compare on the phone should look the same.
+
+In `push` only, format the limit as `suggestedLimit.setScale(2, RoundingMode.DOWN).toPlainString()`. Do not change the
+trigger price text, the SELL submitted (`:81-88`), or `alertNoPrompt`. Decided without Aika: same rule as the prompt
+line; undo by restoring the raw value. Build the handler as `TrailingExitHandlerTest` does and capture the summary
+passed to `Notifier.send`.
+
+### AUTO-20261217-33 — Read the verdict's time from the injected Clock in ClaudeDecisionEngine
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java`, `adapters/src/test/java/io/github/signalbot/decision/ClaudeDecisionEngineClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.decision.*'`
+- expect: green, every existing decision test unchanged; with `Clock.fixed(2026-12-17T15:00:00Z)` and a fake `ClaudeClient` answering a valid HOLD, the returned verdict's `expiresAt` is `2026-12-17T15:15:00Z` (the new test cannot pass against today's `Instant.now()`)
+- source: docs/backlog/tech-debt/2026-12-17-SB-807-1.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java:66` — `parser.parse(responseText, context.symbol(), Instant.now())` reads the wall clock, so the verdict's 15-minute `expiresAt` cannot be tested at a fixed time, although D-006 asks for an injected `Clock` and `ClockConfig` provides one; found by SB-807, executor, 2026-12-17
+
+Add a constructor that also takes `java.time.Clock` and mark it `@Autowired`; keep today's five-argument constructor
+delegating with `Clock.systemUTC()` so the existing tests stay untouched. Pass `clock.instant()` to the parser.
+Nothing else changes (the parser already takes `now` as a parameter). Fake `ClaudeClient` only; no live call.
+
+### AUTO-20261217-34 — Format numbers in R in one place for the nightly and the weekly review
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/ExpectancySection.java`, `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/RFormatTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, every existing review test unchanged (`WeeklyReviewJobTest`, `NightlyReviewExpectancyTest`); `WeeklyReviewJob` has no private `r`/`signed`/`percent` of its own; the new test pins `0.125 → "0.13"`, `+0.004 → "0.00"` (no plus sign), `0.005 → "+0.01"`, `-1.5 → "-1.50"`, and a win rate `0.666 → "67"`
+- source: docs/backlog/tech-debt/2026-12-17-SB-807-2.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java:149-160` copies `r`, `signed` and the percent rounding from `adapters/src/main/java/io/github/signalbot/review/ExpectancySection.java:30,44-51`, whose Javadoc says the R track record is "formatted in exactly one place" (D-011 heartbeat reuse); if one copy changes (scale, sign of a rounded zero) the nightly and the weekly review show the same R differently; found by SB-807, executor, 2026-12-17
+
+Make the two helpers (and the percent rounding) package-private static methods of `ExpectancySection` (or a small
+`RFormat` class in the same package) and call them from `WeeklyReviewJob`. Behaviour and every message text stay
+byte-for-byte the same.
+
+### AUTO-20261217-35 — A file cash entry without a balance is a source failure, not 0 KZT
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FileCashReader.java`, `adapters/src/test/java/io/github/signalbot/file/FileCashReaderMissingBalanceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.*'`
+- expect: green, every existing file test unchanged; a `cash` entry with no `balance` makes `FileCashReader.read()` throw `SourceFailureException` naming the entry (index and `balance`); an entry with `balance` and no `balanceKzt` or no `reservedByOpenBuyOrders` still reads as today; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-806-1.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/config/FxConverter.java:19-21` returns `BigDecimal.ZERO` for a `null` amount, and `adapters/src/main/java/io/github/signalbot/file/FileCashReader.java:32` passes a missing `balance` through as `null`; `LiveDecisionHandler.spendableKzt` (`trigger/LiveDecisionHandler.java:371`) then counts that account as 0 KZT of cash, so a typo in the hand-edited file silently shrinks or refuses every BUY instead of failing the source (D-001). Found by SB-806, executor, 2026-12-17
+
+Fix it at the source, not in `FxConverter` (the paper readers rely on its null handling, and the FX rule stays in
+one place): in `FileCashReader.read()`, check each entry before mapping and throw `SourceFailureException`
+(`AccountFileLoader.SOURCE`) for a null `balance`. Leave `balanceKzt` and `reservedByOpenBuyOrders` optional as
+today. The missing or unknown `currency` case is out of this task: it is already queued as AUTO-20261212-10
+(from `tech-debt/2026-12-12-SB-224-1.md`), which owns the `FileReadersEdgeTest` currency assertions; do not touch
+the currency handling here. New test file only, YAML written to a temp dir as `FileReadersEdgeTest` does.
+
+### AUTO-20261217-36 — Telegram enabled without a bot token or chat id should fail at startup
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/TelegramStartupCheck.java`, `adapters/src/test/java/io/github/signalbot/config/TelegramStartupCheckTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*' --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.review.*'`
+- expect: green, every existing test unchanged (`TelegramProperties` itself is not touched, so `ExecutionPromptFormatterTest:160` and `NightlyReviewFailureTest:73,137`, which build `new TelegramProperties(true, …, " ")` to pin "blank chat id sends nothing", still compile and pass); the new test fails before the fix: an `ApplicationContextRunner` with `TelegramStartupCheck` and `@EnableConfigurationProperties(TelegramProperties.class)` and `signalbot.telegram.enabled=true` plus an empty `token`, or an empty/blank `chat-id`, has a startup failure whose cause chain names `signalbot.telegram.token` / `signalbot.telegram.chat-id` and never contains the token's value; with `enabled=false` and both empty, and with `enabled=true`, token `1:x` and chat id `42`, the context starts
+- source: docs/backlog/tech-debt/2026-12-17-SB-806-2.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/resources/application.yml:27, 29` defaults `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to empty, and nothing checks them when Telegram is enabled. With `TELEGRAM_ENABLED=true` and no chat id the bot starts and silently serves nobody (`telegram/SignalBotTelegramBot.java:132-135`, one WARN per update), every verdict and alert is dropped with a WARN (`telegram/TelegramNotifier.java:34-35, 55-56`), and in MANUAL mode every confirm prompt is lost, so each execution quietly EXPIRES. A half-on state that D-011 says must fail fast. (An empty token already fails startup loudly in `registerBot`; the check only makes that message name the property.) Found by SB-806, executor, 2026-12-17
+
+Do **not** put the check in the `TelegramProperties` record constructor: existing tests build `enabled=true` with a
+blank chat id on purpose (`grep -rn 'new TelegramProperties(true,' adapters/src/test`). Instead add a small
+`@Component` (or `@Bean` in a `@Configuration`) `TelegramStartupCheck` in the `config` package, which the worker's
+component scan picks up (the `screen` CLI does not scan `config`, and needs no Telegram). It takes
+`TelegramProperties` and, in its constructor, when `enabled()` is true and `token` or `chatId` is null or blank,
+throws `IllegalStateException` naming the property (`signalbot.telegram.token`, `signalbot.telegram.chat-id`) and
+never the token's value. When `enabled()` is false nothing is checked. Same fail-fast style as
+`PortfolioSourceConfig`. Change nothing in `TelegramProperties`, `TelegramNotifier`, `SignalBotTelegramBot` or the
+gateway. New test file only.
+
+### AUTO-20261217-37 — Alpaca or Finnhub enabled without its key should fail at startup, naming the property
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/FeedCredentialsStartupCheck.java`, `adapters/src/test/java/io/github/signalbot/config/FeedCredentialsStartupCheckTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*' --tests 'io.github.signalbot.autonomous.*' --tests 'io.github.signalbot.market.*' --tests 'io.github.signalbot.news.*'`
+- expect: green, every existing test unchanged (`AlpacaProperties` and `FinnhubProperties` themselves are not touched, so `FinnhubEnabledBindingTest:72`, `AutonomousEarningsCalendarTest:99,103`, `AutonomousFeedTest:80` and `AutonomousPortfolioSourceTest:90`, which build `enabled=true` with null credentials, still pass; `FinnhubEnabledBindingTest`'s context does not load the new check); the new test fails before the fix: an `ApplicationContextRunner` with `FeedCredentialsStartupCheck` and `@EnableConfigurationProperties({AlpacaProperties.class, FinnhubProperties.class})` and `signalbot.alpaca.enabled=true` with an empty `key-id` or `api-secret`, or `signalbot.finnhub.enabled=true` with an empty `token`, has a startup failure whose cause chain names `signalbot.alpaca.key-id` / `signalbot.alpaca.api-secret` / `signalbot.finnhub.token` and never contains a credential value; with both feeds disabled and all credentials empty, and with both enabled and every credential set, the context starts
+- source: docs/backlog/tech-debt/2026-12-17-SB-806-3.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/resources/application.yml:42-43, 49` default `ALPACA_API_KEY`, `ALPACA_API_SECRET` and `FINNHUB_TOKEN` to empty; `config/HttpClientConfig.java:15-16, 24-25` then sends empty Alpaca key headers. With the feed enabled and the key missing the service starts "healthy" and every call fails at runtime with 401: in autonomous mode no prices, no exits, no fills (Alpaca) or no news, earnings and D-006 blackout (Finnhub) until someone reads the log. Found by SB-806, executor, 2026-12-17
+
+Do **not** put the check in the record constructors: existing tests build `enabled=true` with null credentials on
+purpose (`grep -rnE 'new (Alpaca|Finnhub)Properties\(true,' adapters/src/test`). Instead add a small `@Component`
+(or `@Bean` in a `@Configuration`) `FeedCredentialsStartupCheck` in the `config` package, which the worker's
+component scan picks up. It takes `AlpacaProperties` and `FinnhubProperties` and, in its constructor, when a feed is
+enabled and one of its credentials is null or blank, throws `IllegalStateException` naming the property and never
+its value. A disabled feed is not checked. Same fail-fast style as `PortfolioSourceConfig`. The `screen` CLI
+(`screen/ScreenApplication.java`) does not scan `config` and is out of scope. Change nothing in the records,
+`HttpClientConfig` or the adapters. New test file only.
+
+### AUTO-20261217-38 — Keep the Alpaca key and the Finnhub token out of the properties' toString
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/AlpacaProperties.java`, `adapters/src/main/java/io/github/signalbot/config/FinnhubProperties.java`, `adapters/src/test/java/io/github/signalbot/config/FeedPropertiesToStringTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*'`
+- expect: green; `new AlpacaProperties(true, "KEYID123", "SECRET456", "d", "s", "t").toString()` contains neither `KEYID123` nor `SECRET456` and still shows `enabled` and the three URLs; `new FinnhubProperties(true, "TOKEN789", "u").toString()` does not contain `TOKEN789`; null or blank credentials print as such
+- source: docs/backlog/tech-debt/2026-12-17-SB-806-4.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/config/AlpacaProperties.java:7` and `config/FinnhubProperties.java:16` are records whose generated `toString` prints every component, secrets included; any log line, actuator dump or exception message that prints the bean leaks them. The same issue for `TelegramProperties` is already queued (AUTO-20261217-12, from SB-803-5) and does not cover these two. Found by SB-806, executor, 2026-12-17
+
+Override `toString` in both records to print `***` for a set credential (`keyId`, `apiSecret`, `token`), null or
+blank as is; change no accessor. New test file only.
