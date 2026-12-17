@@ -6747,3 +6747,30 @@ Count the SELLs per open position in `walk` (a counter in `Position`) and replac
 `exitLabel(f.source, f.limitPrice, position.sells)`; move today's `exitKind` body into `exitLabel` unchanged for
 one SELL. Change nothing in `JournalEntry` or `JournalFormatter` (the label is printed inside the existing
 parentheses). New test file only, testing the static method; do not edit `JournalStoreIntegrationTest`.
+
+### AUTO-20261217-1 — Log the Alpaca stream's error frames, a closed connection and a failed auth at ERROR
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java`, `adapters/src/main/java/io/github/signalbot/market/AlpacaStreamDecoder.java`, `adapters/src/test/java/io/github/signalbot/market/AlpacaStreamErrorFrameTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.*'`
+- expect: green, existing market tests unchanged; the new test feeds `[{"T":"error","code":402,"msg":"auth failed"}]` (and `[{"T":"t",...good trade...},{"T":"error","code":405,"msg":"symbol limit exceeded"}]`) to the decoder and checks that the error is logged once at ERROR with its code and message (captured with a Logback `ListAppender`) while the good trade still becomes a tick; the test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-801-1.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/market/AlpacaStreamDecoder.java:34` skips every message whose `T` is not `t`, so Alpaca's `{"T":"error"}` frames (auth failed 402, connection limit 406, symbol limit 405) vanish without a line in the log; `AlpacaMarketDataFeed.java:70-77` overrides only `onOpen` (no `onClose`/`onError`), and `send` (`:95-101`) logs a failed auth or subscribe only at WARN. After any of these the stream delivers no ticks and nobody is told: the price-move trigger (T1) stops for the rest of the day (exits keep a REST safety net in `SnapshotGuardPoller`). D-001: a failure is reported, never a silent "nothing happened". Found by SB-801, executor, 2026-12-17
+
+In `AlpacaStreamDecoder.decode`, when a message has `"T":"error"`, log at ERROR `Alpaca stream error {code}: {msg}` (no secret is in such a frame) and continue with the other messages. In `AlpacaMarketDataFeed`, override `onClose` and `onError` of the anonymous `Endpoint` to log at ERROR (close reason / exception message), and log a failed `send` at ERROR. No reconnect logic and no operator alert in this task (both change behaviour beyond logging; an alert needs a notifier in the market adapter — a later decision).
+
+### AUTO-20261217-2 — Reject the BUY with "no ATR" when the Alpaca circuit breaker is open
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionHistoryRuntimeFailureTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, existing trigger tests unchanged; with a BUY verdict and a `PriceHistory` whose `dailyBars` throws `CallNotPermittedException` (or `new IllegalStateException("x")`), the verdict is REJECTED with a reason starting `no ATR: price history failed`; the test failed before the fix (today the operator gets the generic `NO VERDICT: … not handled` alert instead of that reason)
+- source: docs/backlog/tech-debt/2026-12-17-SB-801-2.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:283` catches only `SourceFailureException` around `history.dailyBars`. `AlpacaPriceHistory.dailyBars` (`adapters/src/main/java/io/github/signalbot/market/AlpacaPriceHistory.java:148-166`) wraps only `RestClientException`; its `@CircuitBreaker(name = "alpaca")` aspect throws `io.github.resilience4j.circuitbreaker.CallNotPermittedException` outside the method body when the breaker is open (e.g. after three retried malformed bodies — see `2026-12-13-SB-302-1.md`). That exception is not lost: it reaches the after-verdict `catch (RuntimeException e)` at `LiveDecisionHandler.java:237`, which logs at ERROR and alerts the operator `NO VERDICT: Claude's BUY … was not handled (CallNotPermittedException …); nothing was submitted and this verdict is dropped` (`:489-494`). What is missing is only the specific rejection reason the `SourceFailureException` path gives (`REJECTED: no ATR: price history failed (…)`), so the operator sees a "not handled" error for an expected, classified condition. Found by SB-801, executor, 2026-12-17
+
+Widen the catch at `LiveDecisionHandler.java:283` to `RuntimeException` (the same pattern as `ContextAssembler.read`, which turns any `RuntimeException` into a `SourceFailureException`), keeping the existing reject text and `describe(e)`. Do not change `AlpacaPriceHistory`: the aspect wraps it, so it cannot catch the breaker's exception itself.
