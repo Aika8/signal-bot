@@ -268,6 +268,13 @@ public class LiveDecisionHandler {
             reject(verdict, "no entry price");
             return;
         }
+        Position held = findPosition(ctx.portfolio(), symbol);
+        if (held != null && (held.priceCurrency() != LIVE_CCY || held.venue() != LIVE_VENUE)) {
+            // AUTO-20261217-15: sizing prices the entry in USD with US fees; a non-US/USD holding would be mis-sized.
+            reject(verdict, "the live path trades US/USD only; " + symbol + " is held as " + held.venue() + "/"
+                    + held.priceCurrency());
+            return;
+        }
         Optional<String> blackout = earningsBlackout(symbol);
         if (blackout.isPresent()) {
             reject(verdict, blackout.get());
