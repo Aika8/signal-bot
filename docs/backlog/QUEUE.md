@@ -7151,3 +7151,91 @@ Method: the header of "Mutation testing by hand, one class per task" in `docs/ba
 Why: SB-605 (the weekly review) is the newest money-facing arithmetic, and none of it has been mutated. `Drawdown` (`Drawdown.java:39-64`) is also the backtest's drawdown (`BacktestMetrics.java:84`). Its rules are written in the Javadoc but pinned only by the example tests `DrawdownTest`, `RHistogramTest` and `WeeklyRTest`: peak starts at 0, a 0R trade ends a streak, half-open bucket edges at −1, 0, +1, +2, ISO week in Asia/Almaty, exit order within a week. Mutants: peak starting at the first trade, `fall > max` → `>=` (equivalent?), `signum() < 0` → `<= 0` for the streak, each bucket comparison `<` ↔ `<=`, `previousOrSame(MONDAY)` → `next…`, zone → UTC, sorting dropped. Decided without Aika: none needed, tests only.
 
 Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`, applied to the three classes in turn; tests per mutant `:application:test --tests 'io.github.signalbot.application.review.*' --tests 'io.github.signalbot.application.backtest.*'`. If AUTO-20261216-7 has merged, `WeeklyR.weekStart` is public; the tests may call it either way through `WeeklyR.of`. Report: one table per class, before and after.
+
+### AUTO-20261217-28 — A fired exit for a symbol the portfolio does not hold tells the operator instead of only logging
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitNotHeldAlertTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `TrailingExitHandlerTest.noPositionHeldSubmitsNothing` and every other existing test unchanged; in the new test, an `EXIT_STOP` signal for AAPL at 89 with an empty portfolio calls `Notifier.alert("AAPL", m)` exactly once where `m` is `EXIT_STOP fired for AAPL at 89, but the portfolio does not hold AAPL: no SELL prompt. The guard is removed and will not fire again; if you do hold AAPL, sell by hand.`; `Notifier.send` is never called; no execution is submitted; with no notifier bean nothing is thrown and one INFO line is logged as today; a notifier whose `alert` throws does not make `handle` throw
+- source: docs/backlog/proposals/2026-12-17-user.md#1
+- added: 2026-12-17
+
+Why: `ExitGuardHandler.java:73-75` — when the fired symbol is not in `portfolioReader.read()`, the guard is already disarmed and deleted (`:51-53`) and the only trace is `LOG.info("Exit … but no position held; disarmed only")`. The stop I was relying on fired and I hear nothing. With `portfolio.source=file` (`application.yml:38`) a paper-filled position that is missing from the file lands here, so the protective exit silently disappears; even with the paper source it means the guard and the wallet disagreed, which I want to know.
+
+Read `ExitGuardHandler.handle` and `alertNoPrompt` first. In the `held == null` branch, keep the INFO log and also
+send the alert in `expect` through the same null-safe, try/catch pattern `alertNoPrompt` uses (reuse it if the text
+fits; otherwise a sibling private method). Prices as `toPlainString()` of the trigger price, as the existing alert
+does. Do not change `push`, the SELL path, or the texts of the existing alerts. Build the handler in the new test as
+`TrailingExitHandlerTest` does (`handler()` at `:82`), with a mocked `ObjectProvider<Notifier>`.
+
+### AUTO-20261217-29 — The Skipped button of a protective-exit SELL says the shares stay unguarded
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExitPromptSkipLabelTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, `TrailingExitHandlerTest` (text pinned at `:162`) and `ExecutionPromptFormatterTest` unchanged; in the new test, for a stored row with source `EXIT` and action SELL the keyboard passed to `TelegramSender.sendMarkup` has buttons `Executed` (callback `exec:FILL:21`) and `Skipped — keep, no stop` (callback `exec:SKIP:21`); for a row with source `VERDICT` (SELL or BUY), and when the row cannot be read, the second button is `Skipped` as today; the message text is byte-for-byte today's in every case
+- source: docs/backlog/proposals/2026-12-17-user.md#2
+- added: 2026-12-17
+
+Why: since AUTO-20261214-1, skipping (or letting expire) an EXIT SELL leaves the shares with no stop and no trailing exit: `ExecutionService.skip` adds `… is now held without a stop or trailing exit; it is not guarded until a new BUY is filled.` (`ExecutionService.java:211-230`), and an expired exit only logs a WARN (`:272`). I learn this only after pressing Skipped. The prompt itself (`TelegramExecutionGateway.java:48-57`) offers the same plain `Skipped` for a stop-loss exit as for a BUY, and AUTO-20261207-14 deliberately adds nothing for EXIT. On the most consequential button the bot shows, the cost of the choice should be visible before I press it.
+
+In `promptExecution`, choose the second button's text from the row already read (`row`, `:45`):
+`row.map(ExecutionRow::source).orElse(null) == ExecutionSource.EXIT ? "Skipped — keep, no stop" : "Skipped"`.
+Callback data and the message text do not change (the bot matches on `exec:SKIP:`). Decided without Aika: a button
+label, not a prompt line, so the pinned prompt text stays; undo by restoring the constant label. Build the gateway in
+the new test as `TrailingExitHandlerTest.promptShowsTheStoredSuggestedLimit` does and capture the
+`InlineKeyboardMarkup`.
+
+### AUTO-20261217-30 — Tell the operator once when a position's trailing take-profit activates
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/TrailingStateWriter.java`, `adapters/src/test/java/io/github/signalbot/trigger/TrailingActivationNoticeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `TrailingStaleWriteTest`, `TrailingRestartTest`, `ExitRestartTest` unchanged (they use the two-argument constructor, which sends nothing); in the new test, with a guard armed via `ExitGuard.armTrailing("AAPL", 96, new TrailingLevels(108, 2, 0.2))`, a price of 107 then `afterPrice` sends nothing; a price of 108.5 then `afterPrice` calls `Notifier.alert("AAPL", m)` once with `m` = `Trailing take-profit is on for AAPL: the price reached 108.50 (activation 108.00 = fill + 2R). It now sells when the price falls 2.00 below the best price; the stop stays.`; a further price of 110 then `afterPrice` sends nothing more; after `remember("AAPL", new TrailingState(110, true))` (a restart) the next `afterPrice` sends nothing; after `disarm` and a fresh `armTrailing` the next activation is told again; a notifier whose `alert` throws neither stops the state from being saved nor makes `afterPrice` throw
+- source: docs/backlog/proposals/2026-12-17-user.md#3
+- added: 2026-12-17
+
+Why: D-004 changes how a trade exits once the price reaches fill + 2R (`TrailingPolicy.java:16-24`, `ExitGuard.java:130-136`), but the only trace of activation is a `best_price/activated` write (`TrailingStateWriter.java:47-66`) — no message. Between the BUY prompt and the exit alert I never learn that the position switched from "stop only" to "trailing", nor at which distance it will now sell, so a SELL alert a few days later at a price well above my entry comes as a surprise.
+
+Read `TrailingStateWriter` and `ExitGuard.snapshot` first. Add a constructor
+`TrailingStateWriter(ExitGuard, PositionGuardStore, ObjectProvider<Notifier>)` marked `@Autowired`; the existing
+two-argument one delegates with `null` (no notice). Keep a separate `Set<String> told` (concurrent): when
+`afterPrice` sees an activated snapshot for a symbol not in `told` and the symbol was not remembered as activated by
+`remember`, send the alert in `expect` (prices: at least two decimals, as `ExecutionPromptFormatter.price` shows
+them; best = `snapshot.best()`), then add the symbol to `told`; `remember(symbol, activated)` adds it to `told` without
+a notice; a non-activated or empty snapshot removes it. The notice is independent of the save: send it whether or
+not `saveTrailingState` succeeds, at most once. Do not change `ExitGuard`, the D-004 factors, or what is saved.
+
+### AUTO-20261217-31 — The suggested limit of a trailing exit is shown in whole cents, rounded down
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/SuggestedLimitCentsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.trigger.TrailingExitHandlerTest'`
+- expect: green, `ExecutionPromptFormatterTest` and `TrailingExitHandlerTest` unchanged (`109.8` still shows `Suggested limit 109.80`); in the new test `format("AAPL", SELL, 7, 110, null, null, new BigDecimal("109.765432"))` gives the second line `Suggested limit 109.76`; `109.769999` gives `109.76`; `109.8` gives `109.80`; `0.123456` gives `0.12`; the first line and every BUY line are unchanged
+- source: docs/backlog/proposals/2026-12-17-user.md#4
+- added: 2026-12-17
+
+Why: the limit is `breakout − 0.1 × ATR(14)` (`ExitGuard.java:141-142`, `TrailingPolicy.java:21`), with ATR unrounded, and stored as `NUMERIC(20,6)`; the prompt prints it with every decimal it carries (`ExecutionPromptFormatter.java:55`, `price()` at `:95-100` "nothing is rounded away"). A limit like `109.765432` cannot be typed into a broker for a US stock above $1 (cent ticks), so I have to round it myself, and rounding up would make the sell limit less likely to fill on a falling price.
+
+Add a private `limit(BigDecimal)` that returns `value.setScale(2, RoundingMode.DOWN).toPlainString()` and use it for
+the `Suggested limit` line only; `price()` stays as it is for the stop, kept stop and ATR. Display only: the stored
+`executions.limit_price` and the D-004 spread are not changed. Decided without Aika: cents and round down (the
+protective direction for a SELL); undo by switching the line back to `price()`. Say in the class Javadoc that the
+limit line is in whole cents, rounded down.
+
+### AUTO-20261217-32 — The exit alert's suggested limit is shown in whole cents, rounded down
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/ExitAlertLimitCentsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing test unchanged (none pins a limit in the alert); in the new test an `EXIT_TRAIL` signal at 110 with suggested limit `109.765432` sends the summary `SELL AAPL now — EXIT_TRAIL hit at 110, limit 109.76`; a limit `109.8` gives `, limit 109.80`; a stop exit (no limit) is byte-for-byte today's `SELL AAPL now — EXIT_STOP hit at 89`; the SELL `Verdict` and the `suggestedLimit` passed to `ExecutionService.submit` are the unrounded values
+- source: docs/backlog/proposals/2026-12-17-user.md#5
+- added: 2026-12-17
+
+Why: `ExitGuardHandler.java:126-127` appends `", limit " + signal.suggestedLimit()` raw, so the urgent alert I read first shows a limit with up to six or more decimals (`ExitGuard.java:142`: breakout − 0.1 × unrounded ATR), while the prompt that follows (see the proposal above) should show cents. The two numbers I compare on the phone should look the same.
+
+In `push` only, format the limit as `suggestedLimit.setScale(2, RoundingMode.DOWN).toPlainString()`. Do not change the
+trigger price text, the SELL submitted (`:81-88`), or `alertNoPrompt`. Decided without Aika: same rule as the prompt
+line; undo by restoring the raw value. Build the handler as `TrailingExitHandlerTest` does and capture the summary
+passed to `Notifier.send`.

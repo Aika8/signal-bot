@@ -397,3 +397,8 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-26 ← docs/backlog/proposals/2026-12-17-analyst.md#6 «Mutations: ClosedPositions»
 - accepted: AUTO-20261217-27 ← docs/backlog/proposals/2026-12-17-analyst.md#7 «Mutations: the weekly review's WeeklyR, Drawdown and RHistogram»
 - left for Aika: issue#449#1 «Store the nightly review in the daily_reviews columns its names describe»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261217-28 ← docs/backlog/proposals/2026-12-17-user.md#1 «A fired exit for a symbol the portfolio does not hold tells the operator instead of only logging»
+- accepted: AUTO-20261217-29 ← docs/backlog/proposals/2026-12-17-user.md#2 «The Skipped button of a protective-exit SELL says the shares stay unguarded»
+- accepted: AUTO-20261217-30 ← docs/backlog/proposals/2026-12-17-user.md#3 «Tell the operator once when a position's trailing take-profit activates»
+- accepted: AUTO-20261217-31 ← docs/backlog/proposals/2026-12-17-user.md#4 «The suggested limit of a trailing exit is shown in whole cents, rounded down»
+- accepted: AUTO-20261217-32 ← docs/backlog/proposals/2026-12-17-user.md#5 «The exit alert's suggested limit is shown in whole cents, rounded down»
