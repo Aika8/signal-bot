@@ -366,3 +366,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261216-10 ← docs/backlog/proposals/2026-12-16-user.md#2 «The weekly review ends with one line that says what R, E, drawdown and the streak mean»
 - accepted: AUTO-20261216-11 ← docs/backlog/proposals/2026-12-16-user.md#3 «/journal ends with how many trades it shows and what its words mean»
 - accepted: AUTO-20261216-12 ← docs/backlog/proposals/2026-12-16-user.md#4 «A journal trade closed by several SELLs says its exit price is the last of N sells»
+
+## 2026-12-17
+- accepted: AUTO-20261217-1 ← docs/backlog/tech-debt/2026-12-17-SB-801-1.md#1 «Log the Alpaca stream's error frames, a closed connection and a failed auth at ERROR»
+- accepted: AUTO-20261217-2 ← docs/backlog/tech-debt/2026-12-17-SB-801-2.md#1 «Reject the BUY with "no ATR" when the Alpaca circuit breaker is open»
