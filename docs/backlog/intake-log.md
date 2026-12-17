@@ -404,3 +404,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-32 ← docs/backlog/proposals/2026-12-17-user.md#5 «The exit alert's suggested limit is shown in whole cents, rounded down»
 - accepted: AUTO-20261217-33 ← docs/backlog/tech-debt/2026-12-17-SB-807-1.md#1 «Read the verdict's time from the injected Clock in ClaudeDecisionEngine»
 - accepted: AUTO-20261217-34 ← docs/backlog/tech-debt/2026-12-17-SB-807-2.md#1 «Format numbers in R in one place for the nightly and the weekly review»
+- accepted: AUTO-20261217-35 ← docs/backlog/tech-debt/2026-12-17-SB-806-1.md#1 «A file cash entry without a balance is a source failure, not 0 KZT»
+- accepted: AUTO-20261217-36 ← docs/backlog/tech-debt/2026-12-17-SB-806-2.md#1 «Telegram enabled without a bot token or chat id should fail at startup»
+- accepted: AUTO-20261217-37 ← docs/backlog/tech-debt/2026-12-17-SB-806-3.md#1 «Alpaca or Finnhub enabled without its key should fail at startup, naming the property»
+- accepted: AUTO-20261217-38 ← docs/backlog/tech-debt/2026-12-17-SB-806-4.md#1 «Keep the Alpaca key and the Finnhub token out of the properties' toString»

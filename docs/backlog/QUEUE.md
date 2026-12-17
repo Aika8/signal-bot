@@ -7269,3 +7269,78 @@ Why: `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java:149
 Make the two helpers (and the percent rounding) package-private static methods of `ExpectancySection` (or a small
 `RFormat` class in the same package) and call them from `WeeklyReviewJob`. Behaviour and every message text stay
 byte-for-byte the same.
+
+### AUTO-20261217-35 — A file cash entry without a balance is a source failure, not 0 KZT
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/file/FileCashReader.java`, `adapters/src/test/java/io/github/signalbot/file/FileCashReaderMissingBalanceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.file.*'`
+- expect: green, every existing file test unchanged; a `cash` entry with no `balance` makes `FileCashReader.read()` throw `SourceFailureException` naming the entry (index and `balance`); an entry with `balance` and no `balanceKzt` or no `reservedByOpenBuyOrders` still reads as today; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-806-1.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/config/FxConverter.java:19-21` returns `BigDecimal.ZERO` for a `null` amount, and `adapters/src/main/java/io/github/signalbot/file/FileCashReader.java:32` passes a missing `balance` through as `null`; `LiveDecisionHandler.spendableKzt` (`trigger/LiveDecisionHandler.java:371`) then counts that account as 0 KZT of cash, so a typo in the hand-edited file silently shrinks or refuses every BUY instead of failing the source (D-001). Found by SB-806, executor, 2026-12-17
+
+Fix it at the source, not in `FxConverter` (the paper readers rely on its null handling, and the FX rule stays in
+one place): in `FileCashReader.read()`, check each entry before mapping and throw `SourceFailureException`
+(`AccountFileLoader.SOURCE`) for a null `balance`. Leave `balanceKzt` and `reservedByOpenBuyOrders` optional as
+today. The missing or unknown `currency` case is out of this task: it is already queued as AUTO-20261212-10
+(from `tech-debt/2026-12-12-SB-224-1.md`), which owns the `FileReadersEdgeTest` currency assertions; do not touch
+the currency handling here. New test file only, YAML written to a temp dir as `FileReadersEdgeTest` does.
+
+### AUTO-20261217-36 — Telegram enabled without a bot token or chat id should fail at startup
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/TelegramStartupCheck.java`, `adapters/src/test/java/io/github/signalbot/config/TelegramStartupCheckTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*' --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.review.*'`
+- expect: green, every existing test unchanged (`TelegramProperties` itself is not touched, so `ExecutionPromptFormatterTest:160` and `NightlyReviewFailureTest:73,137`, which build `new TelegramProperties(true, …, " ")` to pin "blank chat id sends nothing", still compile and pass); the new test fails before the fix: an `ApplicationContextRunner` with `TelegramStartupCheck` and `@EnableConfigurationProperties(TelegramProperties.class)` and `signalbot.telegram.enabled=true` plus an empty `token`, or an empty/blank `chat-id`, has a startup failure whose cause chain names `signalbot.telegram.token` / `signalbot.telegram.chat-id` and never contains the token's value; with `enabled=false` and both empty, and with `enabled=true`, token `1:x` and chat id `42`, the context starts
+- source: docs/backlog/tech-debt/2026-12-17-SB-806-2.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/resources/application.yml:27, 29` defaults `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` to empty, and nothing checks them when Telegram is enabled. With `TELEGRAM_ENABLED=true` and no chat id the bot starts and silently serves nobody (`telegram/SignalBotTelegramBot.java:132-135`, one WARN per update), every verdict and alert is dropped with a WARN (`telegram/TelegramNotifier.java:34-35, 55-56`), and in MANUAL mode every confirm prompt is lost, so each execution quietly EXPIRES. A half-on state that D-011 says must fail fast. (An empty token already fails startup loudly in `registerBot`; the check only makes that message name the property.) Found by SB-806, executor, 2026-12-17
+
+Do **not** put the check in the `TelegramProperties` record constructor: existing tests build `enabled=true` with a
+blank chat id on purpose (`grep -rn 'new TelegramProperties(true,' adapters/src/test`). Instead add a small
+`@Component` (or `@Bean` in a `@Configuration`) `TelegramStartupCheck` in the `config` package, which the worker's
+component scan picks up (the `screen` CLI does not scan `config`, and needs no Telegram). It takes
+`TelegramProperties` and, in its constructor, when `enabled()` is true and `token` or `chatId` is null or blank,
+throws `IllegalStateException` naming the property (`signalbot.telegram.token`, `signalbot.telegram.chat-id`) and
+never the token's value. When `enabled()` is false nothing is checked. Same fail-fast style as
+`PortfolioSourceConfig`. Change nothing in `TelegramProperties`, `TelegramNotifier`, `SignalBotTelegramBot` or the
+gateway. New test file only.
+
+### AUTO-20261217-37 — Alpaca or Finnhub enabled without its key should fail at startup, naming the property
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/FeedCredentialsStartupCheck.java`, `adapters/src/test/java/io/github/signalbot/config/FeedCredentialsStartupCheckTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*' --tests 'io.github.signalbot.autonomous.*' --tests 'io.github.signalbot.market.*' --tests 'io.github.signalbot.news.*'`
+- expect: green, every existing test unchanged (`AlpacaProperties` and `FinnhubProperties` themselves are not touched, so `FinnhubEnabledBindingTest:72`, `AutonomousEarningsCalendarTest:99,103`, `AutonomousFeedTest:80` and `AutonomousPortfolioSourceTest:90`, which build `enabled=true` with null credentials, still pass; `FinnhubEnabledBindingTest`'s context does not load the new check); the new test fails before the fix: an `ApplicationContextRunner` with `FeedCredentialsStartupCheck` and `@EnableConfigurationProperties({AlpacaProperties.class, FinnhubProperties.class})` and `signalbot.alpaca.enabled=true` with an empty `key-id` or `api-secret`, or `signalbot.finnhub.enabled=true` with an empty `token`, has a startup failure whose cause chain names `signalbot.alpaca.key-id` / `signalbot.alpaca.api-secret` / `signalbot.finnhub.token` and never contains a credential value; with both feeds disabled and all credentials empty, and with both enabled and every credential set, the context starts
+- source: docs/backlog/tech-debt/2026-12-17-SB-806-3.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/resources/application.yml:42-43, 49` default `ALPACA_API_KEY`, `ALPACA_API_SECRET` and `FINNHUB_TOKEN` to empty; `config/HttpClientConfig.java:15-16, 24-25` then sends empty Alpaca key headers. With the feed enabled and the key missing the service starts "healthy" and every call fails at runtime with 401: in autonomous mode no prices, no exits, no fills (Alpaca) or no news, earnings and D-006 blackout (Finnhub) until someone reads the log. Found by SB-806, executor, 2026-12-17
+
+Do **not** put the check in the record constructors: existing tests build `enabled=true` with null credentials on
+purpose (`grep -rnE 'new (Alpaca|Finnhub)Properties\(true,' adapters/src/test`). Instead add a small `@Component`
+(or `@Bean` in a `@Configuration`) `FeedCredentialsStartupCheck` in the `config` package, which the worker's
+component scan picks up. It takes `AlpacaProperties` and `FinnhubProperties` and, in its constructor, when a feed is
+enabled and one of its credentials is null or blank, throws `IllegalStateException` naming the property and never
+its value. A disabled feed is not checked. Same fail-fast style as `PortfolioSourceConfig`. The `screen` CLI
+(`screen/ScreenApplication.java`) does not scan `config` and is out of scope. Change nothing in the records,
+`HttpClientConfig` or the adapters. New test file only.
+
+### AUTO-20261217-38 — Keep the Alpaca key and the Finnhub token out of the properties' toString
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/AlpacaProperties.java`, `adapters/src/main/java/io/github/signalbot/config/FinnhubProperties.java`, `adapters/src/test/java/io/github/signalbot/config/FeedPropertiesToStringTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*'`
+- expect: green; `new AlpacaProperties(true, "KEYID123", "SECRET456", "d", "s", "t").toString()` contains neither `KEYID123` nor `SECRET456` and still shows `enabled` and the three URLs; `new FinnhubProperties(true, "TOKEN789", "u").toString()` does not contain `TOKEN789`; null or blank credentials print as such
+- source: docs/backlog/tech-debt/2026-12-17-SB-806-4.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/config/AlpacaProperties.java:7` and `config/FinnhubProperties.java:16` are records whose generated `toString` prints every component, secrets included; any log line, actuator dump or exception message that prints the bean leaks them. The same issue for `TelegramProperties` is already queued (AUTO-20261217-12, from SB-803-5) and does not cover these two. Found by SB-806, executor, 2026-12-17
+
+Override `toString` in both records to print `***` for a set credential (`keyId`, `apiSecret`, `token`), null or
+blank as is; change no accessor. New test file only.
