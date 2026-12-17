@@ -389,3 +389,10 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-18 ← docs/backlog/tech-debt/2026-12-17-SB-805-4.md#1 «Pin that no risk limit reads RiskContext.orderNotionalKzt, and price it with the live currency constant»
 - accepted: AUTO-20261217-19 ← docs/backlog/tech-debt/2026-12-17-SB-805-5.md#1 «ContextAssembler reads the 24 h news window from an injected Clock»
 - accepted: AUTO-20261217-20 ← docs/backlog/tech-debt/2026-12-17-SB-805-6.md#1 «Tell the operator once when an armed stop cannot be checked by the snapshot poller»
+- accepted: AUTO-20261217-21 ← docs/backlog/proposals/2026-12-17-analyst.md#1 «Skip a news item without a headline in NewsPoller instead of in the Finnhub mapper»
+- accepted: AUTO-20261217-22 ← docs/backlog/proposals/2026-12-17-analyst.md#2 «The test classpath keeps every live switch off even when .env is exported into the shell»
+- accepted: AUTO-20261217-23 ← docs/backlog/proposals/2026-12-17-analyst.md#3 «Mutations: BuySizing»
+- accepted: AUTO-20261217-24 ← docs/backlog/proposals/2026-12-17-analyst.md#4 «Mutations: TrailingPolicy»
+- accepted: AUTO-20261217-25 ← docs/backlog/proposals/2026-12-17-analyst.md#5 «Mutations: StopNeverLowered»
+- accepted: AUTO-20261217-26 ← docs/backlog/proposals/2026-12-17-analyst.md#6 «Mutations: ClosedPositions»
+- accepted: AUTO-20261217-27 ← docs/backlog/proposals/2026-12-17-analyst.md#7 «Mutations: the weekly review's WeeklyR, Drawdown and RHistogram»

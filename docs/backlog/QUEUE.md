@@ -7058,3 +7058,96 @@ once (`notifier.alert(symbol, "the stop of " + symbol + " is not being checked: 
 by hand")`) and remember the symbol; a poll with a price forgets it; a disarmed symbol is forgotten too. A failing
 `alert` is logged and never stops the loop. No new property, no retry count (an alert per outage, not per poll).
 New test file only.
+
+### AUTO-20261217-21 — Skip a news item without a headline in NewsPoller instead of in the Finnhub mapper
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/NewsPollerBlankHeadlineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.NewsPoller*' --tests 'io.github.signalbot.news.*'`
+- expect: green, 0 failed, every existing test file unchanged (`FinnhubMappersMutationTest` included). In the new `NewsPollerBlankHeadlineTest`, a fake feed returns three AAPL items with headlines `""`, `"   "` and `null` and one with `"aapl beats"`. Only `"aapl beats"` reaches `TriggerEvaluator.onNews`/the dispatcher. One WARN per skipped item names the symbol and the item's url and time. An item with an empty headline does not stop the other items or symbols of the same poll.
+- source: docs/backlog/proposals/2026-12-17-analyst.md#1
+- added: 2026-12-17
+- priority: bug
+- replaces: AUTO-20261217-7
+
+Why: AUTO-20261217-7 is parked (issue #440) because the fix it asks for (in `FinnhubNewsMapper.java:43`, `node.path("headline").asText("")`) contradicts `FinnhubMappersMutationTest.java:74`. That test pins `null` headline → `""` in the mapper, and the task has no `rewrites`. The bug is still there: `NewsPoller.java:60` passes the `""` headline to `TriggerEvaluator.onNews` (`TriggerEvaluator.java:65`). That makes a T2 trigger `"news: "`, which costs a paid Claude call on a signal with no content (D-001: an error turned into data). Decided without Aika: where to drop a headline-less item; options (a) wait for Aika to add `rewrites` to AUTO-20261217-7 (#440 option 1), (b) skip it in `NewsPoller`, which owns turning items into triggers, and leave the mapper as it is, (c) drop the task; chosen (b) because it closes the hole now without editing any test, and the mapper's `""` stays a faithful copy of what Finnhub sent. Undo by reverting the commit; (a) can still move the check into the mapper later.
+
+Read `NewsPoller.poll` and `NewsPollerTest`/`NewsPollerDedupTest` (how the poller is built with a fake `NewsFeed`, a real `TriggerEvaluator` and a `SignalDispatcher`). In the item loop, before the dedup key, when `item.headline() == null || item.headline().isBlank()`: log `LOG.warn("Skipping a {} news item without a headline (url {}, at {})", symbol, item.url(), item.ts())` and `continue`. Change nothing else: not the `since` mark, not the key, not the mapper, not `TriggerEvaluator`. If AUTO-20261217-6 (clock in `NewsPoller`) has merged, build the poller through its constructor. New test file only. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md` with the choice above. In the PR description say that it replaces AUTO-20261217-7 (issue #440).
+
+### AUTO-20261217-22 — The test classpath keeps every live switch off even when .env is exported into the shell
+- status: todo
+- size: S
+- paths: `adapters/src/test/resources/config/application.yml`, `adapters/src/test/java/io/github/signalbot/config/TestConfigNoLiveSwitchesTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.TestConfigNoLiveSwitchesTest'`
+- expect: green, runs without Docker. The test builds a `StandardEnvironment` and adds a `SystemEnvironmentPropertySource` named `systemEnvironment` holding `TELEGRAM_ENABLED=true`, `CLAUDE_ENABLED=true`, `ALPACA_ENABLED=true`, `FINNHUB_ENABLED=true`, `AUTONOMOUS=true`, `DRY_RUN=false`, `EXECUTION_MODE=AUTO` and `PORTFOLIO_SOURCE=private`. It then applies Boot's config data loading (`ConfigDataEnvironmentPostProcessor.applyTo(env)`) and reads `signalbot.telegram.enabled`, `signalbot.claude.enabled`, `signalbot.alpaca.enabled`, `signalbot.finnhub.enabled` and `signalbot.autonomous.enabled` = `false`, `signalbot.trigger.dry-run` = `true`, `signalbot.execution.mode` = `MANUAL`, `signalbot.portfolio.source` = `paper`. A second case without that property source reads the same values. No existing test changes.
+- source: docs/backlog/proposals/2026-12-17-analyst.md#2
+- added: 2026-12-17
+
+Why: CLAUDE.md "No live calls to Alpaca, Finnhub, Telegram or Claude from … a test". The eleven `@SpringBootTest` classes (`adapters/src/test/java/io/github/signalbot/persistence/*IntegrationTest.java`, e.g. `JournalStoreIntegrationTest.java:30`) boot the whole application with `adapters/src/main/resources/application.yml`. In that file every live switch is an environment placeholder (`application.yml:26` `${TELEGRAM_ENABLED:false}`, `:31`, `:38`, `:41`, `:48`, `:52`, `:61`, `:68`). `README.md:233` tells the operator to run `export $(grep -v '^#' .env | xargs)` before a live run. A `./gradlew build` in that same shell, on a machine with Docker (the integration tests need it), then boots those tests with Telegram long polling, the Alpaca stream, Finnhub polling and Claude switched on, and with real keys. `PORTFOLIO_SOURCE=private` would also make them fail at startup. Only the default values keep tests offline today, and no test checks that. Decided without Aika: how to keep tests offline; options (a) a test-only `config/application.yml`, which Spring Boot loads after `classpath:/application.yml` and which takes precedence over it, (b) `@SpringBootTest(properties=…)` on every integration test (edits existing tests), (c) a README warning only; chosen (a) because it is one new file that every current and future `@SpringBootTest` picks up. The literal values win over the main file's placeholders, and `@SpringBootTest(properties=…)` still overrides them. Undo by deleting the file.
+
+Create `adapters/src/test/resources/config/application.yml` with only these keys: `signalbot.telegram.enabled: false`, `signalbot.claude.enabled: false`, `signalbot.alpaca.enabled: false`, `signalbot.finnhub.enabled: false`, `signalbot.autonomous.enabled: false`, `signalbot.trigger.dry-run: true`, `signalbot.execution.mode: MANUAL`, `signalbot.portfolio.source: paper`. Start it with a comment pointing to CLAUDE.md's "no live calls from a test". Do not copy anything else from the main file; Spring merges the two. Do not touch the main `application.yml`, any build file or any existing test. If `ConfigDataEnvironmentPostProcessor.applyTo` is not usable in Boot 3.4.2, fall back to reading the test file with `YamlPropertySourceLoader` and asserting that it sets each key to the literal value (no application context, no beans), and say so in the PR.
+
+### AUTO-20261217-23 — Mutations: BuySizing
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/risk/BuySizingMutationTest.java`, `docs/backlog/reports/mutations-buysizing.md`
+- verify: `git diff --exit-code origin/main -- application/src/main/java/io/github/signalbot/application/risk/BuySizing.java && ./gradlew :application:test --tests 'io.github.signalbot.application.risk.BuySizingMutationTest'`
+- expect: the class is unchanged; green; the report lists ≥ 12 mutants and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#3
+- added: 2026-12-17
+
+Why: `BuySizing` (`application/src/main/java/io/github/signalbot/application/risk/BuySizing.java:48-73`) is the whole D-003 BUY size of the live path and of the backtest (D-010 §2): the concentration and cash bounds, Claude's quantity floored and clamped at 0, and the two-pass fee estimate. The SB-7xx mutation series covered `PositionSizer` (SB-712), `StopPolicy` (SB-711) and `RiskLimitEvaluator` (SB-713), but not this class, which feeds `PositionSizer` its caps. `BuySizingTest` alone has never been measured. A mutant such as `subtract(heldKzt)` → `add(heldKzt)`, `FLOOR` → `CEILING` in `sharesFor`, `signum() <= 0` → `< 0`, `TWO` → `ONE` or skipping pass 2 would put more than 1R or more than 30 % into one symbol. Decided without Aika: none needed, tests only.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md` (one mutation at a time by exact text replacement, run `:application:test --tests 'io.github.signalbot.application.risk.*'`, read killed/survived from the JUnit XML, restore the class after every run). Read `BuySizingTest`, `PositionSizerMutationTest` and `docs/backlog/reports/SB-712.md` first. Do not pin that the cash bound ignores the buy fee: AUTO-20261201-2 (parked, issue #137) may change that. Kill the cash-bound mutants with a fee function that returns 0. Report: the table before and after.
+
+### AUTO-20261217-24 — Mutations: TrailingPolicy
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/trigger/TrailingPolicyMutationTest.java`, `docs/backlog/reports/mutations-trailingpolicy.md`
+- verify: `git diff --exit-code origin/main -- application/src/main/java/io/github/signalbot/application/trigger/TrailingPolicy.java && ./gradlew :application:test --tests 'io.github.signalbot.application.trigger.TrailingPolicyMutationTest'`
+- expect: the class is unchanged; green; the report lists ≥ 10 mutants and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#4
+- added: 2026-12-17
+
+Why: `TrailingPolicy.forFill` (`application/src/main/java/io/github/signalbot/application/trigger/TrailingPolicy.java:31-43`) is "the one place the D-004 factors live, shared by live execution and the backtest": activation `fill + 2R`, offset `1 × ATR`, spread `0.1 × ATR`, and the empty cases (no ATR, ATR ≤ 0, no stop, fill ≤ stop). SB-714 mutated `ExitGuard`, which consumes these levels, but not the class that computes them. A mutant that swaps the offset and the spread, uses `stop` instead of `fill` as the base of the activation, or arms trailing at `r == 0` would change every exit without any test failing, unless one does. Decided without Aika: none needed, tests only. The factors are starting values (D-005): the mutants only prove that a change is caught.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`; tests per mutant `:application:test --tests 'io.github.signalbot.application.trigger.*'`. Read `TrailingPolicyTest`, `TrailingPropertyTest` and `docs/backlog/reports/SB-714.md` first. Include each factor moved by a small step in both directions, each `signum` edge, and the null checks. Report: the table before and after.
+
+### AUTO-20261217-25 — Mutations: StopNeverLowered
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/execution/StopNeverLoweredMutationTest.java`, `docs/backlog/reports/mutations-stopneverlowered.md`
+- verify: `git diff --exit-code origin/main -- adapters/src/main/java/io/github/signalbot/execution/StopNeverLowered.java && ./gradlew :adapters:test --tests 'io.github.signalbot.execution.StopNeverLoweredMutationTest'`
+- expect: the class is unchanged; green; the report lists ≥ 6 mutants (the class is small) and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#5
+- added: 2026-12-17
+
+Why: README "Exits"/"Stop and position size" says "The stop is never moved down after entry". `StopNeverLowered` (`adapters/src/main/java/io/github/signalbot/execution/StopNeverLowered.java:28-39`) is the one copy of that rule. The fill (`ExecutionService.stopNeverLowered`) and the BUY prompt both use it. It has one test class (`StopNeverLoweredTest`) and was not part of the SB-7xx series. Mutants worth trying: `compareTo(newStop) > 0` → `>= 0` or `< 0`, dropping `newStop == null ||`, dropping `stored != null`, matching any symbol, and `stopToArm` returning `newStop` always. Each of these would let an add-on BUY lower the stop of the whole position. Decided without Aika: none needed, tests only.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`. Tests per mutant: `:adapters:test --tests 'io.github.signalbot.execution.*'` (the Testcontainers tests skip without Docker; say so in the report). Read `StopNeverLoweredTest` and the add-on tests in `io.github.signalbot.execution` first. Report: the table before and after.
+
+### AUTO-20261217-26 — Mutations: ClosedPositions
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/review/ClosedPositionsMutationTest.java`, `docs/backlog/reports/mutations-closedpositions.md`
+- verify: `git diff --exit-code origin/main -- application/src/main/java/io/github/signalbot/application/review/ClosedPositions.java && ./gradlew :application:test --tests 'io.github.signalbot.application.review.ClosedPositionsMutationTest'`
+- expect: the class is unchanged; green; the report lists ≥ 10 mutants and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#6
+- added: 2026-12-17
+
+Why: `ClosedPositions` (`application/src/main/java/io/github/signalbot/application/review/ClosedPositions.java`) decides what one "trade" of the expectancy is (AUTO-20261206-10). It does so for the nightly "Trades in R", the new weekly review (`TradeQueryStore.closedTradesR`) and the R in `/journal` (`JournalStore.java:96-99`). SB-715 mutated `RMultiple` and `Expectancy` but not the grouping that feeds them n. A mutant that closes at `held < 0` instead of `<= 0`, keeps per-symbol state across symbols, adds instead of subtracts a SELL, or counts a position with a missing R in `results()` changes every E and win rate the operator reads. Decided without Aika: none needed, tests only.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`; tests per mutant `:application:test --tests 'io.github.signalbot.application.review.*'`. Read `ClosedPositionsTest` and `docs/backlog/reports/SB-715.md` first. Pin the documented rule "a SELL with nothing tracked as held closes a position on its own" as it stands. Report: the table before and after.
+
+### AUTO-20261217-27 — Mutations: the weekly review's WeeklyR, Drawdown and RHistogram
+- status: todo
+- size: S
+- paths: `application/src/test/java/io/github/signalbot/application/review/WeeklyRMathMutationTest.java`, `docs/backlog/reports/mutations-weekly-r.md`
+- verify: `git diff --exit-code origin/main -- application/src/main/java/io/github/signalbot/application/review/WeeklyR.java application/src/main/java/io/github/signalbot/application/review/Drawdown.java application/src/main/java/io/github/signalbot/application/review/RHistogram.java && ./gradlew :application:test --tests 'io.github.signalbot.application.review.WeeklyRMathMutationTest'`
+- expect: the three classes are unchanged; green; the report lists ≥ 15 mutants across the three classes and every one is killed or argued equivalent
+- source: docs/backlog/proposals/2026-12-17-analyst.md#7
+- added: 2026-12-17
+
+Why: SB-605 (the weekly review) is the newest money-facing arithmetic, and none of it has been mutated. `Drawdown` (`Drawdown.java:39-64`) is also the backtest's drawdown (`BacktestMetrics.java:84`). Its rules are written in the Javadoc but pinned only by the example tests `DrawdownTest`, `RHistogramTest` and `WeeklyRTest`: peak starts at 0, a 0R trade ends a streak, half-open bucket edges at −1, 0, +1, +2, ISO week in Asia/Almaty, exit order within a week. Mutants: peak starting at the first trade, `fall > max` → `>=` (equivalent?), `signum() < 0` → `<= 0` for the streak, each bucket comparison `<` ↔ `<=`, `previousOrSame(MONDAY)` → `next…`, zone → UTC, sorting dropped. Decided without Aika: none needed, tests only.
+
+Method: the header of "Mutation testing by hand, one class per task" in `docs/backlog/QUEUE.md`, applied to the three classes in turn; tests per mutant `:application:test --tests 'io.github.signalbot.application.review.*' --tests 'io.github.signalbot.application.backtest.*'`. If AUTO-20261216-7 has merged, `WeeklyR.weekStart` is public; the tests may call it either way through `WeeklyR.of`. Report: one table per class, before and after.
