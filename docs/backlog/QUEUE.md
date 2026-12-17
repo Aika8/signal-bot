@@ -6928,3 +6928,16 @@ Why: `adapters/src/main/java/io/github/signalbot/config/TelegramProperties.java:
 
 Override `toString` in the record to print `token=***` when a token is set (`null`/blank as is). Do not change the
 components, the prefix or any caller.
+
+### AUTO-20261217-13 — Log an orderly close of the Alpaca stream at INFO, an abnormal one at ERROR
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java`, `adapters/src/test/java/io/github/signalbot/market/AlpacaStreamCloseLogTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.*'`
+- expect: green, existing market tests unchanged; the new test calls the endpoint's `onClose` with `CloseCodes.NORMAL_CLOSURE` and with an abnormal code (e.g. 1006) and checks, via a Logback `ListAppender`, no ERROR for the first and one ERROR with code and reason for the second; the test failed before the fix
+- source: issue#443#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java:79-82` — `onClose` logs at ERROR for every close, including our own `session::close` at shutdown, so each normal shutdown writes a false ERROR line that dilutes the real alarm; `onClose`/`onError` have no test. Found by AUTO-20261217-1, reviewer, 2026-12-17
+
+Make the anonymous `Endpoint` testable (e.g. a small package-private named class or factory) without changing behaviour, then log `NORMAL_CLOSURE` (1000) at INFO and any other close code at ERROR. Keep `onError` at ERROR. No reconnect, no alert.
