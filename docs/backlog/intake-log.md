@@ -370,3 +370,8 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-17
 - accepted: AUTO-20261217-1 ← docs/backlog/tech-debt/2026-12-17-SB-801-1.md#1 «Log the Alpaca stream's error frames, a closed connection and a failed auth at ERROR»
 - accepted: AUTO-20261217-2 ← docs/backlog/tech-debt/2026-12-17-SB-801-2.md#1 «Reject the BUY with "no ATR" when the Alpaca circuit breaker is open»
+- accepted: AUTO-20261217-3 ← docs/backlog/tech-debt/2026-12-17-SB-802-1.md#1 «Do not retry a Finnhub body that is not JSON»
+- accepted: AUTO-20261217-4 ← docs/backlog/tech-debt/2026-12-17-SB-802-2.md#1 «Do not retry Finnhub 401/403 responses»
+- accepted: AUTO-20261217-5 ← docs/backlog/tech-debt/2026-12-17-SB-802-3.md#1 «Inject a Clock into FinnhubNewsFeed for the "to" date»
+- accepted: AUTO-20261217-6 ← docs/backlog/tech-debt/2026-12-17-SB-802-4.md#1 «Inject a Clock into NewsPoller»
+- accepted: AUTO-20261217-7 ← docs/backlog/tech-debt/2026-12-17-SB-802-5.md#1 «Do not turn a Finnhub news item without a headline into a NEWS trigger»
