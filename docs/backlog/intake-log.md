@@ -402,3 +402,5 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-30 ← docs/backlog/proposals/2026-12-17-user.md#3 «Tell the operator once when a position's trailing take-profit activates»
 - accepted: AUTO-20261217-31 ← docs/backlog/proposals/2026-12-17-user.md#4 «The suggested limit of a trailing exit is shown in whole cents, rounded down»
 - accepted: AUTO-20261217-32 ← docs/backlog/proposals/2026-12-17-user.md#5 «The exit alert's suggested limit is shown in whole cents, rounded down»
+- accepted: AUTO-20261217-33 ← docs/backlog/tech-debt/2026-12-17-SB-807-1.md#1 «Read the verdict's time from the injected Clock in ClaudeDecisionEngine»
+- accepted: AUTO-20261217-34 ← docs/backlog/tech-debt/2026-12-17-SB-807-2.md#1 «Format numbers in R in one place for the nightly and the weekly review»

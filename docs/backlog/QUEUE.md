@@ -7239,3 +7239,33 @@ In `push` only, format the limit as `suggestedLimit.setScale(2, RoundingMode.DOW
 trigger price text, the SELL submitted (`:81-88`), or `alertNoPrompt`. Decided without Aika: same rule as the prompt
 line; undo by restoring the raw value. Build the handler as `TrailingExitHandlerTest` does and capture the summary
 passed to `Notifier.send`.
+
+### AUTO-20261217-33 — Read the verdict's time from the injected Clock in ClaudeDecisionEngine
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java`, `adapters/src/test/java/io/github/signalbot/decision/ClaudeDecisionEngineClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.decision.*'`
+- expect: green, every existing decision test unchanged; with `Clock.fixed(2026-12-17T15:00:00Z)` and a fake `ClaudeClient` answering a valid HOLD, the returned verdict's `expiresAt` is `2026-12-17T15:15:00Z` (the new test cannot pass against today's `Instant.now()`)
+- source: docs/backlog/tech-debt/2026-12-17-SB-807-1.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/decision/ClaudeDecisionEngine.java:66` — `parser.parse(responseText, context.symbol(), Instant.now())` reads the wall clock, so the verdict's 15-minute `expiresAt` cannot be tested at a fixed time, although D-006 asks for an injected `Clock` and `ClockConfig` provides one; found by SB-807, executor, 2026-12-17
+
+Add a constructor that also takes `java.time.Clock` and mark it `@Autowired`; keep today's five-argument constructor
+delegating with `Clock.systemUTC()` so the existing tests stay untouched. Pass `clock.instant()` to the parser.
+Nothing else changes (the parser already takes `now` as a parameter). Fake `ClaudeClient` only; no live call.
+
+### AUTO-20261217-34 — Format numbers in R in one place for the nightly and the weekly review
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/review/ExpectancySection.java`, `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java`, `adapters/src/test/java/io/github/signalbot/review/RFormatTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.review.*'`
+- expect: green, every existing review test unchanged (`WeeklyReviewJobTest`, `NightlyReviewExpectancyTest`); `WeeklyReviewJob` has no private `r`/`signed`/`percent` of its own; the new test pins `0.125 → "0.13"`, `+0.004 → "0.00"` (no plus sign), `0.005 → "+0.01"`, `-1.5 → "-1.50"`, and a win rate `0.666 → "67"`
+- source: docs/backlog/tech-debt/2026-12-17-SB-807-2.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/review/WeeklyReviewJob.java:149-160` copies `r`, `signed` and the percent rounding from `adapters/src/main/java/io/github/signalbot/review/ExpectancySection.java:30,44-51`, whose Javadoc says the R track record is "formatted in exactly one place" (D-011 heartbeat reuse); if one copy changes (scale, sign of a rounded zero) the nightly and the weekly review show the same R differently; found by SB-807, executor, 2026-12-17
+
+Make the two helpers (and the percent rounding) package-private static methods of `ExpectancySection` (or a small
+`RFormat` class in the same package) and call them from `WeeklyReviewJob`. Behaviour and every message text stay
+byte-for-byte the same.
