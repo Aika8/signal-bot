@@ -396,3 +396,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-25 ← docs/backlog/proposals/2026-12-17-analyst.md#5 «Mutations: StopNeverLowered»
 - accepted: AUTO-20261217-26 ← docs/backlog/proposals/2026-12-17-analyst.md#6 «Mutations: ClosedPositions»
 - accepted: AUTO-20261217-27 ← docs/backlog/proposals/2026-12-17-analyst.md#7 «Mutations: the weekly review's WeeklyR, Drawdown and RHistogram»
+- left for Aika: issue#449#1 «Store the nightly review in the daily_reviews columns its names describe»: description empty or longer than ~1500 tokens
