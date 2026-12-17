@@ -6941,3 +6941,18 @@ components, the prefix or any caller.
 Why: `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java:79-82` — `onClose` logs at ERROR for every close, including our own `session::close` at shutdown, so each normal shutdown writes a false ERROR line that dilutes the real alarm; `onClose`/`onError` have no test. Found by AUTO-20261217-1, reviewer, 2026-12-17
 
 Make the anonymous `Endpoint` testable (e.g. a small package-private named class or factory) without changing behaviour, then log `NORMAL_CLOSURE` (1000) at INFO and any other close code at ERROR. Keep `onError` at ERROR. No reconnect, no alert.
+
+### AUTO-20261217-14 — Read the paper portfolio's snapshot time from the injected Clock
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PaperPortfolioReader.java`, `adapters/src/test/java/io/github/signalbot/persistence/PaperPortfolioReaderClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.persistence.*'`
+- expect: green, every existing test unchanged (they keep using the 4-argument constructor); with `Clock.fixed(2026-12-17T10:00:00Z, UTC)` the new test gets `Portfolio.asOf()` equal to that instant exactly
+- source: docs/backlog/tech-debt/2026-12-17-SB-804-2.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/persistence/PaperPortfolioReader.java:79` — `new Portfolio(…, Instant.now())`, although `ClockConfig` (`adapters/src/main/java/io/github/signalbot/config/ClockConfig.java:15`) provides a `Clock` bean so tests can fix time; a test of the snapshot time can only check it with a margin. The same fix for `PaperWalletImpl` is already queued separately; found by SB-804, executor, 2026-12-17
+
+Keep the existing 4-argument constructor (delegating with `Clock.systemUTC()`; existing tests use it) and add an
+`@Autowired` 5-argument one taking `Clock`; use `Instant.now(clock)` at line 79. No other behaviour change: pricing,
+the no-feed fallback and the `SourceFailureException`s stay as they are. Add the new test file; do not edit existing tests.
