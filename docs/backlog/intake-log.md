@@ -381,3 +381,5 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-11 ← docs/backlog/tech-debt/2026-12-17-SB-803-4.md#1 «Pin what the bot does with a malformed or unknown button callback»
 - accepted: AUTO-20261217-12 ← docs/backlog/tech-debt/2026-12-17-SB-803-5.md#1 «Keep the Telegram bot token out of TelegramProperties.toString»
 - accepted: AUTO-20261217-13 ← issue#443#1 «Log an orderly close of the Alpaca stream at INFO, an abnormal one at ERROR»
+- accepted: AUTO-20261217-14 ← docs/backlog/tech-debt/2026-12-17-SB-804-2.md#1 «Read the paper portfolio's snapshot time from the injected Clock»
+- left for Aika: docs/backlog/tech-debt/2026-12-17-SB-804-1.md#1 «Index executions by (state, resolved_at) for the nightly review's window queries»: path adapters/src/main/resources/db/migration/V8__executions_state_resolved_at_index.sql is protected, visual, or build/test/contract configuration
