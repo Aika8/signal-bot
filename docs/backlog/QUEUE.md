@@ -6854,3 +6854,90 @@ Options: (a) throw `SourceFailureException` like an item without a valid `dateti
 loses the symbol's whole response); (b) skip the item and log at WARN with the abbreviated node. Recommended (b),
 because a headline is the item's content, not the response's shape, and the rest of the response is still good.
 Keep `url` and `source` defaulting to `""` (the poller already handles an empty `url`).
+
+### AUTO-20261217-8 — Show "n/a", not 0, for a cash balance whose amount or KZT value is unknown in /portfolio
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/test/java/io/github/signalbot/telegram/PaperStateFormatterUnknownCashTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged; `format` of a snapshot with `new CashBalance(Ccy.USD, 500, null, 0)` prints `- USD: 500.00 (n/a KZT)` and with balance `null` prints `- USD: n/a (…)`; a cash line with both values known prints exactly as today; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-803-1.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java:40` — the cash line prints `money(c.balance())` and `money(c.balanceKzt())`, and `money(null)` is `"0"` (`:70`). Under `portfolio.source=file`, `FileCashReader` (`adapters/src/main/java/io/github/signalbot/file/FileCashReader.java:32`) passes `balanceKzt` through unchecked, so a cash entry written without `balanceKzt` reads `- USD: 500.00 (0 KZT)` — an unknown value shown as zero (D-001), while the risk path converts the same entry with `FxConverter` (`LiveDecisionHandler.java:371`); found by SB-803, executor, 2026-12-17
+
+In `PaperStateFormatter.format`, cash loop only: print `n/a` (the existing `NA` constant, as AUTO-20261211-11 does for
+position lines) for a null `balance` or a null `balanceKzt` instead of `money(null)`. Do not convert with `FxConverter`
+here (display only; the formatter takes no converter) and do not change `money`, `formatPnl` or the Total line.
+Add the new test file; do not edit existing tests.
+
+### AUTO-20261217-9 — Take "today" of /pnl from an injected Clock in the Telegram bot
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramConfig.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotPnlClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged; with `Clock.fixed(2026-12-02T19:30:00Z)` (00:30 on 3 December in Almaty) `/pnl` asks `dailyPnl.realizedOn(2026-12-03)`; the old constructors keep working with `Clock.systemUTC()`
+- source: docs/backlog/tech-debt/2026-12-17-SB-803-2.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java:153` — `/pnl` reads `LocalDate.now(ALMATY)` from the wall clock, so the Almaty day edge of "Realized today" cannot be tested; `ClockConfig` provides a `Clock` bean for exactly this (D-006); found by SB-803, executor, 2026-12-17
+
+Add a `Clock` parameter to the public (guarded) constructor through a new overload, pass the `Clock` bean in
+`TelegramConfig`, keep every existing constructor (they use `Clock.systemUTC()`), and replace the call with
+`LocalDate.now(clock.withZone(ALMATY))`. Do not change the zone. New test file only.
+
+### AUTO-20261217-10 — Log an execution prompt that could not be sent at ERROR with the stack trace
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/ExecutionPromptSendFailureTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged; when `sender.sendMarkup` throws `TelegramApiException("down")`, `promptExecution` still returns normally and one ERROR event naming the execution id and carrying the throwable is logged (captured with a logback `ListAppender`)
+- source: docs/backlog/tech-debt/2026-12-17-SB-803-3.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java:77-79` — a failed confirm prompt (Telegram down, circuit breaker open) is logged only as WARN with `e.getMessage()`; the execution stays PENDING with no prompt the operator can see until the sweep expires it, so a trade is lost silently and the log has no stack trace to tell why; found by SB-803, executor, 2026-12-17
+
+Change only that catch: log at ERROR and pass the exception itself to the logger. Do not rethrow (the caller,
+`ExecutionService.submit`, must not fail after the row is stored) and do not change the prompt text or buttons.
+
+### AUTO-20261217-11 — Pin what the bot does with a malformed or unknown button callback
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/telegram/SignalBotMalformedCallbackTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.SignalBotMalformedCallbackTest'`
+- expect: green, no production change; `exec:FILL:abc`, `exec:FILL:` and `exec:SKIP:abc` each answer the callback, reply exactly `⚠️ fill unavailable: internal error (NumberFormatException); see the log` (`skip` for the SKIP one), and never call `executionService.state`, `skip` or `fill`; a following price text `151.5` fills nothing; `exec:FOO:7` answers the callback, sends nothing and calls nothing
+- source: docs/backlog/tech-debt/2026-12-17-SB-803-4.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java:229-231` — the id is `Long.parseLong` of everything after the last `:`, and a parse failure falls into the internal-error reply of AUTO-20261210-19; an unknown prefix is silently ignored. No test pins either path (the existing tests only send well-formed `exec:FILL:<id>` / `exec:SKIP:<id>`), so a refactor of the parsing could start filling a wrong id unnoticed; found by SB-803, executor, 2026-12-17
+
+Build the bot with the package-private test constructor, mocks for `ExecutionService` and `TelegramSender`, and a spy
+that stubs `execute(any(AnswerCallbackQuery.class))`, as `SignalBotFillFailureTest` does. Test only; no production code.
+
+### AUTO-20261217-12 — Keep the Telegram bot token out of TelegramProperties.toString
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/TelegramProperties.java`, `adapters/src/test/java/io/github/signalbot/config/TelegramPropertiesToStringTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.TelegramPropertiesToStringTest'`
+- expect: green; `new TelegramProperties(true, "123:SECRET", "bot", "42").toString()` does not contain `SECRET` and still shows `enabled`, `username` and `chatId`; a null or blank token prints as such; the new test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-803-5.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/config/TelegramProperties.java:7` — a record's generated `toString` prints every component, the bot token included; nothing logs the object today, but one `LOG.info("{}", props)` or a binding error message would put the token in the log; found by SB-803, executor, 2026-12-17
+
+Override `toString` in the record to print `token=***` when a token is set (`null`/blank as is). Do not change the
+components, the prefix or any caller.
+
+### AUTO-20261217-13 — Log an orderly close of the Alpaca stream at INFO, an abnormal one at ERROR
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java`, `adapters/src/test/java/io/github/signalbot/market/AlpacaStreamCloseLogTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.*'`
+- expect: green, existing market tests unchanged; the new test calls the endpoint's `onClose` with `CloseCodes.NORMAL_CLOSURE` and with an abnormal code (e.g. 1006) and checks, via a Logback `ListAppender`, no ERROR for the first and one ERROR with code and reason for the second; the test failed before the fix
+- source: issue#443#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java:79-82` — `onClose` logs at ERROR for every close, including our own `session::close` at shutdown, so each normal shutdown writes a false ERROR line that dilutes the real alarm; `onClose`/`onError` have no test. Found by AUTO-20261217-1, reviewer, 2026-12-17
+
+Make the anonymous `Endpoint` testable (e.g. a small package-private named class or factory) without changing behaviour, then log `NORMAL_CLOSURE` (1000) at INFO and any other close code at ERROR. Keep `onError` at ERROR. No reconnect, no alert.

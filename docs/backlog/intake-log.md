@@ -375,3 +375,9 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-5 ← docs/backlog/tech-debt/2026-12-17-SB-802-3.md#1 «Inject a Clock into FinnhubNewsFeed for the "to" date»
 - accepted: AUTO-20261217-6 ← docs/backlog/tech-debt/2026-12-17-SB-802-4.md#1 «Inject a Clock into NewsPoller»
 - accepted: AUTO-20261217-7 ← docs/backlog/tech-debt/2026-12-17-SB-802-5.md#1 «Do not turn a Finnhub news item without a headline into a NEWS trigger»
+- accepted: AUTO-20261217-8 ← docs/backlog/tech-debt/2026-12-17-SB-803-1.md#1 «Show "n/a", not 0, for a cash balance whose amount or KZT value is unknown in /portfolio»
+- accepted: AUTO-20261217-9 ← docs/backlog/tech-debt/2026-12-17-SB-803-2.md#1 «Take "today" of /pnl from an injected Clock in the Telegram bot»
+- accepted: AUTO-20261217-10 ← docs/backlog/tech-debt/2026-12-17-SB-803-3.md#1 «Log an execution prompt that could not be sent at ERROR with the stack trace»
+- accepted: AUTO-20261217-11 ← docs/backlog/tech-debt/2026-12-17-SB-803-4.md#1 «Pin what the bot does with a malformed or unknown button callback»
+- accepted: AUTO-20261217-12 ← docs/backlog/tech-debt/2026-12-17-SB-803-5.md#1 «Keep the Telegram bot token out of TelegramProperties.toString»
+- accepted: AUTO-20261217-13 ← issue#443#1 «Log an orderly close of the Alpaca stream at INFO, an abnormal one at ERROR»
