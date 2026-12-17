@@ -6747,3 +6747,110 @@ Count the SELLs per open position in `walk` (a counter in `Position`) and replac
 `exitLabel(f.source, f.limitPrice, position.sells)`; move today's `exitKind` body into `exitLabel` unchanged for
 one SELL. Change nothing in `JournalEntry` or `JournalFormatter` (the label is printed inside the existing
 parentheses). New test file only, testing the static method; do not edit `JournalStoreIntegrationTest`.
+
+### AUTO-20261217-1 — Log the Alpaca stream's error frames, a closed connection and a failed auth at ERROR
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java`, `adapters/src/main/java/io/github/signalbot/market/AlpacaStreamDecoder.java`, `adapters/src/test/java/io/github/signalbot/market/AlpacaStreamErrorFrameTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.*'`
+- expect: green, existing market tests unchanged; the new test feeds `[{"T":"error","code":402,"msg":"auth failed"}]` (and `[{"T":"t",...good trade...},{"T":"error","code":405,"msg":"symbol limit exceeded"}]`) to the decoder and checks that the error is logged once at ERROR with its code and message (captured with a Logback `ListAppender`) while the good trade still becomes a tick; the test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-801-1.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/market/AlpacaStreamDecoder.java:34` skips every message whose `T` is not `t`, so Alpaca's `{"T":"error"}` frames (auth failed 402, connection limit 406, symbol limit 405) vanish without a line in the log; `AlpacaMarketDataFeed.java:70-77` overrides only `onOpen` (no `onClose`/`onError`), and `send` (`:95-101`) logs a failed auth or subscribe only at WARN. After any of these the stream delivers no ticks and nobody is told: the price-move trigger (T1) stops for the rest of the day (exits keep a REST safety net in `SnapshotGuardPoller`). D-001: a failure is reported, never a silent "nothing happened". Found by SB-801, executor, 2026-12-17
+
+In `AlpacaStreamDecoder.decode`, when a message has `"T":"error"`, log at ERROR `Alpaca stream error {code}: {msg}` (no secret is in such a frame) and continue with the other messages. In `AlpacaMarketDataFeed`, override `onClose` and `onError` of the anonymous `Endpoint` to log at ERROR (close reason / exception message), and log a failed `send` at ERROR. No reconnect logic and no operator alert in this task (both change behaviour beyond logging; an alert needs a notifier in the market adapter — a later decision).
+
+### AUTO-20261217-2 — Reject the BUY with "no ATR" when the Alpaca circuit breaker is open
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionHistoryRuntimeFailureTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, existing trigger tests unchanged; with a BUY verdict and a `PriceHistory` whose `dailyBars` throws `CallNotPermittedException` (or `new IllegalStateException("x")`), the verdict is REJECTED with a reason starting `no ATR: price history failed`; the test failed before the fix (today the operator gets the generic `NO VERDICT: … not handled` alert instead of that reason)
+- source: docs/backlog/tech-debt/2026-12-17-SB-801-2.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:283` catches only `SourceFailureException` around `history.dailyBars`. `AlpacaPriceHistory.dailyBars` (`adapters/src/main/java/io/github/signalbot/market/AlpacaPriceHistory.java:148-166`) wraps only `RestClientException`; its `@CircuitBreaker(name = "alpaca")` aspect throws `io.github.resilience4j.circuitbreaker.CallNotPermittedException` outside the method body when the breaker is open (e.g. after three retried malformed bodies — see `2026-12-13-SB-302-1.md`). That exception is not lost: it reaches the after-verdict `catch (RuntimeException e)` at `LiveDecisionHandler.java:237`, which logs at ERROR and alerts the operator `NO VERDICT: Claude's BUY … was not handled (CallNotPermittedException …); nothing was submitted and this verdict is dropped` (`:489-494`). What is missing is only the specific rejection reason the `SourceFailureException` path gives (`REJECTED: no ATR: price history failed (…)`), so the operator sees a "not handled" error for an expected, classified condition. Found by SB-801, executor, 2026-12-17
+
+Widen the catch at `LiveDecisionHandler.java:283` to `RuntimeException` (the same pattern as `ContextAssembler.read`, which turns any `RuntimeException` into a `SourceFailureException`), keeping the existing reject text and `describe(e)`. Do not change `AlpacaPriceHistory`: the aspect wraps it, so it cannot catch the breaker's exception itself.
+
+### AUTO-20261217-3 — Do not retry a Finnhub body that is not JSON
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/news/FinnhubNewsFeed.java`, `adapters/src/main/java/io/github/signalbot/news/FinnhubEarningsCalendar.java`, `adapters/src/test/java/io/github/signalbot/news/FinnhubUnparsableBodyRetryTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.FinnhubUnparsableBodyRetryTest'`
+- expect: green; with the `finnhub` retry instance active (Spring AOP + resilience4j auto-configuration, `MockRestServiceServer`, no network), a 200 response whose body is not JSON (`not json at all`) makes exactly one request and surfaces as `SourceFailureException` from both adapters; a JSON body of the wrong shape still makes one request; a transient `ResourceAccessException` is still retried (3 requests); the test failed before the fix
+- source: docs/backlog/tech-debt/2026-12-17-SB-802-1.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/news/FinnhubNewsFeed.java:49` (and `FinnhubEarningsCalendar.java:45`) — `.body(JsonNode.class)` throws Spring's plain `RestClientException` ("Error while extracting response …") when the body cannot be parsed, before the mapper runs; `application.yml:79-80` ignores only `SourceFailureException`, so such a body is fetched 3 times (1 s + 2 s backoff), costs 3 calls of the 60/min quota and counts 3 times towards the circuit breaker. A probe in SB-802 (throwaway test, Spring context with the retry aspect) counted 3 requests for `not json at all` and 1 for `{"error":"x"}`; found by SB-802, executor, 2026-12-17
+
+In both adapters, catch the `RestClientException` whose cause is an `HttpMessageNotReadableException` (or an
+`IOException` from reading the body) around `.body(JsonNode.class)` and rethrow it as
+`SourceFailureException(<the mapper's SOURCE>, "unparsable response body for " + symbol, e)`. Keep HTTP errors
+(`RestClientResponseException`) and I/O errors (`ResourceAccessException`) as they are, so they are still retried.
+Do not change `application.yml`. The message must not contain the request URI (it carries the token).
+
+### AUTO-20261217-4 — Do not retry Finnhub 401/403 responses
+- status: todo
+- size: S
+- paths: `adapters/src/main/resources/application.yml`, `adapters/src/test/java/io/github/signalbot/news/FinnhubRetryClientErrorTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.FinnhubRetryClientErrorTest'`
+- expect: green; with the `finnhub` retry instance bound from `application.yml`, a 401 and a 403 make one request each, a 429 and a 500 are still retried (3 requests), `SourceFailureException` is still not retried
+- source: docs/backlog/tech-debt/2026-12-17-SB-802-2.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/resources/application.yml:79-80` — the `finnhub` retry has no `retry-exceptions` and ignores only `SourceFailureException`, so an invalid or missing token (401) or a plan without access (403) is retried 3 times per symbol on every 5-minute news poll and every daily earnings poll; with a watchlist of N symbols one poll spends 3N calls of the 60/min rate limiter on a failure that cannot heal by waiting. `FinnhubTokenLeakTest` shows both adapters raise `RestClientResponseException` for these statuses; found by SB-802, executor, 2026-12-17
+
+Add `org.springframework.web.client.HttpClientErrorException.Unauthorized` and
+`org.springframework.web.client.HttpClientErrorException.Forbidden` to `ignore-exceptions` of the `finnhub` retry
+instance (keep `SourceFailureException`). Leave 429 and 5xx retried. The new test binds the real `application.yml`
+retry settings (no network, `MockRestServiceServer`) and counts requests.
+
+### AUTO-20261217-5 — Inject a Clock into FinnhubNewsFeed for the "to" date
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/news/FinnhubNewsFeed.java`, `adapters/src/test/java/io/github/signalbot/news/FinnhubNewsFeedClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.FinnhubNewsFeedClockTest'`
+- expect: green; with a fixed `Clock` at `2026-12-17T23:59:00Z` and at `2026-12-18T00:01:00Z` the request carries `to=2026-12-17` and `to=2026-12-18` respectively (`MockRestServiceServer`, no network); existing tests that use the three-argument constructor still compile and pass
+- source: docs/backlog/tech-debt/2026-12-17-SB-802-3.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/news/FinnhubNewsFeed.java:40` — `LocalDate.now(ZoneOffset.UTC)` reads the wall clock, so the `to` query parameter (and the day boundary where `from` and `to` differ) cannot be pinned by a test; `ClockConfig` provides a `Clock` bean that `EarningsPoller` already uses; found by SB-802, executor, 2026-12-17
+
+Add a constructor taking a `Clock` (autowired), keep the three-argument constructor delegating with
+`Clock.systemUTC()`, and compute `to` as `LocalDate.now(clock.withZone(ZoneOffset.UTC))`. Behaviour in production
+is unchanged.
+
+### AUTO-20261217-6 — Inject a Clock into NewsPoller
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/NewsPollerClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.NewsPoller*'`
+- expect: green; with a fixed `Clock` the first poll asks the feed for news since the clock's instant at construction, the signal's `at` equals the clock's instant of the poll, and the next poll's `since` is that instant; existing `NewsPoller*` tests pass unchanged (the old constructor delegates with `Clock.systemUTC()`)
+- source: docs/backlog/tech-debt/2026-12-17-SB-802-4.md#1
+- added: 2026-12-17
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/NewsPoller.java:32` and `:50` — the initial `since` and each poll's `now` come from `Instant.now()`, so the window handed to `NewsFeed.newsSince` and the trigger time can only be tested with margins; `EarningsPoller` already takes the `Clock` bean; found by SB-802, executor, 2026-12-17
+
+Add an `@Autowired` constructor with a `Clock`, keep the current four-argument constructor delegating with
+`Clock.systemUTC()`, and replace both `Instant.now()` with `clock.instant()`. If AUTO-20261212-4 (per-symbol
+`since`) has merged first, apply the clock to its map's initial value the same way. No behaviour change.
+
+### AUTO-20261217-7 — Do not turn a Finnhub news item without a headline into a NEWS trigger
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/news/FinnhubNewsMapper.java`, `adapters/src/test/java/io/github/signalbot/news/FinnhubNewsHeadlineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.FinnhubNews*'`
+- expect: green; an item with a missing, `null` or blank `headline` no longer becomes a `NewsItem` with headline `""` (the new test failed before the fix); the chosen behaviour is written under `## Backlog run (December 2026)` in `DECISIONS.md`; existing `FinnhubNews*` and `FinnhubMapper*` tests pass unchanged
+- source: docs/backlog/tech-debt/2026-12-17-SB-802-5.md#1
+- added: 2026-12-17
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/news/FinnhubNewsMapper.java:43` — `node.path("headline").asText("")` turns a missing headline into `""` (an error turned into data, D-001); `NewsPoller` then raises a T2 trigger `"news: "` (`TriggerEvaluator.java:65`), which spends a paid Claude call on a signal with no content and may reach the operator; found by SB-802, executor, 2026-12-17
+
+Options: (a) throw `SourceFailureException` like an item without a valid `datetime` (consistent, but one bad item
+loses the symbol's whole response); (b) skip the item and log at WARN with the abbreviated node. Recommended (b),
+because a headline is the item's content, not the response's shape, and the rest of the response is still good.
+Keep `url` and `source` defaulting to `""` (the poller already handles an empty `url`).
