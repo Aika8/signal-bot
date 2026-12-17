@@ -36,8 +36,8 @@ public class PaperStateFormatter {
 
         sb.append("\nCash:\n");
         for (CashBalance c : snapshot.cash()) {
-            sb.append("- ").append(c.currency()).append(": ").append(money(c.balance()))
-                    .append(" (").append(money(c.balanceKzt())).append(" KZT)\n");
+            sb.append("- ").append(c.currency()).append(": ").append(moneyOrNa(c.balance()))
+                    .append(" (").append(moneyOrNa(c.balanceKzt())).append(" KZT)\n");
         }
         return sb.toString();
     }
@@ -56,7 +56,7 @@ public class PaperStateFormatter {
         return value == null ? NA : stripZeros(value);
     }
 
-    /** Position line only: an unknown market value is "n/a", not 0. */
+    /** Position and cash lines: an unknown amount is "n/a", not 0 (AUTO-20261217-8, D-001). */
     private static String moneyOrNa(BigDecimal value) {
         return value == null ? NA : money(value);
     }

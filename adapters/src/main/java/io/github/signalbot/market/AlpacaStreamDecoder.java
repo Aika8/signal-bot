@@ -19,6 +19,10 @@ import java.util.List;
  * <p>D-001 for a stream: a trade message that cannot be read (no symbol, no or non-numeric or non-positive
  * {@code p}, no or unparsable {@code t}) is dropped and logged at WARN once; it never becomes a tick and never
  * drops the other messages of its frame. There is no fallback to the current time.
+ *
+ * <p>An error frame ({@code "T":"error"}: auth failed, connection or symbol limit) means the stream will deliver
+ * nothing; it is logged at ERROR with its code and message (such a frame carries no secret), and the other
+ * messages of the frame are still decoded.
  */
 @Component
 public class AlpacaStreamDecoder {
@@ -31,7 +35,12 @@ public class AlpacaStreamDecoder {
         }
         List<PriceTick> ticks = new ArrayList<>();
         for (JsonNode msg : frame) {
-            if (!"t".equals(msg.path("T").asText(""))) {
+            String type = msg.path("T").asText("");
+            if ("error".equals(type)) {
+                LOG.error("Alpaca stream error {}: {}", msg.path("code").asText(""), msg.path("msg").asText(""));
+                continue;
+            }
+            if (!"t".equals(type)) {
                 continue;
             }
             String problem = problemOf(msg);
