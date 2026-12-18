@@ -2,6 +2,7 @@ package io.github.signalbot.trigger;
 
 import io.github.signalbot.application.trigger.ExitGuard;
 import io.github.signalbot.application.trigger.ExitSignal;
+import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.domain.model.Ccy;
 import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.model.Position;
@@ -13,12 +14,14 @@ import io.github.signalbot.persistence.PositionGuardStore;
 import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.scheduling.annotation.Scheduled;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,25 +30,26 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * AUTO-20261128-1: when deleting the stored guard of a fired exit fails, the row must not re-arm the fired guard
- * once {@link GuardLoader} runs: the delete is retried first, and the guard is skipped while it still fails.
+ * AUTO-20261128-1: when deleting the stored guard of a fired exit fails, the delete is retried on the guard tick, so
+ * once the store recovers the row is gone and a later restart ({@link GuardLoader} with a fresh guard and handler)
+ * does not re-arm the fired guard. A newer row written for the symbol is never deleted by the retry.
  */
 class FiredGuardRestartTest {
 
     private final FlakyGuardStore guardStore = new FlakyGuardStore();
     private final PortfolioReader portfolioReader = mock(PortfolioReader.class);
     private final ExitGuard exitGuard = new ExitGuard();
-    private final ExitGuardHandler handler = handler();
+    private final ExitGuardHandler handler = handler(exitGuard);
 
     private static BigDecimal bd(String v) {
         return new BigDecimal(v);
     }
 
     @SuppressWarnings("unchecked")
-    private ExitGuardHandler handler() {
+    private ExitGuardHandler handler(ExitGuard guard) {
         ObjectProvider<Notifier> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(mock(Notifier.class));
-        return new ExitGuardHandler(portfolioReader, provider, exitGuard, guardStore, mock(ExecutionService.class));
+        return new ExitGuardHandler(portfolioReader, provider, guard, guardStore, mock(ExecutionService.class));
     }
 
     private void holdsNothing() {
@@ -66,59 +70,53 @@ class FiredGuardRestartTest {
         assertTrue(guardStore.rows.containsKey(symbol), "the failed delete left the row");
     }
 
+    /** A real restart: a new guard and nothing remembered in memory, then the loader reads the store. */
     private ExitGuard restart() {
         ExitGuard restarted = new ExitGuard();
-        new GuardLoader(restarted, guardStore, new TrailingStateWriter(restarted, guardStore), handler).run(null);
+        new GuardLoader(restarted, guardStore, new TrailingStateWriter(restarted, guardStore)).run(null);
         return restarted;
     }
 
     @Test
-    void aFiredGuardWhoseDeleteFailedIsDeletedAndNotReArmedOnceTheStoreRecovers() {
+    void theNextTickDeletesTheFiredRowSoARestartDoesNotReArmIt() {
         holdsNothing();
         armStored("AAPL", "96");
         armStored("MSFT", "90");
         fireWithStoreDown("AAPL", "95");
 
         guardStore.down = false;
-        ExitGuard restarted = restart();
+        handler.onTick();
 
+        assertFalse(guardStore.rows.containsKey("AAPL"), "the stored row is gone without another exit");
+        ExitGuard restarted = restart();
         assertFalse(restarted.armedSymbols().contains("AAPL"), "the fired symbol is not armed again");
         assertTrue(restarted.onPrice("AAPL", bd("95")).isEmpty());
-        assertFalse(guardStore.rows.containsKey("AAPL"), "the stored row is gone");
         assertTrue(restarted.armedSymbols().contains("MSFT"), "other guards are re-armed as before");
+        assertTrue(guardStore.rows.containsKey("MSFT"));
     }
 
     @Test
-    void whileTheDeleteStillFailsTheFiredGuardIsNotReArmed() {
+    void ticksKeepRetryingWhileTheStoreFails() {
         holdsNothing();
         armStored("AAPL", "96");
         fireWithStoreDown("AAPL", "95");
 
-        guardStore.failDeletesOnly = true;
+        handler.onTick();
         guardStore.down = false;
-        ExitGuard restarted = restart();
-
-        assertFalse(restarted.armedSymbols().contains("AAPL"));
+        guardStore.failDeletesOnly = true;
+        assertEquals(Set.of("AAPL"), handler.retryFailedDeletes());
         assertTrue(guardStore.rows.containsKey("AAPL"));
 
         guardStore.failDeletesOnly = false;
-        ExitGuard again = restart();
-        assertFalse(again.armedSymbols().contains("AAPL"));
+        handler.onTick();
         assertFalse(guardStore.rows.containsKey("AAPL"), "deleted once the store accepts it");
+        assertEquals(Set.of(), handler.retryFailedDeletes());
     }
 
     @Test
-    void theNextExitRetriesAnEarlierFailedDelete() {
-        holdsNothing();
-        armStored("AAPL", "96");
-        armStored("MSFT", "90");
-        fireWithStoreDown("AAPL", "95");
-
-        guardStore.down = false;
-        handler.handle(exitGuard.onPrice("MSFT", bd("89")).orElseThrow());
-
-        assertFalse(guardStore.rows.containsKey("AAPL"));
-        assertFalse(guardStore.rows.containsKey("MSFT"));
+    void theRetryRunsOnTheGuardSchedule() throws NoSuchMethodException {
+        Scheduled scheduled = ExitGuardHandler.class.getMethod("onTick").getAnnotation(Scheduled.class);
+        assertEquals("${signalbot.trigger.guard-snapshot-ms:30000}", scheduled.fixedDelayString());
     }
 
     @Test
@@ -129,10 +127,44 @@ class FiredGuardRestartTest {
 
         guardStore.down = false;
         armStored("AAPL", "80");
-        ExitGuard restarted = restart();
+        handler.onTick();
 
-        assertTrue(restarted.armedSymbols().contains("AAPL"), "the new guard is re-armed");
         assertEquals(0, bd("80").compareTo(guardStore.rows.get("AAPL").stop()));
+        assertTrue(restart().armedSymbols().contains("AAPL"), "the new guard is re-armed");
+    }
+
+    @Test
+    void aNewFillsRowWrittenBeforeItsInMemoryArmIsNotDeleted() {
+        holdsNothing();
+        armStored("AAPL", "96");
+        fireWithStoreDown("AAPL", "95");
+
+        // A new BUY fill wrote its guard (stop never lowered, so the same stop, plus trailing levels) and has not
+        // armed it in memory yet when the tick runs.
+        guardStore.down = false;
+        guardStore.upsert("AAPL", bd("96"), null);
+        guardStore.saveTrailing("AAPL", new TrailingLevels(bd("110"), bd("3"), bd("0.1")), null);
+        handler.onTick();
+        handler.onTick();
+
+        assertTrue(guardStore.rows.containsKey("AAPL"), "the new fill's row stays");
+        assertTrue(restart().armedSymbols().contains("AAPL"));
+    }
+
+    @Test
+    void aFiredTrailingGuardIsRecognisedByItsLevels() {
+        holdsNothing();
+        TrailingLevels levels = new TrailingLevels(bd("110"), bd("3"), bd("0.1"));
+        guardStore.upsert("AAPL", bd("96"), null);
+        guardStore.saveTrailing("AAPL", levels, null);
+        exitGuard.armTrailing("AAPL", bd("96"), levels);
+        fireWithStoreDown("AAPL", "95");
+
+        guardStore.down = false;
+        handler.onTick();
+
+        assertFalse(guardStore.rows.containsKey("AAPL"));
+        assertFalse(restart().armedSymbols().contains("AAPL"));
     }
 
     /** Stored guards in memory; {@code down} fails every call, {@code failDeletesOnly} fails deletes only. */
@@ -155,6 +187,13 @@ class FiredGuardRestartTest {
         public void upsert(String secCode, BigDecimal stop, BigDecimal takeProfit) {
             check();
             rows.put(secCode, new StoredGuard(secCode, stop, takeProfit, null, null, false, null));
+        }
+
+        @Override
+        public void saveTrailing(String secCode, TrailingLevels trailing, BigDecimal riskKzt) {
+            check();
+            StoredGuard r = rows.get(secCode);
+            rows.put(secCode, new StoredGuard(secCode, r.stop(), r.takeProfit(), trailing, null, false, riskKzt));
         }
 
         @Override
