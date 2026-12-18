@@ -425,3 +425,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-12 ← issue#470#1 «Refuse a negative earnings-within-trading-days at startup»
 - left for Aika: issue#473#1 «Declare the source trees that file-reading tests scan as inputs of the application test task»: path application/build.gradle.kts is protected, visual, or build/test/contract configuration
 - left for Aika: issue#477#1 «A fired guard's delete retry can remove a new fill's untrailed guard with the same stop»: description empty or longer than ~1500 tokens
+- left for Aika: issue#478#1 «A fired-guard retry can delete a fill's new guard row written between its read and its delete»: not size S; no paths; no verify; no expect; verify has no command in backticks; no paths in backticks
