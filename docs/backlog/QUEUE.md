@@ -7448,3 +7448,47 @@ This needs the task's `rewrites` to name `ExecutionResultMessageTest.java` (it i
 Why: `adapters/src/test/java/io/github/signalbot/execution/ExecutionResultMessageTest.java:64` — `casesRenderTheirOwnOutcome` never calls production code: it asserts that the record accessor `outcome()` returns the `Outcome` the test itself passed to the constructor; it guards the test table against a copy-paste key, not `ExecutionResult`; found by SB-808, executor, 2026-12-18
 
 This needs the task's `rewrites` to name `ExecutionResultMessageTest.java`. Move the check into `cases()` (throw `IllegalStateException` while building the map if a key and its result's outcome differ) and delete the test method. If the intake cannot grant `rewrites`, leave it: it does catch a real fixture mistake.
+
+### AUTO-20261218-9 — Let the backtest's cash-net-of-fee estimate use BuySizing's share floor
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java`, `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java`, `application/src/test/java/io/github/signalbot/application/backtest/SimulationCashNetOfFeeOneRuleTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.*' --tests 'io.github.signalbot.application.risk.*'`
+- expect: green, every existing backtest and risk test unchanged; `Simulation` has no `divide` of its own that floors cash ÷ price; the new test shows that the shares `cashNetOfBuyFee` charges the fee on equal `BuySizing.sharesFor(cash, rawEntry)` for a whole and a fractional ratio, and that zero cash still gives back the cash unchanged
+- source: issue#464#1
+- added: 2026-12-18
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java:285` computes `cash.divide(rawEntry, 0, RoundingMode.FLOOR)`, a copy of `BuySizing.sharesFor` (`BuySizing.java:64`, package-private). Its Javadoc (:275-279, BT-011 (7)) says it is correct only because it matches BuySizing's `floor(cash / price)`. If BuySizing's share rounding or its non-positive guard changes, the fee estimate drifts and a backtest buy could cost more than the cash. Missed by the SB-810 report (its "no share-floor arithmetic outside PositionSizer/BuySizing" line); found by the SB-810 reviewer, 2026-12-18
+
+Make `BuySizing.sharesFor` public (or move it to an equally named public helper in `application.risk`) and call it from `Simulation.Run.cashNetOfBuyFee`. Behaviour stays the same today; the test proves it.
+
+### AUTO-20261218-10 — Let the backtest take the daily P&L percent from RiskLimitEvaluator.dailyPnlPct
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java`, `application/src/test/java/io/github/signalbot/application/backtest/SimulationDailyPnlOneRuleTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.*'`
+- expect: green, every existing backtest test unchanged (`SimulationDailyPnlTest`, `SimulationTest`); `Simulation` has no `divide` that computes the daily P&L percent of its own; the new test runs one scenario where the realised loss of a day reaches the daily loss stop and one where equity is 0, and the `RiskContext.dailyPnlPct` equals `RiskLimitEvaluator.dailyPnlPct(realizedGrossToday, equity)` in both
+- source: docs/backlog/tech-debt/2026-12-18-SB-810-1.md#1
+- added: 2026-12-18
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java:395-397` repeats `realized.divide(total, 6, HALF_UP)`, `0` when the total is not positive, byte for byte from `application/src/main/java/io/github/signalbot/application/risk/RiskLimitEvaluator.java:75-79`, whose Javadoc and AUTO-20261212-6 make that method the one place the daily loss percent lives so the checks cannot drift; the live path (`LiveDecisionHandler.java:458`) already calls it, the backtest does not, so a later change of scale or of the "total ≤ 0" case would move the live daily loss stop and leave the backtest that is supposed to measure it (D-010 §2) on the old rule; found by SB-810, executor, 2026-12-18
+
+In `Simulation.Run.riskContext(day)` replace the inline ternary with
+`RiskLimitEvaluator.dailyPnlPct(realizedGrossToday, equity)` (same module, `application.risk`). Behaviour stays the
+same today; the test proves it.
+
+### AUTO-20261218-11 — Compute "ATR as a percent of a price" in one place for the screener and the Claude prompt
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/screen/ScreenRule.java`, `adapters/src/main/java/io/github/signalbot/decision/ClaudePromptBuilder.java`, `application/src/test/java/io/github/signalbot/application/screen/ScreenRuleAtrPercentOfTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.screen.*' && ./gradlew :adapters:test --tests 'io.github.signalbot.decision.*'`
+- expect: green, every existing screener and prompt test unchanged (the prompt still prints `3.70 (2.1% of last)`, scale 1; the screener still gives scale 2); `ClaudePromptBuilder` has no `divide` of its own for the ATR percent; the new test pins a public `ScreenRule.percentOf(atr, reference, scale)` (or an equally named helper) at scale 1 and 2, e.g. ATR 3.70 / 176.19 → `2.1` and `2.10`, and its refusal of a zero reference
+- source: docs/backlog/tech-debt/2026-12-18-SB-810-2.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/main/java/io/github/signalbot/decision/ClaudePromptBuilder.java:108` computes ATR% as `atr × 100 ÷ last` (scale 1, HALF_UP), a second formula next to `application/src/main/java/io/github/signalbot/application/screen/ScreenRule.java:87-92` (`atr ÷ reference` at scale 6, `× 100`, scale 2, HALF_UP), which D-010 R3 makes the shared PASS input (ATR% in [2, 4]); the two round differently (scale 1 vs 2, and in a different order), so near a band edge the model can be told one ATR% while the screener decided on another, and a change to one (reference price, rounding) will not reach the other; found by SB-810, executor, 2026-12-18
+
+Make `ScreenRule.percentOf` public with a scale argument (the screener keeps passing 2) and call it from
+`ClaudePromptBuilder.atr` with scale 1 (adapters already depend on `application`). Prompt text and screener values stay
+byte-for-byte the same; if a fixture shows a one-digit difference from the changed rounding order, park instead of
+changing the fixture.
