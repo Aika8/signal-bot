@@ -7614,3 +7614,17 @@ Why: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java` 
 
 Match a stop-only fired guard by its stop even when the row carries trailing levels, but only when the row's
 trailing state is the inconsistent one the loader fell back on, so a new fill's trailing row is still left alone.
+
+### AUTO-20261218-21 — Keep the position_guards level scale (6) in one place
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/persistence/PositionGuardStore.java`, `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/persistence/GuardLevelScaleTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.persistence.*'`
+- expect: green; one public scale-6 comparison (or constant) in `PositionGuardStore` used by both `saveTrailingState` and `ExitGuardHandler.FiredGuard`
+- source: docs/backlog/tech-debt/2026-12-18-AUTO-20261128-1-2.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java:58` — AUTO-20261128-1 compares a fired guard's in-memory levels with its stored row at scale 6 half-up in Java, while `PositionGuardStore.saveTrailingState` does the same with `CAST(:x AS NUMERIC(20, 6))` in SQL; two copies of "levels compare at the column scale" can drift if the column scale ever changes; found by AUTO-20261128-1, executor, 2026-12-18
+
+Expose the stored scale (or a `sameAtStoredScale(a, b)` helper) from `PositionGuardStore`, next to the SQL that
+depends on it, and have `ExitGuardHandler.FiredGuard.same` call it. No behaviour change.
