@@ -7599,3 +7599,18 @@ Read `RuleStatus.of` and `RuleStatusTest`. Extract the train-bar text into the h
 Why: SB-956 (merged today, #468) moved the stop band in the system prompt to `StopPolicy.describe()` so that the prompt never repeats a rule's numbers by hand. The same prompt still writes the ATR period by hand: `ClaudePromptBuilder.java:57` (`"ATR(14): "`). So does the operator's BUY prompt: `ExecutionPromptFormatter.java:71` (`"ATR(14) "`). The period is `AtrWindow.PERIOD` (`AtrWindow.java:18`), the value `Atr` and the stop use. CLAUDE.md: "One business rule lives in one place (… ATR: `Atr`)". If the period is ever changed through a backtest (D-005), both labels would keep showing 14 while the number is from another period.
 
 Replace the two literals with `"ATR(" + AtrWindow.PERIOD + "): "` and `"ATR(" + AtrWindow.PERIOD + ") "`. The output stays the same today. Change nothing else. Comments and Javadoc mentioning ATR(14) may stay. New test file only.
+
+### AUTO-20261218-20 — A fired stop of a guard re-armed stop-only (inconsistent trailing state) is never deleted on retry
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/FiredGuardStopOnlyFallbackTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green; a new test (a stored row with trailing levels but an inconsistent best/activated is loaded by `GuardLoader`, its stop fires while `delete` throws, the store recovers, one `onTick`) sees the row deleted; it fails before the fix (the row survives and a new `GuardLoader.run` arms the stop again)
+- source: issue#480#1
+- added: 2026-12-18
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java` `FiredGuard.matches` — `GuardLoader.load` arms a row whose trailing state is inconsistent as stop-only, so the fired guard has `trailing == null` while the row still has trailing levels; `matches` then says "not this guard's row" and the retry forgets the symbol without deleting, so a restart re-arms the fired stop; found by AUTO-20261128-1, reviewer (dim=deep), 2026-12-18
+
+Match a stop-only fired guard by its stop even when the row carries trailing levels, but only when the row's
+trailing state is the inconsistent one the loader fell back on, so a new fill's trailing row is still left alone.
