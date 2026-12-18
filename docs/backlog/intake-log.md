@@ -411,3 +411,11 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-12-18
 - left for Aika: issue#461#1 «Carry a proposal's `rewrites` field into the task it becomes»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_backlog_signalbot_rewrites_intake.py is protected, visual, or build/test/contract configuration
+- accepted: AUTO-20261218-1 ← docs/backlog/tech-debt/2026-12-18-SB-808-1.md#1 «Prove that a coherent autonomous start reads the journal»
+- accepted: AUTO-20261218-2 ← docs/backlog/tech-debt/2026-12-18-SB-808-2.md#1 «Prove that a disabled autonomous switch never touches the journal»
+- accepted: AUTO-20261218-3 ← docs/backlog/tech-debt/2026-12-18-SB-808-3.md#1 «Make the Alpaca-enabled autonomous start check explicit»
+- accepted: AUTO-20261218-4 ← docs/backlog/tech-debt/2026-12-18-SB-808-4.md#1 «Make the switch-off-skips-the-feed-check autonomous test explicit»
+- accepted: AUTO-20261218-5 ← docs/backlog/tech-debt/2026-12-18-SB-808-5.md#1 «Make the five-argument autonomous constructor test explicit»
+- accepted: AUTO-20261218-6 ← docs/backlog/tech-debt/2026-12-18-SB-808-6.md#1 «Make the four-argument snapshot poller test able to fail»
+- accepted: AUTO-20261218-7 ← docs/backlog/tech-debt/2026-12-18-SB-808-7.md#1 «Fold the outcome-table completeness check into the message test»
+- accepted: AUTO-20261218-8 ← docs/backlog/tech-debt/2026-12-18-SB-808-8.md#1 «Mark the outcome-table key check as a fixture guard»
