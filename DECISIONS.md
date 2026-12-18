@@ -1209,3 +1209,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   mapper keeps `""` as a faithful copy of what Finnhub sent. Not taken: wait for Aika to add `rewrites` to
   AUTO-20261217-7 (issue #440, option 1) — leaves the hole open; drop the task. Undo: revert the commit; the check
   can still move into the mapper later (replaces AUTO-20261217-7)
+- AUTO-20261217-20: which "exception" alerts the operator that a stop is unchecked? Choice: only a failure of
+  `ContextAssembler.snapshot` itself (or a `null` snapshot / `null` last price); an exception later in the exit
+  handler or the trailing write keeps the WARN only, because the alert text says "no price from the market feed"
+  and would be false there. Not taken: alert on every exception in the loop — misleading text. Undo: move the
+  `alertUnchecked` call into the second catch of `SnapshotGuardPoller.poll` (решено без Aika)
