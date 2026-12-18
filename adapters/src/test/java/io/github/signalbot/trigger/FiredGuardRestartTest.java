@@ -167,11 +167,67 @@ class FiredGuardRestartTest {
         assertFalse(restart().armedSymbols().contains("AAPL"));
     }
 
-    /** Stored guards in memory; {@code down} fails every call, {@code failDeletesOnly} fails deletes only. */
+    @Test
+    void aFiredTrailingGuardIsRecognisedWhenTheStoreRoundsItsLevels() {
+        holdsNothing();
+        guardStore.roundLikePostgres = true;
+        // spread = 0.1 × ATR with ATR at scale 6: 7 decimals in memory, 6 in the NUMERIC(20, 6) column.
+        TrailingLevels levels = new TrailingLevels(bd("110.4321235"), bd("3.7037013"), bd("0.1234567"));
+        guardStore.upsert("AAPL", bd("96.1234565"), null);
+        guardStore.saveTrailing("AAPL", levels, null);
+        exitGuard.armTrailing("AAPL", bd("96.1234565"), levels);
+        fireWithStoreDown("AAPL", "95");
+
+        guardStore.down = false;
+        handler.onTick();
+
+        assertFalse(guardStore.rows.containsKey("AAPL"), "the fired guard's rounded row is deleted");
+        assertFalse(restart().armedSymbols().contains("AAPL"));
+    }
+
+    @Test
+    void aFiredFixedStopIsRecognisedWhenTheStoreRoundsIt() {
+        holdsNothing();
+        guardStore.roundLikePostgres = true;
+        guardStore.upsert("AAPL", bd("96.1234565"), null);
+        exitGuard.arm("AAPL", bd("96.1234565"), null);
+        fireWithStoreDown("AAPL", "95");
+
+        guardStore.down = false;
+        handler.onTick();
+
+        assertFalse(guardStore.rows.containsKey("AAPL"), "the fired stop's rounded row is deleted");
+        assertFalse(restart().armedSymbols().contains("AAPL"));
+    }
+
+    @Test
+    void aRoundedRowWithOtherLevelsIsStillNotDeleted() {
+        holdsNothing();
+        guardStore.roundLikePostgres = true;
+        TrailingLevels levels = new TrailingLevels(bd("110.4321235"), bd("3.7037013"), bd("0.1234567"));
+        guardStore.upsert("AAPL", bd("96"), null);
+        guardStore.saveTrailing("AAPL", levels, null);
+        exitGuard.armTrailing("AAPL", bd("96"), levels);
+        fireWithStoreDown("AAPL", "95");
+
+        // A new fill's row whose spread differs in the 6th decimal.
+        guardStore.down = false;
+        guardStore.saveTrailing("AAPL", new TrailingLevels(bd("110.4321235"), bd("3.7037013"), bd("0.123458")),
+                null);
+        handler.onTick();
+
+        assertTrue(guardStore.rows.containsKey("AAPL"), "a row with other levels stays");
+    }
+
+    /**
+     * Stored guards in memory; {@code down} fails every call, {@code failDeletesOnly} fails deletes only,
+     * {@code roundLikePostgres} stores levels at scale 6 half-up like the {@code NUMERIC(20, 6)} columns.
+     */
     private static final class FlakyGuardStore extends PositionGuardStore {
         final Map<String, StoredGuard> rows = new LinkedHashMap<>();
         boolean down;
         boolean failDeletesOnly;
+        boolean roundLikePostgres;
 
         FlakyGuardStore() {
             super(null);
@@ -183,17 +239,23 @@ class FiredGuardRestartTest {
             }
         }
 
+        private BigDecimal col(BigDecimal v) {
+            return v == null || !roundLikePostgres ? v : v.setScale(6, java.math.RoundingMode.HALF_UP);
+        }
+
         @Override
         public void upsert(String secCode, BigDecimal stop, BigDecimal takeProfit) {
             check();
-            rows.put(secCode, new StoredGuard(secCode, stop, takeProfit, null, null, false, null));
+            rows.put(secCode, new StoredGuard(secCode, col(stop), col(takeProfit), null, null, false, null));
         }
 
         @Override
         public void saveTrailing(String secCode, TrailingLevels trailing, BigDecimal riskKzt) {
             check();
             StoredGuard r = rows.get(secCode);
-            rows.put(secCode, new StoredGuard(secCode, r.stop(), r.takeProfit(), trailing, null, false, riskKzt));
+            TrailingLevels stored = trailing == null ? null
+                    : new TrailingLevels(col(trailing.activation()), col(trailing.offset()), col(trailing.spread()));
+            rows.put(secCode, new StoredGuard(secCode, r.stop(), r.takeProfit(), stored, null, false, riskKzt));
         }
 
         @Override

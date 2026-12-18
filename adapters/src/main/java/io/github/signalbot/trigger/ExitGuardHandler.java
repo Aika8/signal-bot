@@ -22,6 +22,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -57,6 +58,9 @@ public class ExitGuardHandler {
      */
     private record FiredGuard(TrailingLevels trailing, BigDecimal stop) {
 
+        /** The scale of the {@code position_guards} level columns. */
+        private static final int STORED_SCALE = 6;
+
         boolean matches(StoredGuard row) {
             if (trailing != null) {
                 return row.trailing() != null
@@ -67,8 +71,18 @@ public class ExitGuardHandler {
             return row.trailing() == null && (stop == null || same(stop, row.stop()));
         }
 
+        /**
+         * Compares at the stored columns' scale ({@code NUMERIC(20, 6)}, V3 and V7): the in-memory levels are
+         * unrounded (e.g. a spread of {@code 0.1 × ATR} has 7 decimals) and Postgres rounds them half-up when it
+         * stores them, so an exact comparison would never recognise the fired guard's own row. Same reason as the
+         * {@code CAST(... AS NUMERIC(20, 6))} in {@code PositionGuardStore.saveTrailingState}.
+         */
         private static boolean same(BigDecimal a, BigDecimal b) {
-            return a != null && b != null && a.compareTo(b) == 0;
+            return a != null && b != null && stored(a).compareTo(stored(b)) == 0;
+        }
+
+        private static BigDecimal stored(BigDecimal v) {
+            return v.setScale(STORED_SCALE, RoundingMode.HALF_UP);
         }
     }
 
