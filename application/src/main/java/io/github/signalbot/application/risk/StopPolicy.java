@@ -22,6 +22,18 @@ public final class StopPolicy {
     }
 
     /**
+     * The stop rule as one sentence for Claude's system prompt, built from {@link #MIN_ATR}, {@link #MAX_ATR} and
+     * {@link #K}, so the prompt never repeats the numbers by hand: today
+     * {@code "For a BUY the stop must be 1.5-3 ATR below entry; otherwise code replaces it with entry - 2 ATR."}
+     *
+     * @return the band sentence, without a leading bullet or trailing newline
+     */
+    public static String describe() {
+        return "For a BUY the stop must be " + MIN_ATR.toPlainString() + "-" + MAX_ATR.toPlainString()
+                + " ATR below entry; otherwise code replaces it with entry - " + K.toPlainString() + " ATR.";
+    }
+
+    /**
      * Decides the stop of a BUY.
      *
      * @param entry      the entry price
