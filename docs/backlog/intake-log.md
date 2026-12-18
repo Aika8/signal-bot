@@ -424,3 +424,18 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-11 ← docs/backlog/tech-debt/2026-12-18-SB-810-2.md#1 «Compute "ATR as a percent of a price" in one place for the screener and the Claude prompt»
 - accepted: AUTO-20261218-12 ← issue#470#1 «Refuse a negative earnings-within-trading-days at startup»
 - left for Aika: issue#473#1 «Declare the source trees that file-reading tests scan as inputs of the application test task»: path application/build.gradle.kts is protected, visual, or build/test/contract configuration
+- left for Aika: issue#477#1 «A fired guard's delete retry can remove a new fill's untrailed guard with the same stop»: description empty or longer than ~1500 tokens
+- left for Aika: issue#478#1 «A fired-guard retry can delete a fill's new guard row written between its read and its delete»: not size S; no paths; no verify; no expect; verify has no command in backticks; no paths in backticks
+- accepted: AUTO-20261218-13 ← docs/backlog/proposals/2026-12-18-analyst.md#1 «Reject a live SELL of a symbol held in a currency other than USD or on a venue other than US»
+- accepted: AUTO-20261218-14 ← docs/backlog/proposals/2026-12-18-analyst.md#2 «Refuse a Telegram chat id that is not a whole number at startup»
+- accepted: AUTO-20261218-15 ← docs/backlog/proposals/2026-12-18-analyst.md#3 «One 14-day earnings horizon for the calendar fetch and the trading-day rule»
+- accepted: AUTO-20261218-16 ← docs/backlog/proposals/2026-12-18-analyst.md#4 «A test keeps .env.example's variables bound in application.yml»
+- accepted: AUTO-20261218-17 ← docs/backlog/proposals/2026-12-18-analyst.md#5 «Warn at an autonomous start when Telegram is off»
+- accepted: AUTO-20261218-18 ← docs/backlog/proposals/2026-12-18-analyst.md#6 «The backtest status reason never prints a comparison its rounding hides»
+- accepted: AUTO-20261218-19 ← docs/backlog/proposals/2026-12-18-analyst.md#7 «The ATR label in the Claude prompt and the BUY prompt comes from AtrWindow.PERIOD»
+- accepted: AUTO-20261218-20 ← issue#480#1 «A fired stop of a guard re-armed stop-only (inconsistent trailing state) is never deleted on retry»
+- accepted: AUTO-20261218-21 ← docs/backlog/tech-debt/2026-12-18-AUTO-20261128-1-2.md#1 «Keep the position_guards level scale (6) in one place»
+- left for Aika: docs/backlog/tech-debt/2026-12-18-AUTO-20261128-1-1.md#1 «Keep a fired guard's failed delete across a real process restart»: not size S
+- accepted: AUTO-20261218-22 ← docs/backlog/proposals/2026-12-18-user.md#1 «The "stop is not being checked" alert says which levels to watch by hand»
+- accepted: AUTO-20261218-23 ← docs/backlog/proposals/2026-12-18-user.md#2 «`/start` and `/help` answer with the list of commands»
+- accepted: AUTO-20261218-24 ← docs/backlog/proposals/2026-12-18-user.md#3 «After a restart, the bot says it is back, which stops are armed, and that a pending fill-price question is gone»

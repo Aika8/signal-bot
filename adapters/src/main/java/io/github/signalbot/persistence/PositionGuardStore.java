@@ -14,6 +14,12 @@ import java.util.List;
 @Repository
 public class PositionGuardStore {
 
+    /**
+     * A guard row without its trailing columns.
+     *
+     * @deprecated unused since SB-013; {@link #findAllGuards} replaces it.
+     */
+    @Deprecated
     public record GuardRow(String secCode, BigDecimal stop, BigDecimal takeProfit) {
     }
 
@@ -51,6 +57,12 @@ public class PositionGuardStore {
         db.sql("DELETE FROM position_guards WHERE sec_code = :sec").param("sec", secCode).update();
     }
 
+    /**
+     * Every persisted guard without its trailing columns.
+     *
+     * @deprecated unused since SB-013; {@link #findAllGuards} replaces it.
+     */
+    @Deprecated
     public List<GuardRow> findAll() {
         return db.sql("SELECT sec_code, stop, take_profit FROM position_guards")
                 .query((rs, i) -> new GuardRow(
