@@ -424,3 +424,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-11 ← docs/backlog/tech-debt/2026-12-18-SB-810-2.md#1 «Compute "ATR as a percent of a price" in one place for the screener and the Claude prompt»
 - accepted: AUTO-20261218-12 ← issue#470#1 «Refuse a negative earnings-within-trading-days at startup»
 - left for Aika: issue#473#1 «Declare the source trees that file-reading tests scan as inputs of the application test task»: path application/build.gradle.kts is protected, visual, or build/test/contract configuration
+- left for Aika: issue#477#1 «A fired guard's delete retry can remove a new fill's untrailed guard with the same stop»: description empty or longer than ~1500 tokens
