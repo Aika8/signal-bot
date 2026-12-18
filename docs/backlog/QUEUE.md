@@ -7344,3 +7344,120 @@ Why: `adapters/src/main/java/io/github/signalbot/config/AlpacaProperties.java:7`
 
 Override `toString` in both records to print `***` for a set credential (`keyId`, `apiSecret`, `token`), null or
 blank as is; change no accessor. New test file only.
+
+### AUTO-20261218-1 — Prove that a coherent autonomous start reads the journal
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousCoherentStartReadsJournalTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green, existing autonomous tests unchanged; with the switch on and every sub-flag coherent, `start()` returns and `verify(tradeQuery).closedResultsR()` and `verify(tradeQuery).closedWithoutRCount()` hold
+- source: docs/backlog/tech-debt/2026-12-18-SB-808-1.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousModeTest.java:66` — `enabledAndCoherentStartsAndReadsTheJournal` has no assertion and no `verify`: its name promises a journal read, but an unstubbed Mockito mock also returns an empty list and 0, so the test passes if `start()` (`AutonomousMode.java:104`) never builds the track record; found by SB-808, executor, 2026-12-18
+
+Add one test: the same setup as `AutonomousModeTest.enabledAndCoherentStartsAndReadsTheJournal`, then `assertDoesNotThrow(mode::start)` and verify both journal reads. New test file only (`AutonomousModeTest` and `AutonomousFeedTest` stay as they are: existing tests are never edited). Build `AutonomousMode` the way the existing tests do (records built directly, `TradeQueryStore` a Mockito mock). No production change: if the new assertion fails, that is a bug — stop and file it.
+
+### AUTO-20261218-2 — Prove that a disabled autonomous switch never touches the journal
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousSwitchOffNoJournalTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green, existing autonomous tests unchanged; with the switch off, `start()` returns and `verifyNoInteractions(tradeQuery)` holds for a mock `TradeQueryStore`
+- source: docs/backlog/tech-debt/2026-12-18-SB-808-2.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousModeTest.java:50` — `disabledSwitchNeverThrowsAndNeverReadsTheJournal` has no assertion; it proves "never reads" only indirectly (a `null` store would throw a `NullPointerException`), which a reader cannot see and a later null-guard in `trackRecord()` would silently void; found by SB-808, executor, 2026-12-18
+
+Add one test: switch off, a mock `TradeQueryStore`, `assertDoesNotThrow(mode::start)`, then `verifyNoInteractions(tradeQuery)`. New test file only (`AutonomousModeTest` and `AutonomousFeedTest` stay as they are: existing tests are never edited). Build `AutonomousMode` the way the existing tests do (records built directly, `TradeQueryStore` a Mockito mock). No production change: if the new assertion fails, that is a bug — stop and file it.
+
+### AUTO-20261218-3 — Make the Alpaca-enabled autonomous start check explicit
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousAlpacaEnabledStartTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green, existing autonomous tests unchanged; with the switch on, every sub-flag coherent and `alpaca.enabled=true`, `assertDoesNotThrow(mode::start)` holds and both journal reads are verified
+- source: docs/backlog/tech-debt/2026-12-18-SB-808-3.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousFeedTest.java:41` — `switchOnWithAlpacaEnabledStarts` has no assertion: it passes only by not throwing, and the journal it stubs is never checked, so a `start()` that returned early before the violations or the banner would still pass; found by SB-808, executor, 2026-12-18
+
+Add one test mirroring `AutonomousFeedTest.switchOnWithAlpacaEnabledStarts` with `assertDoesNotThrow` and `verify(tradeQuery).closedResultsR()`. New test file only (`AutonomousModeTest` and `AutonomousFeedTest` stay as they are: existing tests are never edited). Build `AutonomousMode` the way the existing tests do (records built directly, `TradeQueryStore` a Mockito mock). No production change: if the new assertion fails, that is a bug — stop and file it.
+
+### AUTO-20261218-4 — Make the switch-off-skips-the-feed-check autonomous test explicit
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousSwitchOffNoFeedCheckTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green, existing autonomous tests unchanged; with the switch off and `alpaca.enabled=false`, `assertDoesNotThrow(mode::start)` holds and a mock `TradeQueryStore` has no interactions
+- source: docs/backlog/tech-debt/2026-12-18-SB-808-4.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousFeedTest.java:49` — `switchOffNeverChecksAlpaca` has no assertion; it passes only by not throwing, and with a `null` journal its intent ("nothing is checked or read when off") is implicit; found by SB-808, executor, 2026-12-18
+
+Add one test mirroring `AutonomousFeedTest.switchOffNeverChecksAlpaca` with a mock journal, `assertDoesNotThrow(mode::start)` and `verifyNoInteractions(tradeQuery)`. New test file only (`AutonomousModeTest` and `AutonomousFeedTest` stay as they are: existing tests are never edited). Build `AutonomousMode` the way the existing tests do (records built directly, `TradeQueryStore` a Mockito mock). No production change: if the new assertion fails, that is a bug — stop and file it.
+
+### AUTO-20261218-5 — Make the five-argument autonomous constructor test explicit
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousFiveArgStartTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green, existing autonomous tests unchanged; the five-argument `AutonomousMode` with the switch on and coherent sub-flags passes `assertDoesNotThrow(mode::start)` and both journal reads are verified
+- source: docs/backlog/tech-debt/2026-12-18-SB-808-5.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousFeedTest.java:71` — `fiveArgumentConstructorDoesNotCheckTheFeed` has no assertion; it passes only by not throwing, and the journal it stubs is never checked; found by SB-808, executor, 2026-12-18
+
+Add one test mirroring `AutonomousFeedTest.fiveArgumentConstructorDoesNotCheckTheFeed` with `assertDoesNotThrow` and verified journal reads. New test file only (`AutonomousModeTest` and `AutonomousFeedTest` stay as they are: existing tests are never edited). Build `AutonomousMode` the way the existing tests do (records built directly, `TradeQueryStore` a Mockito mock). No production change: if the new assertion fails, that is a bug — stop and file it.
+
+### AUTO-20261218-6 — Make the four-argument snapshot poller test able to fail
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/trigger/SnapshotGuardPollerNoNotifierTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.SnapshotGuardPoller*'`
+- expect: green, `SnapshotGuardPollerAlertTest` unchanged; the new test fails if the `notifier == null` guard in `SnapshotGuardPoller.alertUnchecked` is removed (check it once by hand, then restore)
+- source: docs/backlog/tech-debt/2026-12-18-SB-808-6.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/test/java/io/github/signalbot/trigger/SnapshotGuardPollerAlertTest.java:140` — `theFourArgumentConstructorNeverAlerts` verifies `never()` on a `notifier` mock that the four-argument poller is never given, and `alertUnchecked` (`adapters/src/main/java/io/github/signalbot/trigger/SnapshotGuardPoller.java:79`) wraps `getIfAvailable()` in `try/catch`, so the test passes whatever the code does; found by SB-808, executor, 2026-12-18
+
+Add a new test that observes the behaviour of the four-argument poller directly: with an armed guard and `assembler.snapshot` returning `null` twice, poll twice and assert what the four-argument poller must do capture the `SnapshotGuardPoller` log with a Logback `ListAppender`, as other trigger tests do, and assert that no WARN starting with "Could not alert that the stop of" is logged. Without the `notifier == null` guard, `getIfAvailable()` throws a `NullPointerException` inside the `try` and exactly that WARN appears, so this test fails then. New test file only.
+
+### AUTO-20261218-7 — Fold the outcome-table completeness check into the message test
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/execution/ExecutionResultMessageTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.ExecutionResultMessage*'`
+- expect: green; the test class still fails when an `Outcome` has no case (through `messageIsExact`'s `assertNotNull`) and no test in it compares only the test's own data
+- source: docs/backlog/tech-debt/2026-12-18-SB-808-7.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/test/java/io/github/signalbot/execution/ExecutionResultMessageTest.java:59` — `everyOutcomeHasAMessageTest` never calls production code: it compares the keys of the test's own `CASES` map with `EnumSet.allOf(Outcome.class)`, so any `ExecutionResult.message()` passes; `messageIsExact` (parameterised over every `Outcome`) already fails on a missing case; found by SB-808, executor, 2026-12-18
+
+This needs the task's `rewrites` to name `ExecutionResultMessageTest.java` (it is an existing test). The cheapest change: delete `everyOutcomeHasAMessageTest`, since `messageIsExact` covers it. If the intake cannot grant `rewrites`, leave it: it is harmless redundancy, not a wrong assertion.
+
+### AUTO-20261218-8 — Mark the outcome-table key check as a fixture guard
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/execution/ExecutionResultMessageTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.ExecutionResultMessage*'`
+- expect: green; the check that each `CASES` entry is keyed by its own outcome either lives in `cases()` as a guard or is named as a fixture check, so no test reads as covering `ExecutionResult`
+- source: docs/backlog/tech-debt/2026-12-18-SB-808-8.md#1
+- added: 2026-12-18
+
+Why: `adapters/src/test/java/io/github/signalbot/execution/ExecutionResultMessageTest.java:64` — `casesRenderTheirOwnOutcome` never calls production code: it asserts that the record accessor `outcome()` returns the `Outcome` the test itself passed to the constructor; it guards the test table against a copy-paste key, not `ExecutionResult`; found by SB-808, executor, 2026-12-18
+
+This needs the task's `rewrites` to name `ExecutionResultMessageTest.java`. Move the check into `cases()` (throw `IllegalStateException` while building the map if a key and its result's outcome differ) and delete the test method. If the intake cannot grant `rewrites`, leave it: it does catch a real fixture mistake.
+
+### AUTO-20261218-9 — Let the backtest's cash-net-of-fee estimate use BuySizing's share floor
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java`, `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java`, `application/src/test/java/io/github/signalbot/application/backtest/SimulationCashNetOfFeeOneRuleTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.*' --tests 'io.github.signalbot.application.risk.*'`
+- expect: green, every existing backtest and risk test unchanged; `Simulation` has no `divide` of its own that floors cash ÷ price; the new test shows that the shares `cashNetOfBuyFee` charges the fee on equal `BuySizing.sharesFor(cash, rawEntry)` for a whole and a fractional ratio, and that zero cash still gives back the cash unchanged
+- source: issue#464#1
+- added: 2026-12-18
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java:285` computes `cash.divide(rawEntry, 0, RoundingMode.FLOOR)`, a copy of `BuySizing.sharesFor` (`BuySizing.java:64`, package-private). Its Javadoc (:275-279, BT-011 (7)) says it is correct only because it matches BuySizing's `floor(cash / price)`. If BuySizing's share rounding or its non-positive guard changes, the fee estimate drifts and a backtest buy could cost more than the cash. Missed by the SB-810 report (its "no share-floor arithmetic outside PositionSizer/BuySizing" line); found by the SB-810 reviewer, 2026-12-18
+
+Make `BuySizing.sharesFor` public (or move it to an equally named public helper in `application.risk`) and call it from `Simulation.Run.cashNetOfBuyFee`. Behaviour stays the same today; the test proves it.
