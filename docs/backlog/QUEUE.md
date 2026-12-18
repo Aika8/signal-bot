@@ -7448,3 +7448,16 @@ This needs the task's `rewrites` to name `ExecutionResultMessageTest.java` (it i
 Why: `adapters/src/test/java/io/github/signalbot/execution/ExecutionResultMessageTest.java:64` — `casesRenderTheirOwnOutcome` never calls production code: it asserts that the record accessor `outcome()` returns the `Outcome` the test itself passed to the constructor; it guards the test table against a copy-paste key, not `ExecutionResult`; found by SB-808, executor, 2026-12-18
 
 This needs the task's `rewrites` to name `ExecutionResultMessageTest.java`. Move the check into `cases()` (throw `IllegalStateException` while building the map if a key and its result's outcome differ) and delete the test method. If the intake cannot grant `rewrites`, leave it: it does catch a real fixture mistake.
+
+### AUTO-20261218-9 — Let the backtest's cash-net-of-fee estimate use BuySizing's share floor
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java`, `application/src/main/java/io/github/signalbot/application/risk/BuySizing.java`, `application/src/test/java/io/github/signalbot/application/backtest/SimulationCashNetOfFeeOneRuleTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.*' --tests 'io.github.signalbot.application.risk.*'`
+- expect: green, every existing backtest and risk test unchanged; `Simulation` has no `divide` of its own that floors cash ÷ price; the new test shows that the shares `cashNetOfBuyFee` charges the fee on equal `BuySizing.sharesFor(cash, rawEntry)` for a whole and a fractional ratio, and that zero cash still gives back the cash unchanged
+- source: issue#464#1
+- added: 2026-12-18
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/Simulation.java:285` computes `cash.divide(rawEntry, 0, RoundingMode.FLOOR)`, a copy of `BuySizing.sharesFor` (`BuySizing.java:64`, package-private). Its Javadoc (:275-279, BT-011 (7)) says it is correct only because it matches BuySizing's `floor(cash / price)`. If BuySizing's share rounding or its non-positive guard changes, the fee estimate drifts and a backtest buy could cost more than the cash. Missed by the SB-810 report (its "no share-floor arithmetic outside PositionSizer/BuySizing" line); found by the SB-810 reviewer, 2026-12-18
+
+Make `BuySizing.sharesFor` public (or move it to an equally named public helper in `application.risk`) and call it from `Simulation.Run.cashNetOfBuyFee`. Behaviour stays the same today; the test proves it.

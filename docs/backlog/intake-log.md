@@ -419,3 +419,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-6 ← docs/backlog/tech-debt/2026-12-18-SB-808-6.md#1 «Make the four-argument snapshot poller test able to fail»
 - accepted: AUTO-20261218-7 ← docs/backlog/tech-debt/2026-12-18-SB-808-7.md#1 «Fold the outcome-table completeness check into the message test»
 - accepted: AUTO-20261218-8 ← docs/backlog/tech-debt/2026-12-18-SB-808-8.md#1 «Mark the outcome-table key check as a fixture guard»
+- accepted: AUTO-20261218-9 ← issue#464#1 «Let the backtest's cash-net-of-fee estimate use BuySizing's share floor»
