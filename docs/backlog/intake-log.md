@@ -426,3 +426,10 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: issue#473#1 «Declare the source trees that file-reading tests scan as inputs of the application test task»: path application/build.gradle.kts is protected, visual, or build/test/contract configuration
 - left for Aika: issue#477#1 «A fired guard's delete retry can remove a new fill's untrailed guard with the same stop»: description empty or longer than ~1500 tokens
 - left for Aika: issue#478#1 «A fired-guard retry can delete a fill's new guard row written between its read and its delete»: not size S; no paths; no verify; no expect; verify has no command in backticks; no paths in backticks
+- accepted: AUTO-20261218-13 ← docs/backlog/proposals/2026-12-18-analyst.md#1 «Reject a live SELL of a symbol held in a currency other than USD or on a venue other than US»
+- accepted: AUTO-20261218-14 ← docs/backlog/proposals/2026-12-18-analyst.md#2 «Refuse a Telegram chat id that is not a whole number at startup»
+- accepted: AUTO-20261218-15 ← docs/backlog/proposals/2026-12-18-analyst.md#3 «One 14-day earnings horizon for the calendar fetch and the trading-day rule»
+- accepted: AUTO-20261218-16 ← docs/backlog/proposals/2026-12-18-analyst.md#4 «A test keeps .env.example's variables bound in application.yml»
+- accepted: AUTO-20261218-17 ← docs/backlog/proposals/2026-12-18-analyst.md#5 «Warn at an autonomous start when Telegram is off»
+- accepted: AUTO-20261218-18 ← docs/backlog/proposals/2026-12-18-analyst.md#6 «The backtest status reason never prints a comparison its rounding hides»
+- accepted: AUTO-20261218-19 ← docs/backlog/proposals/2026-12-18-analyst.md#7 «The ATR label in the Claude prompt and the BUY prompt comes from AtrWindow.PERIOD»

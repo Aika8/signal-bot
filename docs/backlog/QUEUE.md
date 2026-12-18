@@ -7506,3 +7506,96 @@ changing the fixture.
 Why: `adapters/src/main/java/io/github/signalbot/config/TriggerProperties.java:32` — only values above `TradingDays.MAX_TRADING_DAYS` are refused; a negative window makes `TradingDays.withinTradingDays` false for every date (even today), silently switching T3 off while the config looks set, unlike `RiskProperties`, which refuses negatives (D-001); found by SB-954, reviewer, 2026-12-18
 
 Add a `< 0` check to the compact constructor of `TriggerProperties` with the same message style as `RiskProperties`. New test file only.
+
+### AUTO-20261218-13 — Reject a live SELL of a symbol held in a currency other than USD or on a venue other than US
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionNonUsdHeldSellTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing trigger test file unchanged (`LiveDecisionNonUsdHeldTest`, `LiveDecisionSellNoPriceTest`, `LiveDecisionNoMarketPriceTest` included). In the new test, the context holds `SAP` x5 as `Venue.KASE_GLOBAL` / `Ccy.EUR` (avg entry 100), the snapshot last is 120, and a SELL x5 verdict for `SAP` is never submitted (`executionService.submit` never called); the summary passed to `Notifier.send` starts with `REJECTED:` and contains `KASE_GLOBAL` and `EUR`. A SELL of a symbol held as `US` / `USD` is submitted exactly as today. A held position whose venue or currency is `null` is submitted as today (only a known mismatch rejects). The new test fails before the fix.
+- source: docs/backlog/proposals/2026-12-18-analyst.md#1
+- added: 2026-12-18
+- priority: bug
+
+Why: AUTO-20261217-15 (merged as #447) closed the BUY side only. Its task text says "Do not change … the SELL branch (a SELL lowers risk; how it should price a non-USD holding is left to Aika — see `docs/backlog/reports/SB-805.md`)". The report (`SB-805.md:71-78`) finds the SELL side wrong too: `LiveDecisionHandler.java:461` (`sellRealizesGain`) compares the USD market price with the held row's `avgEntryPrice`, which is in the row's own currency (EUR or KZT). So the daily trade count and the 24 h holding period (`RiskLimitEvaluator.java:37-46`) apply or not by chance, and `riskContext` prices the order notional in USD. The report recommends that "the SELL branch rejects too". Decided without Aika: what a live SELL of a non-US/USD holding does; options (a) reject with the venue and currency in the reason, (b) price it in the holding's currency through `FxConverter`, (c) leave it as is; chosen (a) because it matches the merged BUY rule, needs no new pricing rule, and a mis-checked SELL is worse than a refused one the operator can see. It can only happen with `portfolio.source=file|private`, where the paper wallet does not hold that row anyway. A `null` venue or currency is not rejected: a SELL lowers risk, so only a known mismatch blocks it. Undo by deleting the check.
+
+Read `LiveDecisionHandler.handle` (SELL branch, after `reject(verdict, "nothing held to sell")` at about `:220`) and the BUY check added by AUTO-20261217-15 at about `:272-277`. In the SELL branch, right after the "nothing held to sell" check, add: when `held.venue() != null && held.venue() != LIVE_VENUE`, or `held.priceCurrency() != null && held.priceCurrency() != LIVE_CCY`, call `reject(verdict, "the live path trades US/USD only; " + symbol + " is held as " + held.venue() + "/" + held.priceCurrency())` and return. Do not change the BUY branch, `refPrice`, `riskContext`, `ExitGuardHandler` (protective exits) or the paper wallet. Add one bullet under `## Backlog run (December 2026)` in `DECISIONS.md`: the question, the choice, the options not taken. Build the new test like `LiveDecisionNonUsdHeldTest` (mocks, real `RiskLimitEvaluator`). New test file only.
+
+### AUTO-20261218-14 — Refuse a Telegram chat id that is not a whole number at startup
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/TelegramStartupCheck.java`, `adapters/src/test/java/io/github/signalbot/config/TelegramChatIdFormatTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `TelegramStartupCheckTest` and every telegram test unchanged. In the new test (an `ApplicationContextRunner` built like `TelegramStartupCheckTest`), with `enabled=true` and a token, the chat ids `@my_channel`, `abc`, `42x`, ` 42`, `42 ` and `4 2` each make the context fail. The failure names `signalbot.telegram.chat-id` and says it must be the numeric chat id, and it never contains the token. `42`, `-1001234567890` and `0` start. With `enabled=false` any chat id starts.
+- source: docs/backlog/proposals/2026-12-18-analyst.md#2
+- added: 2026-12-18
+- priority: bug
+
+Why: the startup check merged today (`TelegramStartupCheck.java:26`, AUTO-20261217-36) refuses only a blank chat id. Incoming updates are matched by number: `SignalBotTelegramBot.java:133` compares `allowedChatId.trim()` with `chatId.toString()` of the update, which is always a `Long`. Outgoing messages are sent to the raw string (`TelegramNotifier.java:44`, `:60`; `TelegramExecutionGateway.java:58`). With `TELEGRAM_CHAT_ID=@my_channel` (Telegram accepts a `@username` for sending), verdicts and confirm prompts arrive, but every button press and every typed fill price is dropped as "not the configured chat". In MANUAL mode nothing can ever be confirmed, and the only trace is a WARN. With a padded value (`" 42"`) the guard trims and the sender does not. Decided without Aika: which chat ids are valid; options (a) only an optionally negative whole number, (b) also allow `@username` and make the guard resolve it, (c) leave it; chosen (a) because the guard can only compare numbers, and it is the smallest change. Undo by deleting the new check.
+
+In `TelegramStartupCheck`, after the blank check, refuse a chat id that does not match `-?[0-9]+` (no trimming: a padded value is refused, so sender and guard agree). Throw `IllegalStateException` with a message like `signalbot.telegram.chat-id must be the numeric chat id (e.g. 123456789 or -100…), was '<value>'. Set TELEGRAM_CHAT_ID …`. The chat id is not a secret; the token must never appear in the message. Do not change `TelegramProperties`, the bot, the notifier or the gateway. New test file only.
+
+### AUTO-20261218-15 — One 14-day earnings horizon for the calendar fetch and the trading-day rule
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/calendar/TradingDays.java`, `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/main/java/io/github/signalbot/trigger/EarningsPoller.java`, `application/src/test/java/io/github/signalbot/application/calendar/TradingDaysHorizonConstantTest.java`, `adapters/src/test/java/io/github/signalbot/trigger/EarningsHorizonTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.calendar.*' && ./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' --tests 'io.github.signalbot.config.*'`
+- expect: green, every existing test unchanged (`TradingDaysHorizonTest`, `TradingDaysConfigTest`, `EarningsPollerTest`, `EarningsPollerBlackoutTest`, `LiveDecisionEarningsBlackoutTest` included). `TradingDays.HORIZON_CALENDAR_DAYS` is public and still 14. `LiveDecisionHandler.EARNINGS_LOOKAHEAD_DAYS == TradingDays.HORIZON_CALENDAR_DAYS`. In `EarningsHorizonTest`, a recording `EarningsCalendar` sees `to == from.plusDays(TradingDays.HORIZON_CALENDAR_DAYS)` from both `EarningsPoller.poll()` and a live BUY's blackout check, with a fixed `Clock`. `grep -rn 'plusDays(14)' adapters/src/main/java/io/github/signalbot/trigger` prints nothing.
+- source: docs/backlog/proposals/2026-12-18-analyst.md#3
+- added: 2026-12-18
+
+Why: SB-954 (merged today, #466) made `TradingDays.MAX_TRADING_DAYS = 10` a startup limit for both earnings windows. Its proof is that "any 14 consecutive calendar days hold exactly 10 weekdays" (`TradingDays.java:15-20`). The 14 is written three times: `TradingDays.java:13` (private `HORIZON_CALENDAR_DAYS`), `LiveDecisionHandler.java:76` (`EARNINGS_LOOKAHEAD_DAYS = 14`, the range the blackout asks the calendar for) and `EarningsPoller.java:85` (`today.plusDays(14)`, the T3 fetch). If one copy is shortened, a window that startup still accepts as ≤ 10 trading days silently misses earnings beyond the shorter fetch: a BUY inside the D-006 blackout gets through, or a T3 never fires. CLAUDE.md: "One business rule lives in one place".
+
+Make `HORIZON_CALENDAR_DAYS` in `TradingDays` public, with a Javadoc saying both earnings fetches use it and `MAX_TRADING_DAYS` is derived from it. In `LiveDecisionHandler`, set `static final int EARNINGS_LOOKAHEAD_DAYS = TradingDays.HORIZON_CALENDAR_DAYS;` (keep the name; tests may read it). In `EarningsPoller.poll`, use `today.plusDays(TradingDays.HORIZON_CALENDAR_DAYS)`. No value changes. `TradingDaysHorizonConstantTest` pins the value 14 and that `MAX_TRADING_DAYS` equals the weekdays in `from+1 … from+HORIZON_CALENDAR_DAYS` for each of the seven start days. Build `EarningsHorizonTest` like `EarningsPollerTest` and `LiveDecisionEarningsBlackoutTest`. New test files only.
+
+### AUTO-20261218-16 — A test keeps .env.example's variables bound in application.yml
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/config/EnvExampleBindingTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.EnvExampleBindingTest'`
+- expect: green, runs without Docker, no production change. The test reads `../.env.example` (the repository root seen from the `adapters` module) and `src/main/resources/application.yml` as text. Every `KEY=` line of `.env.example` appears as a `${KEY` placeholder in `application.yml`, except an explicit allowlist holding only `ANTHROPIC_API_KEY` (read by the Anthropic SDK from the environment, README "Going live"). Every live switch placeholder of `application.yml` (`TELEGRAM_ENABLED`, `CLAUDE_ENABLED`, `ALPACA_ENABLED`, `FINNHUB_ENABLED`, `DRY_RUN`, `EXECUTION_MODE`, `AUTONOMOUS`) has a line in `.env.example`. A failure names the variable. Changing one letter of a key in a scratch copy makes the check fail (shown in the PR, not committed).
+- source: docs/backlog/proposals/2026-12-18-analyst.md#4
+- added: 2026-12-18
+
+Why: README "Going live" tells the operator to `cp .env.example .env`, edit the flags and run `export $(grep -v '^#' .env | xargs)`. A variable that `application.yml` does not read is ignored without a word, and Spring falls back to the default. With the switches that means "off" (`application.yml:26,31,41,48,52,61,68`); with the money settings `FX_USD_KZT`, `FEE_PER_SHARE_USD`, `FEE_PER_ORDER_USD` and `PAPER_SEED_KZT` (`application.yml:16-22`) it means a wrong FX rate or fee that every 1R and every fill silently uses. Today the two files agree, but nothing keeps them in step. The queued checks (AUTO-20261206-16 "defaults are off", AUTO-20261217-22 the test classpath) look at `application.yml` alone, never at `.env.example`. Only `.env.example` is read, never `.env` (CLAUDE.md).
+
+One new test file, plain JUnit (no Spring context). Parse `.env.example` lines matching `^([A-Z][A-Z0-9_]*)=`, ignoring comments and blank lines. Collect `\$\{([A-Z][A-Z0-9_]*)` from `application.yml`. Assert both directions as above, with messages naming the variable and the file to fix. Resolve paths from the module directory (Gradle's test working directory). If that fails, fall back to walking up from `Paths.get("").toAbsolutePath()` until `.env.example` is found. Do not edit `.env.example` or `application.yml` (both are outside this task's paths).
+
+### AUTO-20261218-17 — Warn at an autonomous start when Telegram is off
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/autonomous/AutonomousTelegramWarning.java`, `adapters/src/test/java/io/github/signalbot/autonomous/AutonomousTelegramWarningTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.autonomous.*'`
+- expect: green, every existing autonomous test unchanged. Using an `ApplicationContextRunner` with `OutputCaptureExtension`: with `signalbot.autonomous.enabled=true` and `signalbot.telegram.enabled=false`, the context starts and the output has one WARN that says Telegram is off and that failure and unguarded-stop alerts will only be logged. With Telegram on, or with the autonomous switch off, there is no such line. No startup failure in any case.
+- source: docs/backlog/proposals/2026-12-18-analyst.md#5
+- added: 2026-12-18
+
+Why: D-011 runs the loop unattended (`AUTONOMOUS=true`), and D-001 says "the operator gets a Telegram alert" for every failure. Recent work relies on that alert: AUTO-20261217-20 (`SnapshotGuardPoller`, merged today) tells the operator "the stop of X is not being checked … watch it by hand", and an expired protective exit leaves shares unguarded (`ExecutionService.java:269-273`). `AutonomousMode.start` (`AutonomousMode.java:104-128`) checks Claude, dry-run, AUTO, Alpaca, the portfolio source and the earnings calendar, but not Telegram. With Telegram off, every such alert goes to `ObjectProvider.getIfAvailable() == null` and disappears. Decided without Aika: what an autonomous start with Telegram off does; options (a) log a WARN, (b) refuse to start like the other checks, (c) nothing; chosen (a) because a headless paper run may be intended, a WARN blocks nothing, and it is the easiest to undo. Undo by deleting the class.
+
+Add a small `@Component` in `io.github.signalbot.autonomous` taking `AutonomousProperties` and `TelegramProperties` (both in `io.github.signalbot.config`). In a `@PostConstruct`, when `autonomous.enabled()` and not `telegram.enabled()`, `LOG.warn("Autonomous paper trading with Telegram off: failures, unguarded stops and expired exits are only logged, nobody is alerted (set TELEGRAM_ENABLED=true to be told).")`. Keep it separate from `AutonomousMode` so its constructors and tests stay as they are. In the test, register the component with `@EnableConfigurationProperties({AutonomousProperties.class, TelegramProperties.class})`. New files only.
+
+### AUTO-20261218-18 — The backtest status reason never prints a comparison its rounding hides
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/RuleStatus.java`, `application/src/test/java/io/github/signalbot/application/backtest/RuleStatusReasonPrecisionTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.RuleStatus*'`
+- expect: green, `RuleStatusTest` unchanged, every status decision unchanged. A new package-private helper (e.g. `static String trainBarText(OptionalDouble t, double bar, int variants)`) returns `train |t| 1.9575 < 1.9600 for 1 variant(s)` for t = 1.9575 and bar = 1.96, never `1.96 < 1.96`. It returns `train |t| 1.50 < 1.96 for 1 variant(s)` when two decimals already differ, and `n/a` without a t. An interval bound in (−0.005, 0) prints with four decimals, never as `-0.00`.
+- source: docs/backlog/proposals/2026-12-18-analyst.md#6
+- added: 2026-12-18
+
+Why: D-010 §8 fixes the status rules before the first run. Aika reads the reason line in the report and in `docs/backtest/runs.md` to see why a rule is NOISE or CANDIDATE. `RuleStatus.java:79-80` prints the train |t| and the Bonferroni bar with `%.2f` (`fmt`, `:118-120`). A t just under the bar reads `train |t| 1.96 < 1.96`, a line that looks false and invites a "it passed" reading. `:89` prints an interval like `[-0.00, 0.41] includes 0` the same way. The decision itself is right; only the text hides it.
+
+Read `RuleStatus.of` and `RuleStatusTest`. Extract the train-bar text into the helper. Format with two decimals; if the two formatted numbers being compared are equal, format both with four. Apply the same rule to the interval bounds when a bound formats as `-0.00` or `0.00`. Do not change any threshold, comparison or status (D-005). New test file only.
+
+### AUTO-20261218-19 — The ATR label in the Claude prompt and the BUY prompt comes from AtrWindow.PERIOD
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/decision/ClaudePromptBuilder.java`, `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/test/java/io/github/signalbot/decision/AtrLabelPeriodTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.decision.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing decision and telegram test unchanged (`ClaudePromptGoldenTest` byte for byte, `ExecutionPromptFormatterTest` and `AddOnBuyPromptStopTest` with `ATR(14) 3.70`). The new test asserts the user prompt contains `"ATR(" + AtrWindow.PERIOD + "): "` and a BUY execution prompt with sizing contains `"ATR(" + AtrWindow.PERIOD + ") "`. `grep -rn '"ATR(14' adapters/src/main/java` prints nothing.
+- source: docs/backlog/proposals/2026-12-18-analyst.md#7
+- added: 2026-12-18
+
+Why: SB-956 (merged today, #468) moved the stop band in the system prompt to `StopPolicy.describe()` so that the prompt never repeats a rule's numbers by hand. The same prompt still writes the ATR period by hand: `ClaudePromptBuilder.java:57` (`"ATR(14): "`). So does the operator's BUY prompt: `ExecutionPromptFormatter.java:71` (`"ATR(14) "`). The period is `AtrWindow.PERIOD` (`AtrWindow.java:18`), the value `Atr` and the stop use. CLAUDE.md: "One business rule lives in one place (… ATR: `Atr`)". If the period is ever changed through a backtest (D-005), both labels would keep showing 14 while the number is from another period.
+
+Replace the two literals with `"ATR(" + AtrWindow.PERIOD + "): "` and `"ATR(" + AtrWindow.PERIOD + ") "`. The output stays the same today. Change nothing else. Comments and Javadoc mentioning ATR(14) may stay. New test file only.
