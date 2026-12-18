@@ -436,3 +436,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-20 ← issue#480#1 «A fired stop of a guard re-armed stop-only (inconsistent trailing state) is never deleted on retry»
 - accepted: AUTO-20261218-21 ← docs/backlog/tech-debt/2026-12-18-AUTO-20261128-1-2.md#1 «Keep the position_guards level scale (6) in one place»
 - left for Aika: docs/backlog/tech-debt/2026-12-18-AUTO-20261128-1-1.md#1 «Keep a fired guard's failed delete across a real process restart»: not size S
+- accepted: AUTO-20261218-22 ← docs/backlog/proposals/2026-12-18-user.md#1 «The "stop is not being checked" alert says which levels to watch by hand»
+- accepted: AUTO-20261218-23 ← docs/backlog/proposals/2026-12-18-user.md#2 «`/start` and `/help` answer with the list of commands»
+- accepted: AUTO-20261218-24 ← docs/backlog/proposals/2026-12-18-user.md#3 «After a restart, the bot says it is back, which stops are armed, and that a pending fill-price question is gone»

@@ -7628,3 +7628,60 @@ Why: `adapters/src/main/java/io/github/signalbot/trigger/ExitGuardHandler.java:5
 
 Expose the stored scale (or a `sameAtStoredScale(a, b)` helper) from `PositionGuardStore`, next to the SQL that
 depends on it, and have `ExitGuardHandler.FiredGuard.same` call it. No behaviour change.
+
+### AUTO-20261218-22 — The "stop is not being checked" alert says which levels to watch by hand
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/trigger/ExitGuard.java`, `application/src/test/java/io/github/signalbot/application/trigger/ExitGuardArmedLevelsTest.java`, `adapters/src/main/java/io/github/signalbot/trigger/SnapshotGuardPoller.java`, `adapters/src/test/java/io/github/signalbot/trigger/SnapshotGuardPollerLevelsTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.trigger.*' :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, every existing test unchanged (`SnapshotGuardPollerAlertTest` still finds `stop of AAPL is not being checked`, alert counts unchanged; `ExitGuardTest`, `TrailingExitTest`, `TrailingGapTest` unchanged); in the new adapter test, with `AAPL` armed by `arm("AAPL", 100, 200)` and a `null` snapshot, the alert text is exactly `the stop of AAPL is not being checked: no price from the market feed; watch it by hand. Levels: stop 100, take-profit 200`; armed by `armTrailing("AAPL", 96, new TrailingLevels(108, 2, 0.2))` and not activated: `… watch it by hand. Levels: stop 96, trailing starts at 108`; the same guard after `onPrice("AAPL", 110)` (activated, best 110): `… watch it by hand. Levels: stop 96, trailing exit below 108 (best 110 - 2)`; in the application test `armedLevels("MSFT")` is empty for a symbol never armed and after `disarm`
+- source: docs/backlog/proposals/2026-12-18-user.md#1
+- added: 2026-12-18
+
+Why: `SnapshotGuardPoller.java:86-87` tells me "watch it by hand" but not what to watch: the stop price lives only in memory in `ExitGuard` (`ExitGuard.java:31-33`, no public read of `stop`) and in the database. When the alert arrives I am on the phone with a broker app; I have no way to see the stop level from Telegram (/portfolio shows no stop: AUTO-20261206-1 is still todo), and an activated trailing exit level (`best − offset`, `ExitGuard.java:138`) is not visible anywhere at all.
+
+In `ExitGuard`, add a public nested record `ArmedLevels(BigDecimal stop, BigDecimal takeProfit, BigDecimal
+trailingActivation, BigDecimal trailingExit)` and a `synchronized Optional<ArmedLevels> armedLevels(String symbol)`:
+empty when not armed; `takeProfit` only for a fixed take-profit; `trailingActivation` only when trailing is armed and
+not activated; `trailingExit` only when activated. Compute `trailingExit` through a new private static helper that
+`onTrailingPrice` also uses for its `exitLevel` (`:138`), so the formula stays in one place. In
+`SnapshotGuardPoller.alertUnchecked`, append `. Levels: ` and the parts present, comma-separated, numbers as
+`toPlainString()` (as `ExitGuardHandler`'s alerts print prices); when `armedLevels` is empty append nothing. Do not
+change when the alert is sent, nor the first part of the text. No new `alert` call.
+
+### AUTO-20261218-23 — `/start` and `/help` answer with the list of commands
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotHelpTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, every existing telegram test unchanged; in the new test (bot built with a `JournalCommand`) the text `/help` and the text `/start` each get exactly `Commands:\n/portfolio — holdings, cash and total value\n/pnl — total, realized P&L today, open positions\n/journal — the last 10 trades with their reasons\nA trade prompt has two buttons: Executed (then reply with the fill price, or ok for the last price) and Skipped.`; with the bot built without a journal the `/journal` line is absent; `/foo` and plain text still get no reply (with nothing awaiting); after pressing Executed on a PENDING execution, `/help` answers and the next `151.5` still fills that execution
+- source: docs/backlog/proposals/2026-12-18-user.md#2
+- added: 2026-12-18
+
+Why: `SignalBotTelegramBot.java:148-160` answers only `/portfolio`, `/pnl` and `/journal`; everything else hits `default -> { /* ignore */ }`. The first thing a person does with a new Telegram bot is press START (which sends `/start`) or type `/help`, and here both get silence, so I cannot tell whether the bot is up or which commands exist. README lists only `/portfolio` and `/pnl` (`README.md:201`), and the Executed/fill-price flow is explained nowhere I can reach from the chat.
+
+Add `case "/start", "/help" ->` sending the text in `expect` (the `/journal` line only when `journal != null`; the
+`/journal` text says 10 because `JournalCommand.LAST` is 10 — use the constant, do not repeat the number). Leave the
+`default` branch as it is: AUTO-20261214-18 changes it for non-command text and its `expect` says `/foo` stays
+silent; this proposal keeps that. Decided without Aika: English only, like every other reply of the bot; undo by
+removing the case. Build the test like `SignalBotCommandWhileAwaitingTest` (spy bot, stubbed `execute`, mocked
+sender); no live Telegram call.
+
+### AUTO-20261218-24 — After a restart, the bot says it is back, which stops are armed, and that a pending fill-price question is gone
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/GuardLoader.java`, `adapters/src/test/java/io/github/signalbot/trigger/GuardLoaderRestartNoticeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, `TrailingRestartTest` and `ExitRestartTest` unchanged (they use the three-argument constructor, which sends nothing); in the new test, with stored guards AAPL (stop 96, trailing levels, not activated) and MSFT (stop 410, no trailing), `run(null)` calls `Notifier.alert("signal-bot", m)` exactly once with `m` = `restarted: 2 position guard(s) re-armed (AAPL stop 96, MSFT stop 410). If you pressed Executed before the restart and had not sent the price yet, press Executed again.`; with no stored guards `m` = `restarted: no position guards armed. If you pressed Executed before the restart and had not sent the price yet, press Executed again.`; a stored AAPL guard with an inconsistent trailing state appears as `AAPL stop 96 — trailing take-profit not restored, stop only`; a notifier whose `alert` throws does not make `run` throw and every guard is still armed; with no notifier bean nothing is sent and the INFO line is logged as today
+- source: docs/backlog/proposals/2026-12-18-user.md#3
+- added: 2026-12-18
+
+Why: the fill-price question lives only in memory (`SignalBotTelegramBot.java:239`, `awaitingPrice`), so after a restart the price I type next is ignored, and nothing tells me a restart happened: `GuardLoader.java:42` only logs `Re-armed N position guard(s)`. The one restart case that changes my protection — a trailing state that cannot be restored and falls back to stop only (`GuardLoader.java:58-61`) — is an ERROR log line I never see. A restart is rare, so one message per start costs nothing.
+
+Add an `@Autowired` constructor `GuardLoader(ExitGuard, PositionGuardStore, TrailingStateWriter,
+ObjectProvider<Notifier>)`; the existing one delegates with `null` (no notice). Collect one short part per loaded row
+(`<symbol> stop <stop.toPlainString()>`, plus the fallback suffix for the inconsistent case) and send the text in
+`expect` once after the loop, null-safe and inside a try/catch that only logs a WARN. Symbol argument
+`"signal-bot"` (the alert is about the bot, not a stock). Do not change how guards are armed, the order (`@Order(0)`),
+or what happens when `findAllGuards` throws. Decided without Aika: a notice on every start, even with no guards,
+because "the bot is back" is the information; undo by sending only when at least one guard exists.
