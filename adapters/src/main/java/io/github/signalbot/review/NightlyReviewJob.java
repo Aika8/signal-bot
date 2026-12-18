@@ -6,6 +6,7 @@ import io.github.signalbot.config.PortfolioProperties;
 import io.github.signalbot.config.PortfolioSource;
 import io.github.signalbot.config.TelegramProperties;
 import io.github.signalbot.domain.model.Action;
+import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.port.PortfolioReader;
 import io.github.signalbot.execution.ExecutionState;
 import io.github.signalbot.execution.LatencyStats;
@@ -48,6 +49,7 @@ import java.util.stream.Collectors;
  * e.g. after a Skipped or expired exit SELL, which disarms and deletes the guard.
  * AUTO-20261213-10: under a file or private portfolio source the summary starts with {@code Source: <SOURCE>} and the
  * held check is skipped, since stop guards are armed at paper fills only; PAPER output is unchanged.
+ * AUTO-20261128-2: the portfolio is read once per review and that snapshot feeds both the total and the held check.
  */
 @Component
 public class NightlyReviewJob {
@@ -127,8 +129,9 @@ public class NightlyReviewJob {
         String computed;
         String summary;
         try {
-            computed = heldWithoutStop() + tradesInR();
-            summary = buildSummary(today, dayStart, dayEnd) + computed;
+            Portfolio portfolio = portfolioReader.read();
+            computed = heldWithoutStop(portfolio) + tradesInR();
+            summary = buildSummary(today, dayStart, dayEnd, portfolio) + computed;
         } catch (RuntimeException e) {
             LOG.error("Nightly review for {} could not be built; nothing stored", today, e);
             send("Daily review " + today + " could not be built: " + reason(e) + ". Nothing stored; see the log.");
@@ -147,7 +150,7 @@ public class NightlyReviewJob {
         push(review);
     }
 
-    private String buildSummary(LocalDate day, Instant dayStart, Instant dayEnd) {
+    private String buildSummary(LocalDate day, Instant dayStart, Instant dayEnd, Portfolio portfolio) {
         List<Long> latencies = executionStore.latenciesBetween(dayStart, dayEnd);
         List<SlippageRow> slippage = executionStore.slippageBetween(dayStart, dayEnd);
         StringBuilder sb = new StringBuilder();
@@ -155,7 +158,7 @@ public class NightlyReviewJob {
             sb.append("Source: ").append(source).append('\n');
         }
         sb.append("Date: ").append(day).append('\n');
-        sb.append("Portfolio total: ").append(portfolioReader.read().totalValueKzt()).append(" KZT\n");
+        sb.append("Portfolio total: ").append(portfolio.totalValueKzt()).append(" KZT\n");
         sb.append("Realized P&L today: ").append(dailyPnl.realizedOn(day)).append(" KZT\n");
         sb.append("Fills: ").append(latencies.size())
                 .append(", EXPIRED: ").append(executionStore.countInStateBetween(ExecutionState.EXPIRED, dayStart, dayEnd))
@@ -179,7 +182,7 @@ public class NightlyReviewJob {
     }
 
     /** SB-035: held positions (quantity above zero) whose symbol has no stored guard, one line. */
-    private String heldWithoutStop() {
+    private String heldWithoutStop(Portfolio portfolio) {
         String prefix = "Held without a stop: ";
         if (source != PortfolioSource.PAPER) {
             return prefix + "not checked (portfolio source " + source
@@ -195,7 +198,7 @@ public class NightlyReviewJob {
             LOG.warn("Nightly review could not read the stored guards: {}", e.getMessage());
             return prefix + "not checked (guards unreadable)\n";
         }
-        String unguarded = portfolioReader.read().positions().stream()
+        String unguarded = portfolio.positions().stream()
                 .filter(p -> p.quantity() != null && p.quantity().signum() > 0)
                 .filter(p -> !guarded.contains(p.secCode()))
                 .map(p -> p.secCode() + " (qty " + p.quantity().stripTrailingZeros().toPlainString() + ")")
