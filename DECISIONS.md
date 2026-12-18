@@ -1214,3 +1214,7 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   handler or the trailing write keeps the WARN only, because the alert text says "no price from the market feed"
   and would be false there. Not taken: alert on every exception in the loop — misleading text. Undo: move the
   `alertUnchecked` call into the second catch of `SnapshotGuardPoller.poll` (решено без Aika)
+- AUTO-20261218-14: which Telegram chat ids start the bot. Choice: only an optionally negative whole number
+  (`-?[0-9]+`, untrimmed), checked in `TelegramStartupCheck` when Telegram is enabled. Not taken: also allow a
+  `@username` (the incoming-update guard can only compare numbers); leave it (button presses silently dropped).
+  Undo: delete the format check in `TelegramStartupCheck` (решено без Aika, analyst proposal 2026-12-18)
