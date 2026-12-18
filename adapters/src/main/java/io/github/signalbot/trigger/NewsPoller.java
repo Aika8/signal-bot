@@ -52,6 +52,11 @@ public class NewsPoller {
         for (String symbol : watchlist.symbols()) {
             try {
                 for (NewsItem item : feed.newsSince(symbol, since)) {
+                    if (item.headline() == null || item.headline().isBlank()) {
+                        LOG.warn("Skipping a {} news item without a headline (url {}, at {})",
+                                symbol, item.url(), item.ts());
+                        continue;
+                    }
                     String key = key(symbol, item);
                     if (!currentKeys.add(key) || previousKeys.contains(key)) {
                         LOG.debug("Skipping news already seen for {}: {}", symbol, item.headline());
