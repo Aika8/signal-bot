@@ -2,6 +2,9 @@ package io.github.signalbot.trigger;
 
 import io.github.signalbot.application.trigger.ExitGuard;
 import io.github.signalbot.application.trigger.ExitSignal;
+import io.github.signalbot.application.trigger.ExitType;
+import io.github.signalbot.application.trigger.TrailingLevels;
+import io.github.signalbot.application.trigger.TrailingSnapshot;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.model.Position;
@@ -11,13 +14,21 @@ import io.github.signalbot.domain.port.PortfolioReader;
 import io.github.signalbot.execution.ExecutionService;
 import io.github.signalbot.execution.ExecutionSource;
 import io.github.signalbot.persistence.PositionGuardStore;
+import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Acts on a protective exit: pushes an immediate Telegram alert and submits a
@@ -35,6 +46,45 @@ public class ExitGuardHandler {
     private final ExitGuard exitGuard;
     private final PositionGuardStore guardStore;
     private final ExecutionService executionService;
+    /**
+     * AUTO-20261128-1: symbols whose fired guard could not be deleted from storage, with the levels of that fired
+     * guard, so a retry deletes only that guard's row and never a newer one. In memory only (see the tech-debt note).
+     */
+    private final Map<String, FiredGuard> failedDeletes = new ConcurrentHashMap<>();
+
+    /**
+     * The levels a fired guard is recognised by in storage: its trailing levels (D-004) when it had them, else its
+     * stop when the stop is what fired ({@code null} when unknown, e.g. a fixed take-profit fired).
+     */
+    private record FiredGuard(TrailingLevels trailing, BigDecimal stop) {
+
+        /** The scale of the {@code position_guards} level columns. */
+        private static final int STORED_SCALE = 6;
+
+        boolean matches(StoredGuard row) {
+            if (trailing != null) {
+                return row.trailing() != null
+                        && same(trailing.activation(), row.trailing().activation())
+                        && same(trailing.offset(), row.trailing().offset())
+                        && same(trailing.spread(), row.trailing().spread());
+            }
+            return row.trailing() == null && (stop == null || same(stop, row.stop()));
+        }
+
+        /**
+         * Compares at the stored columns' scale ({@code NUMERIC(20, 6)}, V3 and V7): the in-memory levels are
+         * unrounded (e.g. a spread of {@code 0.1 × ATR} has 7 decimals) and Postgres rounds them half-up when it
+         * stores them, so an exact comparison would never recognise the fired guard's own row. Same reason as the
+         * {@code CAST(... AS NUMERIC(20, 6))} in {@code PositionGuardStore.saveTrailingState}.
+         */
+        private static boolean same(BigDecimal a, BigDecimal b) {
+            return a != null && b != null && stored(a).compareTo(stored(b)) == 0;
+        }
+
+        private static BigDecimal stored(BigDecimal v) {
+            return v.setScale(STORED_SCALE, RoundingMode.HALF_UP);
+        }
+    }
 
     public ExitGuardHandler(PortfolioReader portfolioReader, ObjectProvider<Notifier> notifier,
                             ExitGuard exitGuard, PositionGuardStore guardStore, ExecutionService executionService) {
@@ -47,13 +97,18 @@ public class ExitGuardHandler {
 
     public void handle(ExitSignal signal) {
         String symbol = signal.symbol();
+        FiredGuard firedGuard = firedGuard(signal);
         // Disarm so the level never re-fires until a new verdict re-arms it.
         exitGuard.disarm(symbol);
         try {
             guardStore.delete(symbol);
+            failedDeletes.remove(symbol);
         } catch (RuntimeException e) {
             // AUTO-20261127-5: a store outage must not silence a fired exit. The in-memory guard is disarmed;
-            // the stored row may re-arm on restart, but the alert and the SELL still go out now.
+            // the alert and the SELL still go out now. AUTO-20261128-1: the delete is remembered and retried on
+            // every guard tick, so the stored row is gone soon after the store recovers and does not re-arm the
+            // fired guard on a later restart.
+            failedDeletes.put(symbol, firedGuard);
             LOG.error("Exit {} for {}: deleting the stored guard failed; alerting anyway",
                     signal.type(), symbol, e);
         }
@@ -91,6 +146,63 @@ public class ExitGuardHandler {
             alertNoPrompt(symbol, "the SELL could not be created", e);
             throw e;
         }
+    }
+
+    /** AUTO-20261128-1: the levels of the guard that just fired, read before it is disarmed. */
+    private FiredGuard firedGuard(ExitSignal signal) {
+        TrailingLevels trailing = exitGuard.snapshot(signal.symbol()).map(TrailingSnapshot::levels).orElse(null);
+        BigDecimal stop = signal.type() == ExitType.EXIT_STOP ? signal.level() : null;
+        return new FiredGuard(trailing, stop);
+    }
+
+    /**
+     * AUTO-20261128-1: retries, on the guard tick (same delay as the snapshot poll), the stored-guard deletes that
+     * failed when their exit fired. A row is deleted only when it is still the fired guard's (same levels): a
+     * symbol armed again in memory, a row that is already gone, or a row a new fill wrote with other levels (also
+     * in the moment between a fill's store write and its in-memory arm) is forgotten, not deleted.
+     */
+    @Scheduled(fixedDelayString = "${signalbot.trigger.guard-snapshot-ms:30000}")
+    public void onTick() {
+        retryFailedDeletes();
+    }
+
+    /**
+     * AUTO-20261128-1: one retry round, as run by {@link #onTick()}.
+     *
+     * @return the symbols whose fired guard is still stored because the retry failed again
+     */
+    public synchronized Set<String> retryFailedDeletes() {
+        if (failedDeletes.isEmpty()) {
+            return Set.of();
+        }
+        Map<String, StoredGuard> stored;
+        try {
+            stored = new HashMap<>();
+            for (StoredGuard row : guardStore.findAllGuards()) {
+                stored.put(row.secCode(), row);
+            }
+        } catch (RuntimeException e) {
+            LOG.error("Fired guards {}: reading the stored guards failed; retrying on the next tick",
+                    failedDeletes.keySet(), e);
+            return Set.copyOf(failedDeletes.keySet());
+        }
+        Set<String> armed = exitGuard.armedSymbols();
+        for (Map.Entry<String, FiredGuard> entry : Map.copyOf(failedDeletes).entrySet()) {
+            String symbol = entry.getKey();
+            StoredGuard row = stored.get(symbol);
+            if (armed.contains(symbol) || row == null || !entry.getValue().matches(row)) {
+                failedDeletes.remove(symbol, entry.getValue());
+                continue;
+            }
+            try {
+                guardStore.delete(symbol);
+                failedDeletes.remove(symbol, entry.getValue());
+                LOG.info("Fired guard for {}: the stored row is deleted on retry", symbol);
+            } catch (RuntimeException e) {
+                LOG.error("Fired guard for {}: deleting the stored row failed again", symbol, e);
+            }
+        }
+        return Set.copyOf(failedDeletes.keySet());
     }
 
     /**
