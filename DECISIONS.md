@@ -1222,3 +1222,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   could throw half-way through the resample loop). Not taken: scale by the largest absolute value before summing —
   more code, and a resample could still fail at the edges; changing `Bootstrap` — outside the task's paths. Undo:
   delete the magnitude loop and the post-computation check in `SampleStats.of` (решено без Aika)
+- AUTO-20261218-13 — what a live SELL of a symbol held on a venue other than US or in a currency other than USD
+  does: rejected with the venue and currency in the reason (`LiveDecisionHandler`, SELL branch, after "nothing
+  held to sell"), because the SELL checks compare the USD market price with the row's avg entry in its own
+  currency. A `null` venue or currency is not rejected (a SELL lowers risk; only a known mismatch blocks it). Not
+  taken: price the SELL in the holding's currency through `FxConverter` (a new pricing rule); leave it as is (the
+  trade count and the holding period apply by chance). Undo: delete the check (решено без Aika)

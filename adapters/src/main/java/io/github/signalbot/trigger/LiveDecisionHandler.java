@@ -220,6 +220,14 @@ public class LiveDecisionHandler {
                     reject(verdict, "nothing held to sell");
                     return;
                 }
+                // AUTO-20261218-13: the SELL checks compare the USD market price with the held row's avg entry, which
+                // is in the row's own currency; a known non-US/USD holding is refused. Null venue/currency passes.
+                if ((held.venue() != null && held.venue() != LIVE_VENUE)
+                        || (held.priceCurrency() != null && held.priceCurrency() != LIVE_CCY)) {
+                    reject(verdict, "the live path trades US/USD only; " + symbol + " is held as " + held.venue()
+                            + "/" + held.priceCurrency());
+                    return;
+                }
                 // D-003 whole shares (AUTO-20261206-13): floor, never sell more than the model asked (D-009).
                 BigDecimal whole = verdict.quantity().setScale(0, RoundingMode.FLOOR);
                 if (whole.signum() <= 0) {
