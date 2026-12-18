@@ -1,11 +1,15 @@
 package io.github.signalbot.config;
 
+import io.github.signalbot.application.calendar.TradingDays;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.math.BigDecimal;
 
 /**
  * Trigger-engine tuning.
+ *
+ * <p>An earnings window above {@link TradingDays#MAX_TRADING_DAYS} is refused at startup: the 14-day horizon of
+ * {@link TradingDays} would silently cut it down to that maximum.
  *
  * @param dryRun                   increment 3: log triggers instead of calling Claude
  * @param priceMovePct             T1 threshold (0.03 == 3%)
@@ -24,4 +28,12 @@ public record TriggerProperties(
         int earningsWithinTradingDays,
         String newsPollCron,
         String earningsPollCron) {
+
+    public TriggerProperties {
+        if (earningsWithinTradingDays > TradingDays.MAX_TRADING_DAYS) {
+            throw new IllegalArgumentException("signalbot.trigger.earnings-within-trading-days must be <= "
+                    + TradingDays.MAX_TRADING_DAYS + " (the most trading days the 14-day horizon holds), was "
+                    + earningsWithinTradingDays);
+        }
+    }
 }
