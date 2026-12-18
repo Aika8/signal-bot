@@ -1214,3 +1214,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   handler or the trailing write keeps the WARN only, because the alert text says "no price from the market feed"
   and would be false there. Not taken: alert on every exception in the loop — misleading text. Undo: move the
   `alertUnchecked` call into the second catch of `SnapshotGuardPoller.poll` (решено без Aika)
+- AUTO-20261128-3: how should `SampleStats` handle finite inputs whose mean, std or t would overflow or underflow?
+  Choice: refuse with `IllegalArgumentException` when the computed mean, std or t is not finite, or std is 0 while
+  the values differ (the same contract as for NaN/∞ inputs). Not taken: scale by the largest absolute value before
+  summing — more code for magnitudes lab R-multiples never reach. Undo: delete the post-computation check in
+  `SampleStats.of` (решено без Aika)

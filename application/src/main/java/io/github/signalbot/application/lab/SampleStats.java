@@ -8,7 +8,9 @@ import java.util.OptionalDouble;
  *
  * <p>The t statistic is empty when it is not defined: fewer than two values, or no spread (all values equal). With
  * no values the mean and std are 0; with one value the mean is that value and the std is 0. NaN or infinite values
- * are refused (they would silently poison every figure).
+ * are refused (they would silently poison every figure), and so are finite values so extreme that a computed figure
+ * would not be: a sum or squares that overflow (mean or std infinite) or a spread that underflows to a std of 0
+ * while the values differ (t infinite).
  *
  * <p>Pure lab code: no framework, no I/O.
  */
@@ -27,7 +29,8 @@ public record SampleStats(int n, double mean, double std, OptionalDouble t) {
      * Computes the statistics of {@code xs} (two-pass: mean first, then the squared deviations from it).
      *
      * @throws NullPointerException     if {@code xs} is null
-     * @throws IllegalArgumentException if a value is NaN or infinite
+     * @throws IllegalArgumentException if a value is NaN or infinite, or the values are so extreme that the mean, std
+     *                                  or t would overflow or underflow
      */
     public static SampleStats of(double[] xs) {
         if (xs == null) {
@@ -58,6 +61,10 @@ public record SampleStats(int n, double mean, double std, OptionalDouble t) {
         }
         double std = Math.sqrt(squares / (n - 1));
         double t = mean / (std / Math.sqrt(n));
+        if (!Double.isFinite(mean) || !Double.isFinite(std) || std == 0.0 || !Double.isFinite(t)) {
+            throw new IllegalArgumentException("values too extreme for finite statistics: mean=" + mean
+                    + ", std=" + std + ", t=" + t);
+        }
         return new SampleStats(n, mean, std, OptionalDouble.of(t));
     }
 
