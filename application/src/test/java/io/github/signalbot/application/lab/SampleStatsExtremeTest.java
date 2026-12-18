@@ -2,6 +2,8 @@ package io.github.signalbot.application.lab;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -43,5 +45,53 @@ class SampleStatsExtremeTest {
         assertEquals(1e308, s.mean());
         assertEquals(0.0, s.std());
         assertTrue(s.t().isEmpty());
+    }
+    @Test
+    void valuesAtTheBoundsAndZeroAreComputed() {
+        SampleStats s = SampleStats.of(new double[] {1e120, -1e120, 1e-120, -1e-120, 0.0});
+
+        assertTrue(Double.isFinite(s.mean()));
+        assertTrue(Double.isFinite(s.std()) && s.std() > 0);
+        assertTrue(Double.isFinite(s.t().getAsDouble()));
+    }
+
+    @Test
+    void aTinyNonZeroValueBesideOthersIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> SampleStats.of(new double[] {0.0, 1e-150}));
+    }
+
+    @Test
+    void bootstrapRefusesAnExtremeSampleBeforeAnyDrawForEverySeed() {
+        // Review of PR #476: this sample used to pass the precheck and then fail on some resamples only.
+        double[] xs = new double[100];
+        xs[0] = 9e153;
+        xs[1] = -9e153;
+        for (long seed = 0; seed < 20; seed++) {
+            long s = seed;
+            assertThrows(IllegalArgumentException.class, () -> Bootstrap.meanInterval(xs, 0.95, 1000, s));
+        }
+    }
+
+    @Test
+    void everyResampleOfAnAcceptedSampleAtTheBoundsComputes() {
+        double[] xs = new double[100];
+        Arrays.fill(xs, 0.0);
+        xs[0] = 1e120;
+        xs[1] = -1e120;
+        xs[2] = 1e-120;
+        xs[3] = Math.nextUp(1e-120);
+        SampleStats.of(xs);
+        for (long seed = 0; seed < 20; seed++) {
+            Bootstrap.Interval interval = Bootstrap.meanInterval(xs, 0.95, 1000, seed);
+            assertTrue(Double.isFinite(interval.lo()) && Double.isFinite(interval.hi()));
+        }
+    }
+
+    @Test
+    void closeValuesAtTheUpperBoundKeepAFiniteT() {
+        SampleStats s = SampleStats.of(new double[] {1e120, Math.nextDown(1e120), 1e120});
+
+        assertTrue(s.std() > 0);
+        assertTrue(Double.isFinite(s.t().getAsDouble()));
     }
 }

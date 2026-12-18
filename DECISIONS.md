@@ -1215,7 +1215,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   and would be false there. Not taken: alert on every exception in the loop — misleading text. Undo: move the
   `alertUnchecked` call into the second catch of `SnapshotGuardPoller.poll` (решено без Aika)
 - AUTO-20261128-3: how should `SampleStats` handle finite inputs whose mean, std or t would overflow or underflow?
-  Choice: refuse with `IllegalArgumentException` when the computed mean, std or t is not finite, or std is 0 while
-  the values differ (the same contract as for NaN/∞ inputs). Not taken: scale by the largest absolute value before
-  summing — more code for magnitudes lab R-multiples never reach. Undo: delete the post-computation check in
-  `SampleStats.of` (решено без Aika)
+  Choice: refuse with `IllegalArgumentException` a sample whose values differ while one of them is neither 0 nor
+  within `[1e-120, 1e120]` in absolute value (`SampleStats.MIN_MAGNITUDE`/`MAX_MAGNITUDE`), plus a post-computation
+  safety net on a non-finite mean, std or t (the same contract as for NaN/∞ inputs). The bound is per value so every
+  `Bootstrap` resample of an accepted sample is accepted too (review of PR #476: a check on computed figures alone
+  could throw half-way through the resample loop). Not taken: scale by the largest absolute value before summing —
+  more code, and a resample could still fail at the edges; changing `Bootstrap` — outside the task's paths. Undo:
+  delete the magnitude loop and the post-computation check in `SampleStats.of` (решено без Aika)
