@@ -1203,3 +1203,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   the 8- and 9-argument constructors become package-private, unguarded, "tests only"; not taken: wait for Aika to
   requeue with `rewrites` (issue #277, option 1) — leaves the security gap open; drop the guard — the bot answers
   anyone; undo: revert the commit (решено без Aika, replaces AUTO-20261211-3 / AUTO-20261207-1)
+- AUTO-20261217-20: which "exception" alerts the operator that a stop is unchecked? Choice: only a failure of
+  `ContextAssembler.snapshot` itself (or a `null` snapshot / `null` last price); an exception later in the exit
+  handler or the trailing write keeps the WARN only, because the alert text says "no price from the market feed"
+  and would be false there. Not taken: alert on every exception in the loop — misleading text. Undo: move the
+  `alertUnchecked` call into the second catch of `SnapshotGuardPoller.poll` (решено без Aika)
