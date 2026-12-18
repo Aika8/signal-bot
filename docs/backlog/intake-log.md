@@ -439,3 +439,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-22 ← docs/backlog/proposals/2026-12-18-user.md#1 «The "stop is not being checked" alert says which levels to watch by hand»
 - accepted: AUTO-20261218-23 ← docs/backlog/proposals/2026-12-18-user.md#2 «`/start` and `/help` answer with the list of commands»
 - accepted: AUTO-20261218-24 ← docs/backlog/proposals/2026-12-18-user.md#3 «After a restart, the bot says it is back, which stops are armed, and that a pending fill-price question is gone»
+- accepted: AUTO-20261218-25 ← issue#484#1 «Pick the live-path position by venue and currency, not the first row with the symbol»
