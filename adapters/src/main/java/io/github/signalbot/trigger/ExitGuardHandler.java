@@ -18,6 +18,8 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Acts on a protective exit: pushes an immediate Telegram alert and submits a
@@ -35,6 +37,8 @@ public class ExitGuardHandler {
     private final ExitGuard exitGuard;
     private final PositionGuardStore guardStore;
     private final ExecutionService executionService;
+    /** AUTO-20261128-1: symbols whose fired guard could not be deleted from storage; retried later. */
+    private final Set<String> failedDeletes = ConcurrentHashMap.newKeySet();
 
     public ExitGuardHandler(PortfolioReader portfolioReader, ObjectProvider<Notifier> notifier,
                             ExitGuard exitGuard, PositionGuardStore guardStore, ExecutionService executionService) {
@@ -47,13 +51,17 @@ public class ExitGuardHandler {
 
     public void handle(ExitSignal signal) {
         String symbol = signal.symbol();
+        retryFailedDeletes();
         // Disarm so the level never re-fires until a new verdict re-arms it.
         exitGuard.disarm(symbol);
         try {
             guardStore.delete(symbol);
+            failedDeletes.remove(symbol);
         } catch (RuntimeException e) {
             // AUTO-20261127-5: a store outage must not silence a fired exit. The in-memory guard is disarmed;
-            // the stored row may re-arm on restart, but the alert and the SELL still go out now.
+            // the alert and the SELL still go out now. AUTO-20261128-1: the delete is remembered and retried
+            // (next exit, and before GuardLoader re-arms) so the stored row does not re-arm the fired guard.
+            failedDeletes.add(symbol);
             LOG.error("Exit {} for {}: deleting the stored guard failed; alerting anyway",
                     signal.type(), symbol, e);
         }
@@ -91,6 +99,33 @@ public class ExitGuardHandler {
             alertNoPrompt(symbol, "the SELL could not be created", e);
             throw e;
         }
+    }
+
+    /**
+     * AUTO-20261128-1: retries the stored-guard deletes that failed when their exit fired. A symbol armed again
+     * in the meantime (a new verdict re-armed it, so the stored row is the new guard's) is forgotten, not deleted.
+     *
+     * @return the symbols whose fired guard is still stored because the delete failed again
+     */
+    public Set<String> retryFailedDeletes() {
+        if (failedDeletes.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> armed = exitGuard.armedSymbols();
+        for (String symbol : Set.copyOf(failedDeletes)) {
+            if (armed.contains(symbol)) {
+                failedDeletes.remove(symbol);
+                continue;
+            }
+            try {
+                guardStore.delete(symbol);
+                failedDeletes.remove(symbol);
+                LOG.info("Fired guard for {}: the stored row is deleted on retry", symbol);
+            } catch (RuntimeException e) {
+                LOG.error("Fired guard for {}: deleting the stored row failed again", symbol, e);
+            }
+        }
+        return Set.copyOf(failedDeletes);
     }
 
     /**

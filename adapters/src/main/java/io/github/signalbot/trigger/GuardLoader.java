@@ -6,10 +6,13 @@ import io.github.signalbot.application.trigger.TrailingState;
 import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+
+import java.util.Set;
 
 /**
  * Re-arms the exit guard from the persisted levels on startup. A guard with trailing levels is restored with its
@@ -25,17 +28,35 @@ public class GuardLoader implements ApplicationRunner {
     private final ExitGuard exitGuard;
     private final PositionGuardStore guardStore;
     private final TrailingStateWriter trailingWriter;
+    private final ExitGuardHandler exitHandler;
 
     public GuardLoader(ExitGuard exitGuard, PositionGuardStore guardStore, TrailingStateWriter trailingWriter) {
+        this(exitGuard, guardStore, trailingWriter, null);
+    }
+
+    /**
+     * AUTO-20261128-1: with the exit handler, the stored guards of fired exits whose delete failed are deleted
+     * (retried) before re-arming, and never re-armed while their delete still fails.
+     */
+    @Autowired
+    public GuardLoader(ExitGuard exitGuard, PositionGuardStore guardStore, TrailingStateWriter trailingWriter,
+                       ExitGuardHandler exitHandler) {
         this.exitGuard = exitGuard;
         this.guardStore = guardStore;
         this.trailingWriter = trailingWriter;
+        this.exitHandler = exitHandler;
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        Set<String> fired = exitHandler == null ? Set.of() : exitHandler.retryFailedDeletes();
         int count = 0;
         for (StoredGuard row : guardStore.findAllGuards()) {
+            if (fired.contains(row.secCode())) {
+                LOG.warn("Guard {}: its exit already fired and the stored row could not be deleted; not re-armed",
+                        row.secCode());
+                continue;
+            }
             load(row);
             count++;
         }
