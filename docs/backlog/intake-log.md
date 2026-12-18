@@ -408,3 +408,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261217-36 ← docs/backlog/tech-debt/2026-12-17-SB-806-2.md#1 «Telegram enabled without a bot token or chat id should fail at startup»
 - accepted: AUTO-20261217-37 ← docs/backlog/tech-debt/2026-12-17-SB-806-3.md#1 «Alpaca or Finnhub enabled without its key should fail at startup, naming the property»
 - accepted: AUTO-20261217-38 ← docs/backlog/tech-debt/2026-12-17-SB-806-4.md#1 «Keep the Alpaca key and the Finnhub token out of the properties' toString»
+
+## 2026-12-18
+- left for Aika: issue#461#1 «Carry a proposal's `rewrites` field into the task it becomes»: path scripts/backlog/backlog.py is protected, visual, or build/test/contract configuration; path scripts/backlog/test_backlog_signalbot_rewrites_intake.py is protected, visual, or build/test/contract configuration
