@@ -433,3 +433,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-17 ← docs/backlog/proposals/2026-12-18-analyst.md#5 «Warn at an autonomous start when Telegram is off»
 - accepted: AUTO-20261218-18 ← docs/backlog/proposals/2026-12-18-analyst.md#6 «The backtest status reason never prints a comparison its rounding hides»
 - accepted: AUTO-20261218-19 ← docs/backlog/proposals/2026-12-18-analyst.md#7 «The ATR label in the Claude prompt and the BUY prompt comes from AtrWindow.PERIOD»
+- accepted: AUTO-20261218-20 ← issue#480#1 «A fired stop of a guard re-armed stop-only (inconsistent trailing state) is never deleted on retry»
