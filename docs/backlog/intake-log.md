@@ -420,3 +420,5 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-7 ← docs/backlog/tech-debt/2026-12-18-SB-808-7.md#1 «Fold the outcome-table completeness check into the message test»
 - accepted: AUTO-20261218-8 ← docs/backlog/tech-debt/2026-12-18-SB-808-8.md#1 «Mark the outcome-table key check as a fixture guard»
 - accepted: AUTO-20261218-9 ← issue#464#1 «Let the backtest's cash-net-of-fee estimate use BuySizing's share floor»
+- accepted: AUTO-20261218-10 ← docs/backlog/tech-debt/2026-12-18-SB-810-1.md#1 «Let the backtest take the daily P&L percent from RiskLimitEvaluator.dailyPnlPct»
+- accepted: AUTO-20261218-11 ← docs/backlog/tech-debt/2026-12-18-SB-810-2.md#1 «Compute "ATR as a percent of a price" in one place for the screener and the Claude prompt»
