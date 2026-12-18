@@ -12,6 +12,13 @@ public final class TradingDays {
     /** Dates further than this many calendar days ahead are never "within" any window. */
     private static final int HORIZON_CALENDAR_DAYS = 14;
 
+    /**
+     * The most trading days the 14-day horizon can hold: any 14 consecutive calendar days contain exactly 10
+     * weekdays. A window wider than this would silently act like this one, so configured windows above it are
+     * refused at startup (the trigger and risk properties records check it).
+     */
+    public static final int MAX_TRADING_DAYS = 10;
+
     private TradingDays() {
     }
 
