@@ -422,3 +422,5 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-9 ← issue#464#1 «Let the backtest's cash-net-of-fee estimate use BuySizing's share floor»
 - accepted: AUTO-20261218-10 ← docs/backlog/tech-debt/2026-12-18-SB-810-1.md#1 «Let the backtest take the daily P&L percent from RiskLimitEvaluator.dailyPnlPct»
 - accepted: AUTO-20261218-11 ← docs/backlog/tech-debt/2026-12-18-SB-810-2.md#1 «Compute "ATR as a percent of a price" in one place for the screener and the Claude prompt»
+- accepted: AUTO-20261218-12 ← issue#470#1 «Refuse a negative earnings-within-trading-days at startup»
+- left for Aika: issue#473#1 «Declare the source trees that file-reading tests scan as inputs of the application test task»: path application/build.gradle.kts is protected, visual, or build/test/contract configuration

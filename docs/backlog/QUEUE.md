@@ -7492,3 +7492,17 @@ Make `ScreenRule.percentOf` public with a scale argument (the screener keeps pas
 `ClaudePromptBuilder.atr` with scale 1 (adapters already depend on `application`). Prompt text and screener values stay
 byte-for-byte the same; if a fixture shows a one-digit difference from the changed rounding order, park instead of
 changing the fixture.
+
+### AUTO-20261218-12 — Refuse a negative earnings-within-trading-days at startup
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/TriggerProperties.java`, `adapters/src/test/java/io/github/signalbot/config/TriggerPropertiesNegativeWindowTest.java`
+- verify: `./gradlew build`
+- expect: green; `new TriggerProperties(..., -1, ...)` throws `IllegalArgumentException` naming `signalbot.trigger.earnings-within-trading-days` and the value; 0..10 still accepted; the new test failed before the fix
+- source: issue#470#1
+- added: 2026-12-18
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/config/TriggerProperties.java:32` — only values above `TradingDays.MAX_TRADING_DAYS` are refused; a negative window makes `TradingDays.withinTradingDays` false for every date (even today), silently switching T3 off while the config looks set, unlike `RiskProperties`, which refuses negatives (D-001); found by SB-954, reviewer, 2026-12-18
+
+Add a `< 0` check to the compact constructor of `TriggerProperties` with the same message style as `RiskProperties`. New test file only.
