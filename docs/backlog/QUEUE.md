@@ -8038,3 +8038,16 @@ and `fee = feeModel.compute(Venue.US, quantity, quantity × ref × fx).totalKzt(
 compute a fee or an FX conversion by hand: `FeeModel` and `FxConverter` are the one place (CLAUDE.md). Display only:
 nothing is stored and no sizing changes. Decided without Aika: "₸" like the 1R line of the same prompt; undo by
 passing `null` in the gateway.
+
+### AUTO-20261219-19 — Pin the cutoff of the series-alignment check in HistoryLoader
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderAlignmentCutoffTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.*'`
+- expect: green; the new test fails when the cutoff in `HistoryLoader.misalignment` is replaced by `Optional.empty()`
+- source: issue#520#1
+- added: 2026-12-19
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java` (`misalignment`) — the cutoff (earlier of the two stored last dates) is what keeps a symbol whose stored history already disagrees before that date from being skipped on every run, but no test pins it: replacing it with `Optional.empty()` keeps the whole `screen.backtest.*` suite green; found by AUTO-20261219-13, reviewer, 2026-12-19
+
+New test file only, built like `HistoryLoaderSeriesAlignmentTest` (MockRestServiceServer, `@TempDir` `HistoryStore`, the fixed clock). Store a symbol whose adjusted series has D1, D2 and whose raw series has D2 only (a day missing before the cutoff D2), answer both series with D3, and assert the symbol is written (D3 appended to both) and not in `Summary.skipped()`. Do not change production code.
