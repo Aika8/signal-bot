@@ -459,3 +459,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261219-13 ← docs/backlog/proposals/2026-12-19-analyst.md#1 «Skip a symbol whose adjusted and raw series would not cover the same dates after a load»
 - accepted: AUTO-20261219-14 ← docs/backlog/proposals/2026-12-19-analyst.md#2 «Treat a bar with a zero open, high, low or close as refused in the history loader»
 - accepted: AUTO-20261219-15 ← docs/backlog/proposals/2026-12-19-analyst.md#3 «A repeated bar date in one Alpaca series is a source failure naming the symbol, not an IllegalArgumentException from the store»
+- accepted: AUTO-20261219-16 ← docs/backlog/proposals/2026-12-19-user.md#1 «A refused fill reply says the trade is not in the paper wallet and what that means if it was made at the broker»
+- accepted: AUTO-20261219-17 ← docs/backlog/proposals/2026-12-19-user.md#2 «Pressing Executed on an execution that no longer waits says what its state means»
+- accepted: AUTO-20261219-18 ← docs/backlog/proposals/2026-12-19-user.md#3 «The BUY prompt shows what the trade costs in tenge, with the FX rate and the buy fee»
+- accepted: AUTO-20261219-19 ← issue#520#1 «Pin the cutoff of the series-alignment check in HistoryLoader»

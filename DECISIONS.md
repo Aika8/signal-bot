@@ -1289,3 +1289,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   2026-11-29); undo: drop the AUTO task. At this run `HistoryStore` and `HistoryStoreTest` were already on `main`,
   byte-identical to `claude/bt-019`, and the BT-019 bullet above was already present, so nothing was copied; this
   run only verified them with Gradle (16 tests green).
+- **AUTO-20261130-7** — SB-105: parked on the Maven outage, finished from `claude/sb-105` (решено без Aika,
+  summary 2026-11-29); undo: drop the AUTO task. The test and report from the branch were already on `main`
+  (identical, brought in by the intake commit 490c89e7); this run only compiled and ran them (28 tests, green).

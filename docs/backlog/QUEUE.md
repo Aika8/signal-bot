@@ -7977,3 +7977,77 @@ In `HistoryLoader.fetch`, after a bar maps without exception and `inWindow(bar.d
 Why: D-001 ("errors are not data") and the loader's own Javadoc say that anything wrong with an answer throws `SourceFailureException` (`HistoryLoader.java:51-53`). A repeated date is not checked in `fetch`: `HistoryLoader.java:246` adds each page's kept bars to the symbol's list, and the duplicate only surfaces later inside `HistoryStore.merge` (`HistoryStore.java:255`) as an `IllegalArgumentException("two bars for <date>")` that names neither the symbol nor the series nor Alpaca. Aika, running `history-load` by hand, sees a stack trace that points at the store instead of the source.
 
 In `HistoryLoader.fetch`, when adding `kept` to the symbol's list, check that no date is already present (a `Set<LocalDate>` per symbol, or compare after the sort); on a repeat throw `new SourceFailureException("alpaca", symbol + ": " + adjustment + " bars repeat " + date)`. Check only kept bars (inside the window); an old bar outside the window is dropped anyway. Do not change `HistoryStore`. New test file only; fixtures inline.
+
+### AUTO-20261219-16 — A refused fill reply says the trade is not in the paper wallet and what that means if it was made at the broker
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotRefusedFillNoteTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green, every existing test unchanged (`ExecutionResultMessageTest` still gets `Fill failed: no position to sell. Execution 42 marked FAILED; paper wallet unchanged.` from `message()`; `SignalBotFillFailureTest` still gets `Filled at 151.5.` exactly); in the new test, after pressing Executed on execution 7 and typing `95` with `executionService.fill(7, 95)` returning `FAILED` with detail `fill 95 at or below the stop 96`, the bot sends exactly `Fill failed: fill 95 at or below the stop 96. Execution 7 marked FAILED; paper wallet unchanged.\nNot booked: /portfolio, /pnl and the stops do not include this trade. If you already made it at your broker, your account and the bot now differ.`; the same text follows a FAILED result of `ok` (`fillAtLastPrice`); FILLED, NO_PRICE and NOT_PENDING replies are sent exactly as before
+- source: docs/backlog/proposals/2026-12-19-user.md#1
+- added: 2026-12-19
+
+Why: Executed means I already traded at my broker and now report the price (`SignalBotTelegramBot.java:237-238` asks "Reply with the fill price"). Five refusals can then turn my real trade into FAILED (`ExecutionService.java:305-309`, `:451-457`, `:498-504`, `:512-519`, `:553-558`), and the reply is only `Fill failed: <reason>. Execution 7 marked FAILED; paper wallet unchanged.` (`ExecutionResult.java:43-44`, sent at `SignalBotTelegramBot.java:202,219`). "Paper wallet unchanged" reads like "nothing happened", but I hold the shares and no stop watches them: the bot will never tell me to sell them.
+
+In `resolveFillPrice`, where the result is sent (both the `ok` branch and the typed-price branch), send
+`result.message() + "\n" + NOT_BOOKED` when `result.outcome() == Outcome.FAILED`, and `result.message()` otherwise.
+`NOT_BOOKED` is a private constant with the text in `expect`. Do not change `ExecutionResult.message()` (pinned
+exactly) nor `ExecutionService`. Not for AUTO mode (no broker trade behind an AUTO fill; the sweeper does not go
+through this method). Decided without Aika: one generic sentence for BUY and SELL, English like every other reply;
+undo by removing the constant. Build the test like `SignalBotFillFailureTest` (spy bot, mocked `ExecutionService`
+and `TelegramSender`); no live Telegram call.
+
+### AUTO-20261219-17 — Pressing Executed on an execution that no longer waits says what its state means
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotResolvedExecutionTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green, every existing test unchanged (`ExecutionResultMessageTest.java:37` still gets `Execution 42 is already EXPIRED; nothing changed.` from `message()`; `ExecutionServiceTest.java:145` still finds `already FILLED`); in the new test, pressing Executed on execution 7 whose `state` is `EXPIRED` sends exactly `Execution 7 is already EXPIRED; nothing changed.\nIt expired: nobody confirmed it before the timeout, so nothing was booked. A trade made at your broker after that is not in the paper wallet.`; `FAILED` adds `\nThe paper wallet refused the fill (the reason was in the reply to it); nothing was booked.`; `SKIPPED` adds `\nSkipped was pressed; nothing was booked.`; `FILLED` adds `\nIt is booked; see /portfolio.`; an unknown execution still gets `Execution 7 not found.` exactly; a NOT_PENDING result from a typed price or `ok` (the race with the sweeper) gets the same added line for its state
+- source: docs/backlog/proposals/2026-12-19-user.md#2
+- added: 2026-12-19
+
+Why: `SignalBotTelegramBot.java:233-236` answers `Execution 7 is already EXPIRED; nothing changed.` with the raw enum name. EXPIRED is the case that hurts: the prompt timed out (`EXECUTION_TIMEOUT`, `application.yml` `signalbot.execution`) while I was trading at my broker, and the reply does not tell me that my trade is now outside the paper wallet. FAILED and SKIPPED are not explained anywhere I can reach from the chat (README does not list the states; AUTO-20261207-15 is still todo).
+
+Add a private static `String stateNote(ExecutionState state)` returning the lines in `expect` (empty for PENDING
+and null). Use it in `handleCallback` after the existing `is already … nothing changed.` text, and in
+`resolveFillPrice` when `result.outcome() == Outcome.NOT_PENDING` (append to `result.message()`). Do not change
+`ExecutionResult.message()`. Do not print the timeout in minutes (the bot does not hold `ExecutionProperties`; adding
+it is a constructor change). If the first proposal above is merged first, keep its FAILED note for FAILED
+outcomes; this one only handles NOT_PENDING and the button path. Decided without Aika: English only; undo by
+removing `stateNote`. Test as `SignalBotFillFailureTest` does; no live Telegram call.
+
+### AUTO-20261219-18 — The BUY prompt shows what the trade costs in tenge, with the FX rate and the buy fee
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/BuyPromptCostLineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `ExecutionPromptFormatterTest` and `AddOnBuyPromptStopTest` unchanged (their overloads and the 4- and 5-argument gateway constructors send no cost line); in the new test, a gateway built with an `FxConverter` at usd-kzt 525 and a `FeeModel` at 0.005 USD/share + 1.00 USD/order prompting a BUY of AAPL x7 at ref 190 with sizing facts gets, right after the first line, `Cost ≈ 698 793 ₸ (7 × 190.00 USD at 525 ₸/USD + fee 543 ₸)`; the formatter with a `null` cost prints no such line; a SELL prompt never has it; an `FeeModel` that throws leaves the prompt without the line and the prompt is still sent
+- source: docs/backlog/proposals/2026-12-19-user.md#3
+- added: 2026-12-19
+
+Why: the prompt tells me the quantity and the reference price in dollars (`ExecutionPromptFormatter.java:53-54`) and 1R in tenge (`:76-80`), but never what I am about to spend. My broker account and the paper wallet are in tenge (`PaperWalletImpl.java:31-32`, `:98-100`: cost = qty × price × FX + fee), the FX rate is a configured number I never see, and the fee is invisible until after the fill (and only on /portfolio arithmetic). Before I press a real buy button I want "this is about 700 000 ₸".
+
+In `ExecutionPromptFormatter`, add an overload with two more arguments, `BigDecimal fxToKzt` and `BigDecimal
+buyFeeKzt`; when both are non-null and the action is BUY, add after the first line (before `Suggested limit`, which
+a BUY does not have) `Cost ≈ <qty × ref × fx + fee, whole tenge> ₸ (<qty> × <price(ref)> USD at <fx plain> ₸/USD + fee
+<fee whole tenge> ₸)`, using the existing `tenge` and `price` helpers. The existing overloads pass `null, null`. In
+`TelegramExecutionGateway`, add a constructor that also takes `FxConverter` and `FeeModel` and move `@Autowired` to
+it; the two existing constructors pass `null` for both. For a BUY with both present: `fx = fxConverter.rateOf(Ccy.USD)`
+and `fee = feeModel.compute(Venue.US, quantity, quantity × ref × fx).totalKzt()` (the live path is US/USD only,
+`LiveDecisionHandler` `LIVE_VENUE`/`LIVE_CCY`); a `RuntimeException` there logs a WARN and drops the line. Do not
+compute a fee or an FX conversion by hand: `FeeModel` and `FxConverter` are the one place (CLAUDE.md). Display only:
+nothing is stored and no sizing changes. Decided without Aika: "₸" like the 1R line of the same prompt; undo by
+passing `null` in the gateway.
+
+### AUTO-20261219-19 — Pin the cutoff of the series-alignment check in HistoryLoader
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderAlignmentCutoffTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.*'`
+- expect: green; the new test fails when the cutoff in `HistoryLoader.misalignment` is replaced by `Optional.empty()`
+- source: issue#520#1
+- added: 2026-12-19
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java` (`misalignment`) — the cutoff (earlier of the two stored last dates) is what keeps a symbol whose stored history already disagrees before that date from being skipped on every run, but no test pins it: replacing it with `Optional.empty()` keeps the whole `screen.backtest.*` suite green; found by AUTO-20261219-13, reviewer, 2026-12-19
+
+New test file only, built like `HistoryLoaderSeriesAlignmentTest` (MockRestServiceServer, `@TempDir` `HistoryStore`, the fixed clock). Store a symbol whose adjusted series has D1, D2 and whose raw series has D2 only (a day missing before the cutoff D2), answer both series with D3, and assert the symbol is written (D3 appended to both) and not in `Summary.skipped()`. Do not change production code.
