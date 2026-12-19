@@ -20,6 +20,10 @@ import java.util.TreeSet;
  * <p>The replacement is done <em>in place</em> in the lists the caller passes (and undone before returning), so a
  * rule that kept a reference to the full lists — instead of reading only its {@link RuleInput}s — sees the new bars
  * and is caught. The lists must therefore be modifiable (e.g. {@link ArrayList}).
+ *
+ * <p>Replacing keeps the dates, so it cannot catch a rule that peeks at whether a symbol keeps trading after the day
+ * (survivorship look-ahead). A second pass therefore removes every bar after the day from the caller's lists (and
+ * puts them back before returning): the candidates must not change either, and the rule must not throw.
  */
 public final class LookAheadCheck {
 
@@ -32,9 +36,11 @@ public final class LookAheadCheck {
      * @param raw      per symbol (the same symbols), the raw bars, oldest first, one per date, modifiable
      * @param day      the day the rule decides on
      * @param seed     seed of the random bars that replace every bar after {@code day}
-     * @throws AssertionError           if the candidates change when the bars after {@code day} are replaced (the
-     *                                  message names the symbol and the day), or if two runs on the same bars differ
-     * @throws IllegalArgumentException if the symbols of the two maps differ or a list cannot be modified
+     * @throws AssertionError           if the candidates change when the bars after {@code day} are replaced or
+     *                                  removed (the message names the symbol and the day), or if two runs on the same
+     *                                  bars differ
+     * @throws IllegalArgumentException if the symbols of the two maps differ or a list cannot be modified (or, for
+     *                                  the removal pass, shortened)
      */
     public static void assertNoLookAhead(EntryRule rule, Map<String, List<DailyBar>> adjusted,
                                          Map<String, List<DailyBar>> raw, LocalDate day, long seed) {
@@ -50,14 +56,15 @@ public final class LookAheadCheck {
         TreeSet<String> symbols = new TreeSet<>(adjusted.keySet());
 
         List<Candidate> expected = rank(rule, adjusted, raw, day);
-        List<Candidate> again = rank(rule, adjusted, raw, day);
-        if (!expected.equals(again)) {
+        List<Candidate> afterAll = rankWithFutureReplaced(rule, adjusted, raw, day, symbols, seed);
+        List<Candidate> again = rankWithFutureReplaced(rule, adjusted, raw, day, symbols, seed);
+        if (!afterAll.equals(again)) {
             throw new AssertionError("rule " + rule.id() + " is not deterministic on " + day
-                    + ": " + expected + " then " + again);
+                    + ": " + afterAll + " then " + again);
         }
 
-        List<Candidate> afterAll = rankWithFutureReplaced(rule, adjusted, raw, day, symbols, seed);
         if (expected.equals(afterAll)) {
+            assertNoPeekAtFutureExistence(rule, adjusted, raw, day, symbols, expected);
             return;
         }
         // name the symbol whose future alone changes the result; else the first candidate that differs
@@ -75,6 +82,75 @@ public final class LookAheadCheck {
         throw new AssertionError("look-ahead in rule " + rule.id() + " on " + day + ": candidates changed when the"
                 + " bars of " + culprit + " after " + day + " were replaced; before " + expected
                 + ", after " + afterAll);
+    }
+
+    /** The second pass: with every bar after {@code day} removed, the candidates must stay {@code expected}. */
+    private static void assertNoPeekAtFutureExistence(EntryRule rule, Map<String, List<DailyBar>> adjusted,
+                                                      Map<String, List<DailyBar>> raw, LocalDate day,
+                                                      TreeSet<String> symbols, List<Candidate> expected) {
+        Outcome withoutAll = rankWithFutureRemoved(rule, adjusted, raw, day, symbols);
+        if (withoutAll.sameAs(expected)) {
+            return;
+        }
+        // name the symbol whose truncation alone changes the result; else the first candidate that differs
+        String culprit = null;
+        for (String symbol : symbols) {
+            if (!rankWithFutureRemoved(rule, adjusted, raw, day, List.of(symbol)).sameAs(expected)) {
+                culprit = symbol;
+                break;
+            }
+        }
+        if (culprit == null) {
+            culprit = withoutAll.thrown() == null
+                    ? firstDifferingSymbol(expected, withoutAll.candidates())
+                    : "some symbol";
+        }
+        throw new AssertionError("look-ahead in rule " + rule.id() + " on " + day + ": candidates changed when the"
+                + " bars of " + culprit + " after " + day + " were removed (a peek at whether future bars exist);"
+                + " before " + expected + ", after " + withoutAll, withoutAll.thrown());
+    }
+
+    private static Outcome rankWithFutureRemoved(EntryRule rule, Map<String, List<DailyBar>> adjusted,
+                                                 Map<String, List<DailyBar>> raw, LocalDate day,
+                                                 Iterable<String> symbols) {
+        List<Removed> undo = new ArrayList<>();
+        try {
+            for (String symbol : symbols) {
+                removeAfter(adjusted.get(symbol), symbol, "adjusted", day, undo);
+                removeAfter(raw.get(symbol), symbol, "raw", day, undo);
+            }
+            try {
+                return new Outcome(rank(rule, adjusted, raw, day), null);
+            } catch (RuntimeException e) {
+                // the bars up to the day are unchanged, so a rule that now fails depended on the future
+                return new Outcome(null, e);
+            }
+        } finally {
+            for (int i = undo.size() - 1; i >= 0; i--) {
+                Removed r = undo.get(i);
+                r.list().addAll(r.from(), r.bars());
+            }
+        }
+    }
+
+    private static void removeAfter(List<DailyBar> bars, String symbol, String series, LocalDate day,
+                                    List<Removed> undo) {
+        int from = 0;
+        while (from < bars.size() && !bars.get(from).date().isAfter(day)) {
+            from++;
+        }
+        if (from == bars.size()) {
+            return;
+        }
+        List<DailyBar> tail = bars.subList(from, bars.size());
+        List<DailyBar> removed = List.copyOf(tail);
+        try {
+            tail.clear();
+        } catch (UnsupportedOperationException e) {
+            throw new IllegalArgumentException(
+                    "the " + series + " bars of " + symbol + " cannot be shortened; pass a modifiable list", e);
+        }
+        undo.add(new Removed(bars, from, removed));
     }
 
     private static List<Candidate> rankWithFutureReplaced(EntryRule rule, Map<String, List<DailyBar>> adjusted,
@@ -151,5 +227,21 @@ public final class LookAheadCheck {
     }
 
     private record Replaced(List<DailyBar> list, int index, DailyBar original) {
+    }
+
+    private record Removed(List<DailyBar> list, int from, List<DailyBar> bars) {
+    }
+
+    /** What a rule answered: its candidates, or the exception it threw. */
+    private record Outcome(List<Candidate> candidates, RuntimeException thrown) {
+
+        boolean sameAs(List<Candidate> expected) {
+            return thrown == null && expected.equals(candidates);
+        }
+
+        @Override
+        public String toString() {
+            return thrown == null ? String.valueOf(candidates) : "threw " + thrown;
+        }
     }
 }
