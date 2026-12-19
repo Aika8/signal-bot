@@ -1232,3 +1232,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   currency. A `null` venue or currency is not rejected (a SELL lowers risk; only a known mismatch blocks it). Not
   taken: price the SELL in the holding's currency through `FxConverter` (a new pricing rule); leave it as is (the
   trade count and the holding period apply by chance). Undo: delete the check (решено без Aika)
+- AUTO-20261219-2 — SB-955 / #467: Alpaca daily-bars transport failures propagate as `RestClientException`
+  (retried), malformed Alpaca bodies are not retried; the live BUY rejection text is unchanged (решено без Aika,
+  summary 2026-12-18); undo: revert

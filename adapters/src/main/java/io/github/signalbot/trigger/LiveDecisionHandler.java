@@ -44,6 +44,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -301,7 +302,7 @@ public class LiveDecisionHandler {
             try {
                 List<DailyBar> bars = history.dailyBars(symbol, AtrWindow.BARS);
                 atr = AtrWindow.atr(bars);
-            } catch (SourceFailureException e) {
+            } catch (SourceFailureException | RestClientException e) {
                 LOG.warn("Price history failed for {}: {}", symbol, e.getMessage());
                 reject(verdict, "no ATR: price history failed (" + describe(e) + ")");
                 return;
