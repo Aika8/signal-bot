@@ -1,0 +1,243 @@
+package io.github.signalbot.screen.backtest;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.resilience4j.retry.annotation.Retry;
+import io.github.signalbot.backtest.AlpacaAssetsMapper;
+import io.github.signalbot.backtest.HistoryStore;
+import io.github.signalbot.domain.model.DailyBar;
+import io.github.signalbot.domain.port.SourceFailureException;
+import io.github.signalbot.market.AlpacaBarsMapper;
+import io.github.signalbot.market.AlpacaBarsQuery;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.SortedMap;
+import java.util.SortedSet;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Supplier;
+
+/**
+ * Loads both price series of the whole tradable list into the {@link HistoryStore} (D-010 §6). Run by Aika with her
+ * own Alpaca keys, never by an agent or a test (tests use a mock server).
+ *
+ * <p>It reads the assets list ({@link AlpacaAssetsMapper}), then, per chunk of {@value AlpacaBarsQuery#MAX_SYMBOLS}
+ * symbols in sorted order, the multi-symbol daily bars ({@link AlpacaBarsQuery.MultiSymbol}) twice — split-adjusted
+ * and raw — following {@code next_page_token} until it is absent. A chunk starts at the earliest last stored date
+ * of its symbols (either series), or {@link #FIRST_DATE} for a symbol with nothing stored, so the 100-session rules
+ * have history when training starts in 2016. Only bars newer than each series' last stored date are appended, and a
+ * bar dated today (America/New_York) or later is dropped: it may be the still-open session. A symbol with nothing
+ * new is not written at all.
+ *
+ * <p>A bar that {@link DailyBar} refuses skips that symbol for this run — neither series is written — and the symbol
+ * is listed in {@link Summary#skipped()}. Anything else that is wrong with an answer throws
+ * {@link SourceFailureException} (D-001); chunks already written stay written, so a rerun resumes.
+ *
+ * <p>A {@code @Component} of the {@code screen} package, so only the {@code screen} CLI context sees it. The HTTP
+ * calls live in {@link AlpacaRequests}, a separate bean, so that its {@code @Retry(name = "alpaca")} goes through the
+ * Spring proxy.
+ */
+@Component
+public class HistoryLoader {
+
+    /** First date loaded for a symbol with no stored bars (D-010 §6). */
+    public static final LocalDate FIRST_DATE = LocalDate.of(2015, 1, 1);
+
+    private static final String SOURCE = "alpaca";
+
+    /**
+     * What a load did.
+     *
+     * @param listed  symbols on the assets list
+     * @param written symbols that got new bars
+     * @param skipped symbols skipped because {@link DailyBar} refused one of their bars, with the reason
+     */
+    public record Summary(int listed, SortedSet<String> written, SortedMap<String, String> skipped) {
+        public Summary {
+            written = Collections.unmodifiableSortedSet(new TreeSet<>(written));
+            skipped = Collections.unmodifiableSortedMap(new TreeMap<>(skipped));
+        }
+    }
+
+    /** The two Alpaca calls of the loader; a bean of its own so that {@code @Retry} applies to each request. */
+    @Component
+    public static class AlpacaRequests {
+
+        private final RestClient trading;
+        private final RestClient data;
+
+        public AlpacaRequests(RestClient alpacaTradingRestClient, RestClient alpacaDataRestClient) {
+            this.trading = alpacaTradingRestClient;
+            this.data = alpacaDataRestClient;
+        }
+
+        /** {@code GET /v2/assets?status=active&asset_class=us_equity} on the trading API. */
+        @Retry(name = "alpaca")
+        public JsonNode assets() {
+            return trading.get()
+                    .uri(b -> b.path("/v2/assets")
+                            .queryParam("status", "active")
+                            .queryParam("asset_class", "us_equity")
+                            .build())
+                    .retrieve()
+                    .body(JsonNode.class);
+        }
+
+        /** One page of multi-symbol daily bars on the data API. */
+        @Retry(name = "alpaca")
+        public JsonNode bars(AlpacaBarsQuery.MultiSymbol query) {
+            return data.get()
+                    .uri(query::uri)
+                    .retrieve()
+                    .body(JsonNode.class);
+        }
+    }
+
+    private final AlpacaRequests requests;
+    private final Supplier<HistoryStore> store;
+    private final Clock clock;
+    private final AlpacaAssetsMapper assetsMapper = new AlpacaAssetsMapper();
+    private final AlpacaBarsMapper barsMapper = new AlpacaBarsMapper();
+
+    /** The store is opened at its default root on the first load, so wiring the CLI never touches it. */
+    @Autowired
+    public HistoryLoader(AlpacaRequests requests) {
+        this(requests, HistoryStore::atDefaultRoot, Clock.systemUTC());
+    }
+
+    HistoryLoader(AlpacaRequests requests, Supplier<HistoryStore> store, Clock clock) {
+        this.requests = Objects.requireNonNull(requests, "requests");
+        this.store = Objects.requireNonNull(store, "store");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /** Loads everything new for every listed symbol. */
+    public Summary load() {
+        HistoryStore history = store.get();
+        LocalDate today = LocalDate.now(clock.withZone(AlpacaBarsQuery.NEW_YORK));
+        List<String> symbols = List.copyOf(assetsMapper.toSymbols(requests.assets()));
+        SortedSet<String> written = new TreeSet<>();
+        SortedMap<String, String> skipped = new TreeMap<>();
+        for (int from = 0; from < symbols.size(); from += AlpacaBarsQuery.MAX_SYMBOLS) {
+            List<String> chunk = symbols.subList(from, Math.min(symbols.size(), from + AlpacaBarsQuery.MAX_SYMBOLS));
+            loadChunk(history, chunk, today, written, skipped);
+        }
+        return new Summary(symbols.size(), written, skipped);
+    }
+
+    private void loadChunk(HistoryStore history, List<String> chunk, LocalDate today,
+                           SortedSet<String> written, SortedMap<String, String> skipped) {
+        Map<String, Optional<LocalDate>> lastAdjusted = new HashMap<>();
+        Map<String, Optional<LocalDate>> lastRaw = new HashMap<>();
+        LocalDate start = null;
+        for (String symbol : chunk) {
+            Optional<LocalDate> adjusted = history.lastDate(symbol, HistoryStore.Series.ADJUSTED);
+            Optional<LocalDate> raw = history.lastDate(symbol, HistoryStore.Series.RAW);
+            lastAdjusted.put(symbol, adjusted);
+            lastRaw.put(symbol, raw);
+            LocalDate symbolStart = adjusted.isEmpty() || raw.isEmpty() ? FIRST_DATE
+                    : (adjusted.get().isBefore(raw.get()) ? adjusted.get() : raw.get());
+            if (start == null || symbolStart.isBefore(start)) {
+                start = symbolStart;
+            }
+        }
+        Map<String, String> refused = new HashMap<>();
+        Map<String, List<DailyBar>> adjusted =
+                fetch(chunk, start, AlpacaBarsQuery.ADJUSTMENT, today, lastAdjusted, refused);
+        Map<String, List<DailyBar>> raw =
+                fetch(chunk, start, AlpacaBarsQuery.RAW_ADJUSTMENT, today, lastRaw, refused);
+        for (String symbol : chunk) {
+            if (refused.containsKey(symbol)) {
+                skipped.put(symbol, refused.get(symbol));
+                continue;
+            }
+            List<DailyBar> newAdjusted = adjusted.getOrDefault(symbol, List.of());
+            List<DailyBar> newRaw = raw.getOrDefault(symbol, List.of());
+            if (newAdjusted.isEmpty() && newRaw.isEmpty()) {
+                continue;
+            }
+            history.append(symbol, newAdjusted, newRaw);
+            written.add(symbol);
+        }
+    }
+
+    /**
+     * All pages of one series for a chunk: per symbol, the bars after its last stored date and before today. A
+     * symbol with a bar {@link DailyBar} refuses goes into {@code refused} instead.
+     */
+    private Map<String, List<DailyBar>> fetch(List<String> chunk, LocalDate start, String adjustment, LocalDate today,
+                                              Map<String, Optional<LocalDate>> last, Map<String, String> refused) {
+        Set<String> requested = new HashSet<>(chunk);
+        Map<String, List<DailyBar>> result = new HashMap<>();
+        Set<String> tokens = new HashSet<>();
+        String token = null;
+        do {
+            JsonNode body = requests.bars(AlpacaBarsQuery.multi(chunk, start, adjustment, token));
+            if (body == null || !body.isObject()) {
+                throw new SourceFailureException(SOURCE, "multi-symbol bars body is missing or not an object");
+            }
+            JsonNode bars = body.path("bars");
+            if (bars.isObject()) {
+                for (Iterator<Map.Entry<String, JsonNode>> it = bars.fields(); it.hasNext(); ) {
+                    Map.Entry<String, JsonNode> entry = it.next();
+                    String symbol = entry.getKey();
+                    if (!requested.contains(symbol)) {
+                        throw new SourceFailureException(SOURCE, "bars for '" + symbol + "', which was not requested");
+                    }
+                    if (refused.containsKey(symbol)) {
+                        continue;
+                    }
+                    ObjectNode single = JsonNodeFactory.instance.objectNode();
+                    single.set("bars", entry.getValue());
+                    List<DailyBar> mapped;
+                    try {
+                        mapped = barsMapper.toBars(symbol, single);
+                    } catch (SourceFailureException e) {
+                        if (!(e.getCause() instanceof IllegalArgumentException)) {
+                            throw e;   // a malformed field, not a bar DailyBar refuses (D-001)
+                        }
+                        refused.put(symbol, adjustment + ": " + e.getMessage());
+                        result.remove(symbol);
+                        continue;
+                    }
+                    Optional<LocalDate> after = last.get(symbol);
+                    List<DailyBar> kept = result.computeIfAbsent(symbol, s -> new ArrayList<>());
+                    for (DailyBar bar : mapped) {
+                        if (bar.date().isBefore(today) && (after.isEmpty() || bar.date().isAfter(after.get()))) {
+                            kept.add(bar);
+                        }
+                    }
+                }
+            } else if (!bars.isMissingNode() && !bars.isNull()) {
+                throw new SourceFailureException(SOURCE, "'bars' of a multi-symbol answer is not an object");
+            }
+            JsonNode next = body.path("next_page_token");
+            if (next.isMissingNode() || next.isNull()) {
+                token = null;
+            } else if (!next.isTextual() || next.asText().isEmpty()) {
+                throw new SourceFailureException(SOURCE, "next_page_token is not a token: " + next);
+            } else {
+                token = next.asText();
+                if (!tokens.add(token)) {
+                    throw new SourceFailureException(SOURCE, "next_page_token repeats: " + token);
+                }
+            }
+        } while (token != null);
+        return result;
+    }
+}
