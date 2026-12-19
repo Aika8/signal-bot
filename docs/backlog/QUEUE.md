@@ -7780,3 +7780,16 @@ What to do:
 Why: `adapters/src/main/java/io/github/signalbot/market/AlpacaPriceHistory.java:53-56` — after AUTO-20261219-2, a body Jackson cannot read fails inside `RestClient.body(JsonNode.class)` as a `RestClientException` (`RestClientException`/`HttpMessageNotReadableException` cause), which the `alpaca` retry does not ignore. So a non-transient malformed body is retried 3× and counts towards the `alpaca` circuit breaker, unlike malformed bodies the mapper catches. This is not a regression (it was retried before as well). Found by AUTO-20261219-2, reviewer, 2026-12-19
 
 Only for the unreadable-body case (a `RestClientException` whose cause chain contains `HttpMessageNotReadableException`/`JsonProcessingException`, not an `HttpStatusCodeException` or `ResourceAccessException`), rethrow it as `SourceFailureException("alpaca", …, e)` in each of the three Alpaca adapters. Every other `RestClientException` must still propagate so that it gets retried. If you need a shared helper, make it one small static method in the `market` package, not one per class. Do not change `application.yml`.
+
+### AUTO-20261219-4 — Refresh the stale code pointers in the SB-042 FX plan (sizing line, wallet lines, exit path, test counts)
+- status: todo
+- size: S
+- paths: `docs/fx-source.md`, `docs/backlog/tech-debt/2026-11-28-SB-042-1.md`
+- verify: `! grep -nE 'LiveDecisionHandler.java:288|PaperWalletImpl.java:90|ExitGuardHandler.java:62-70|Five existing tests|six existing tests' docs/fx-source.md docs/backlog/tech-debt/2026-11-28-SB-042-1.md`
+- expect: rc=0; the files cite the lines as they are on main (BUY sizing `fx.rateOf(LIVE_CCY)` in `LiveDecisionHandler.java`, the `fx.toKzt` calls in `PaperWalletImpl.java`, the "(position not checked)" path in `ExitGuardHandler.java`) or name the method instead of a line, and say that every existing test constructing `FxConverter`/`LiveDecisionHandler` must compile untouched instead of giving a count; no other text changes
+- source: issue#497#1
+- added: 2026-12-19
+
+Why: `docs/fx-source.md` cites `LiveDecisionHandler.java:288` (now l.381), `PaperWalletImpl.java:90,111,113` (now 98,119,121), `ExitGuardHandler.java:62-70` (now l.141/247), and "five"/"six" existing tests where ~37 construct `FxConverter`; found by the deep review of PR #492 (AUTO-20261129-1), 2026-12-19. Complements issue #496 (the l.159 pointer).
+
+Documentation only: change the pointers and the counts, nothing else in the plan.
