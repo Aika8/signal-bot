@@ -103,6 +103,30 @@ class HistoryLoaderZeroPriceTest {
     }
 
     @Test
+    void aZeroCloseOnlyInTheRawSeriesSkipsTheSymbolAndNamesSeriesDateAndField() {
+        HistoryStore store = new HistoryStore(root);
+        expectAssets(List.of("AAA", "ZZZ"));
+        String good = "\"AAA\":[" + bar("2026-11-24", "5") + "]";
+        expectBars(good + ",\"ZZZ\":[" + bar("2026-11-23", "8") + "," + bar("2026-11-24", "8") + "]",
+                good + ",\"ZZZ\":[" + bar("2026-11-23", "8") + "," + bar("2026-11-24", "8", "9", "0", "0", 1000)
+                        + "]");
+
+        HistoryLoader.Summary summary = loader(store).load();
+
+        data.verify();
+        assertEquals(Set.of("ZZZ"), summary.skipped().keySet());
+        String reason = summary.skipped().get("ZZZ");
+        assertTrue(reason.startsWith("raw: zero "), reason);
+        assertTrue(reason.contains("close"), reason);
+        assertTrue(reason.contains("2026-11-24"), reason);
+        assertEquals(Set.of("AAA"), summary.written());
+        assertEquals(List.of(daily("2026-11-24", "5")), store.adjusted("AAA"));
+        assertEquals(List.of(daily("2026-11-24", "5")), store.raw("AAA"));
+        assertTrue(store.adjusted("ZZZ").isEmpty(), "a skipped symbol writes neither");
+        assertTrue(store.raw("ZZZ").isEmpty());
+    }
+
+    @Test
     void aZeroOpenInTheSplitSeriesSkipsTheSymbol() {
         assertSplitZeroSkips(bar("2026-11-24", "0", "9", "0", "5", 1000), "open");
     }

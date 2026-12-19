@@ -1292,3 +1292,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - **AUTO-20261130-7** — SB-105: parked on the Maven outage, finished from `claude/sb-105` (решено без Aika,
   summary 2026-11-29); undo: drop the AUTO task. The test and report from the branch were already on `main`
   (identical, brought in by the intake commit 490c89e7); this run only compiled and ran them (28 tests, green).
+- **AUTO-20261219-14** — where a bar with a zero open, high, low or close is refused: (a) in `HistoryLoader`, as
+  a refused bar inside the window (the symbol is skipped and listed, D-010 §6) — chosen; (b) in `DailyBar` — not
+  taken, it would also change the live path's bars, ATR and the screener; (c) in `PriceScale`/`Simulation` by
+  skipping the day — not taken, it hides a data error inside the run. Zero volume stays allowed (a halted day).
+  Undo: delete the zero check in `HistoryLoader.fetch`.
