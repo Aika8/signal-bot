@@ -1282,3 +1282,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   `IllegalStateException`; Spring uses the new constructor taking `HistoryLoader`; (7) no `RiskLimits` properties
   exist (`RiskLimits.defaults()`), so only `FxProperties` and `PaperWalletProperties` are enabled. Not taken:
   exit code 1 (indistinguishable from a crash); a CLI-parsing library (new dependency). Undo: `Commands.dispatch`.
+- **AUTO-20261130-7** — SB-105: parked on the Maven outage, finished from `claude/sb-105` (решено без Aika,
+  summary 2026-11-29); undo: drop the AUTO task. The test and report from the branch were already on `main`
+  (identical, brought in by the intake commit 490c89e7); this run only compiled and ran them (28 tests, green).
