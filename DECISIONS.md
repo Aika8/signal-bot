@@ -1292,3 +1292,7 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - **AUTO-20261130-7** — SB-105: parked on the Maven outage, finished from `claude/sb-105` (решено без Aika,
   summary 2026-11-29); undo: drop the AUTO task. The test and report from the branch were already on `main`
   (identical, brought in by the intake commit 490c89e7); this run only compiled and ran them (28 tests, green).
+- **AUTO-20261130-8** — SB-106: parked on the Maven outage, finished from `claude/sb-106` (решено без Aika, summary
+  2026-11-29); undo: drop the AUTO task. At this run `FinnhubMalformedTest` and `reports/SB-106.md` were already on
+  `main`, byte-identical to `claude/sb-106`, so nothing was copied; this run only verified them with Gradle (35 tests
+  green, no production code changed).
