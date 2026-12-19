@@ -5,6 +5,7 @@ import io.github.signalbot.application.trigger.ExitSignal;
 import io.github.signalbot.application.trigger.ExitType;
 import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.application.trigger.TrailingSnapshot;
+import io.github.signalbot.application.trigger.TrailingState;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.model.Position;
@@ -68,7 +69,23 @@ public class ExitGuardHandler {
                         && same(trailing.offset(), row.trailing().offset())
                         && same(trailing.spread(), row.trailing().spread());
             }
-            return row.trailing() == null && (stop == null || same(stop, row.stop()));
+            if (row.trailing() == null) {
+                return stop == null || same(stop, row.stop());
+            }
+            // AUTO-20261218-20: GuardLoader arms a row with an inconsistent trailing state as stop-only, so its fired
+            // guard has no trailing levels while the row still has them. Recognise it by its stop, but only when the
+            // row's trailing state is that inconsistent one: a new fill's trailing row (consistent state) stays.
+            return stop != null && same(stop, row.stop()) && inconsistentTrailingState(row);
+        }
+
+        /** The same check {@code GuardLoader} falls back to stop-only on (the {@link TrailingState} invariants). */
+        private static boolean inconsistentTrailingState(StoredGuard row) {
+            try {
+                new TrailingState(row.best(), row.activated());
+                return false;
+            } catch (IllegalArgumentException e) {
+                return true;
+            }
         }
 
         /**

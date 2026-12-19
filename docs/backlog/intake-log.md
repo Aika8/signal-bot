@@ -441,3 +441,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261218-24 ← docs/backlog/proposals/2026-12-18-user.md#3 «After a restart, the bot says it is back, which stops are armed, and that a pending fill-price question is gone»
 - accepted: AUTO-20261218-25 ← issue#484#1 «Pick the live-path position by venue and currency, not the first row with the symbol»
 - accepted: AUTO-20261218-26 ← issue#486#1 «Refuse a Telegram chat id with leading zeros, -0 or outside the long range at startup»
+
+## 2026-12-19
+- accepted: AUTO-20261219-1 ← issue#489#1 «Decide whether the live single-symbol cap counts the symbol's rows on every venue»
+- accepted: AUTO-20261219-2 ← docs/backlog/proposals/2026-12-19-summary.md#1 «Let Alpaca daily-bars transport failures reach the retry and stop retrying malformed Alpaca bodies»
