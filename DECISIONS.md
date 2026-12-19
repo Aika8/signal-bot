@@ -1228,3 +1228,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   currency. A `null` venue or currency is not rejected (a SELL lowers risk; only a known mismatch blocks it). Not
   taken: price the SELL in the holding's currency through `FxConverter` (a new pricing rule); leave it as is (the
   trade count and the holding period apply by chance). Undo: delete the check (решено без Aika)
+- AUTO-20261218-25 — which row the live path uses when a symbol is held on several venues: the US/USD row first,
+  then a row whose venue and currency are each US/USD or `null`, and only then the first row (`LiveDecisionHandler.
+  findPosition`), so the SELL and BUY venue/currency checks and the SELL quantity no longer depend on the order of
+  the portfolio rows. The middle tier keeps a US/USD row ahead of a `US`/`null` one, which the BUY check would
+  refuse. Not taken: sum the quantities of all rows (mixes currencies and venues); reject any symbol held twice
+  (blocks a legitimate US SELL). Undo: restore the `findFirst` body (решено без Aika)

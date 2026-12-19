@@ -483,14 +483,33 @@ public class LiveDecisionHandler {
                 sellRealizesGain);
     }
 
+    /**
+     * The row of {@code symbol} the live path acts on (AUTO-20261218-25): with the symbol held on several venues, the
+     * US/USD row first, then a row whose venue and currency are US/USD or unknown, and only then the first row — so
+     * the venue/currency checks and the SELL quantity do not depend on the order of the portfolio rows.
+     */
     private static Position findPosition(Portfolio portfolio, String symbol) {
         if (portfolio == null) {
             return null;
         }
-        return portfolio.positions().stream()
-                .filter(p -> symbol.equals(p.secCode()))
-                .findFirst()
-                .orElse(null);
+        Position first = null;
+        Position unknown = null;
+        for (Position p : portfolio.positions()) {
+            if (!symbol.equals(p.secCode())) {
+                continue;
+            }
+            if (p.venue() == LIVE_VENUE && p.priceCurrency() == LIVE_CCY) {
+                return p;
+            }
+            if (unknown == null && (p.venue() == null || p.venue() == LIVE_VENUE)
+                    && (p.priceCurrency() == null || p.priceCurrency() == LIVE_CCY)) {
+                unknown = p;
+            }
+            if (first == null) {
+                first = p;
+            }
+        }
+        return unknown != null ? unknown : first;
     }
 
     /** No verdict is built: log at ERROR and tell the operator, never fall back to HOLD. */
