@@ -7936,3 +7936,44 @@ Remember per symbol that a full fetch from 2015 already came back empty, for exa
 Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java` `refusedDate` — a second copy of `AlpacaBarsMapper.date`; if one changes, the refusal window and the kept-bar window disagree; found by AUTO-20261219-10, reviewer, 2026-12-19
 
 Expose the mapper's bar-date reading (e.g. a public `barDate(symbol, JsonNode bar)`) and call it from `HistoryLoader.refusedDate`; delete the copy. Existing loader tests must stay green unchanged.
+
+### AUTO-20261219-13 — Skip a symbol whose adjusted and raw series would not cover the same dates after a load
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderSeriesAlignmentTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.*'`
+- expect: green, `HistoryLoaderTest` and `HistoryLoaderOldRefusedBarTest` unchanged. In the new test (built like `HistoryLoaderTest`: `MockRestServiceServer`, a `@TempDir` `HistoryStore`, the fixed clock), with two listed symbols: `AAA`, whose split answer has bars on D1, D2, D3 and whose raw answer has D1 and D3 only, is not written (neither file exists or changes) and `Summary.skipped()` holds `AAA` with a reason that names the first date only one series has (D2) and which series lacks it; `BBB`, whose two answers agree, is written as today. A third case: `CCC` already stored with the adjusted series one day further than the raw one (adjusted to D2, raw to D1, as an interrupted earlier run leaves it) gets raw D2 and both D3 appended and is not skipped. The first case fails before the fix.
+- source: docs/backlog/proposals/2026-12-19-analyst.md#1
+- added: 2026-12-19
+- priority: bug
+
+Why: D-010 §4 converts between the two series with "a scale (raw ÷ adjusted close of the day)", and `PriceScale` throws when either series lacks the day (`application/.../backtest/PriceScale.java:124`, "no … bar on"). `Simulation` calls it on every entry, exit and mark (`Simulation.java:246`, `:293`, `:352`), so one stored day missing from one series aborts the whole backtest run with an `IllegalArgumentException`, not a skipped symbol. BT-021 (merged today, #499) writes whatever each answer holds: `HistoryLoader.java:178` appends `newAdjusted` and `newRaw` without comparing their dates, and nothing else in the loader or `HistoryStore.append` (`HistoryStore.java:147`) checks it. Decided without Aika: what the loader does when the two answers disagree on dates; options (a) skip the symbol for this run and list it, like a refused bar (D-010 §6), (b) write the dates both series have and drop the rest, (c) write as today and let the backtest fail; chosen (a) because it is the rule D-010 §6 already uses for bad data, stores nothing that breaks the scale, and the summary shows it. Undo by deleting the check.
+
+Read `HistoryLoader.loadChunk` and `fetch`, and `HistoryStore.bars(symbol, series)`. In `loadChunk`, after the refused check and before `history.append`, compute for each series the dates the store would hold after the append **after a cutoff**, where the cutoff is the earlier of the two stored last dates (no cutoff when either is empty): stored dates of that series after the cutoff, plus the new bars' dates. If the two date sets differ, put the symbol in `skipped` with a reason like `adjusted and raw differ: 2026-11-25 only in adjusted` and do not append. The cutoff keeps an interrupted earlier run (one file written, the other not, `HistoryStore.append` writes them one after the other) from skipping the symbol forever. Do not change `HistoryStore`, `PriceScale`, `Simulation`, the request or the window rules. `DECISIONS.md` is not in this task's paths, so write the decision (question, choice, options not taken) in the PR body. New test file only; add fixtures inline in the test (JSON strings), not under `src/test/resources`.
+
+### AUTO-20261219-14 — Treat a bar with a zero open, high, low or close as refused in the history loader
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderZeroPriceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.*'`
+- expect: green, `HistoryLoaderTest` and `HistoryLoaderOldRefusedBarTest` unchanged. In the new test (built like `HistoryLoaderOldRefusedBarTest`), a symbol whose raw answer has one bar with `"c": 0` dated inside the window is not written and is listed in `Summary.skipped()` with a reason that names the series, the date and the zero field; the same for a zero `o`, `h` or `l` in the split series; a zero-price bar dated before the symbol's last stored date is ignored and the newer bars are appended (the same window as the refusal rule of AUTO-20261219-10). Another symbol of the chunk is written as today. The first case fails before the fix.
+- source: docs/backlog/proposals/2026-12-19-analyst.md#2
+- added: 2026-12-19
+- priority: bug
+
+Why: `DailyBar` refuses only negative prices (`domain/.../model/DailyBar.java:61`, `price.signum() < 0`), so a bar with a 0 price passes the loader's refusal rule (`HistoryLoader.java:231`) and is stored. The backtest cannot use it: `PriceScale` throws `IllegalStateException` "adjusted close is zero" / "raw close is zero" (`PriceScale.java:107`, `:115`), and `Simulation` asks for the scale on each day a position is held (`Simulation.java:293`, `:352`), so one such bar of a held symbol aborts the run. A zero price is not a real trade on a listed US equity; it is a data error. Decided without Aika: where a zero price is refused; options (a) in the loader, as a refused bar (skip the symbol, listed), (b) in `DailyBar` (also changes the live path's bars, ATR and the screener), (c) in `PriceScale`/`Simulation` by skipping the day; chosen (a) because it touches only the offline loader, follows D-010 §6 ("a bar that `DailyBar` refuses skips that symbol"), and is the easiest to undo. Undo by deleting the check.
+
+In `HistoryLoader.fetch`, after a bar maps without exception and `inWindow(bar.date(), today, after)` holds, if any of `open`, `high`, `low`, `close` has `signum() == 0`, set `refusal = adjustment + ": zero <field> on " + bar.date()` and `break`, exactly like the existing refused-bar path below it. A zero-price bar outside the window is ignored like any other old bar. Zero volume is allowed (a halted day). Do not change `DailyBar`, `AlpacaBarsMapper`, `PriceScale` or `Simulation`. Write the decision in the PR body. New test file only; fixtures inline in the test.
+
+### AUTO-20261219-15 — A repeated bar date in one Alpaca series is a source failure naming the symbol, not an IllegalArgumentException from the store
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderRepeatedDateTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.*'`
+- expect: green, existing loader tests unchanged. In the new test, the split answer for `AAA` returns the bar of D2 on page 1 and again on page 2 (two pages linked by `next_page_token`); `load()` throws `SourceFailureException` whose message names `AAA`, the date and the series (`split`), and nothing is written for `AAA` or for any symbol of a later chunk. The same bar repeated inside one page gives the same exception. Today the test sees an `IllegalArgumentException("two bars for …")` from `HistoryStore`. The new test fails before the fix.
+- source: docs/backlog/proposals/2026-12-19-analyst.md#3
+- added: 2026-12-19
+
+Why: D-001 ("errors are not data") and the loader's own Javadoc say that anything wrong with an answer throws `SourceFailureException` (`HistoryLoader.java:51-53`). A repeated date is not checked in `fetch`: `HistoryLoader.java:246` adds each page's kept bars to the symbol's list, and the duplicate only surfaces later inside `HistoryStore.merge` (`HistoryStore.java:255`) as an `IllegalArgumentException("two bars for <date>")` that names neither the symbol nor the series nor Alpaca. Aika, running `history-load` by hand, sees a stack trace that points at the store instead of the source.
+
+In `HistoryLoader.fetch`, when adding `kept` to the symbol's list, check that no date is already present (a `Set<LocalDate>` per symbol, or compare after the sort); on a repeat throw `new SourceFailureException("alpaca", symbol + ": " + adjustment + " bars repeat " + date)`. Check only kept bars (inside the window); an old bar outside the window is dropped anyway. Do not change `HistoryStore`. New test file only; fixtures inline.
