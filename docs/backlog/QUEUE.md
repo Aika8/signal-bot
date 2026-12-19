@@ -7896,3 +7896,43 @@ Aika's environment setting after checking the real NBK format.
 Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java:146` — `history.lastDate(symbol, …)` throws `IllegalArgumentException` ("not a storable symbol") for a symbol outside `HistoryStore`'s pattern. That aborts the whole load, and every rerun stops at the same chunk, so later chunks never load. Found by BT-021, reviewer, 2026-12-19
 
 In `HistoryLoader.load`, before chunking, drop any symbol `HistoryStore` would refuse and put it in `skipped` with the reason. Do not request bars for it. Do not add a second symbol pattern: expose the store's check (e.g. a public `HistoryStore.isStorable`) and use it.
+
+### AUTO-20261219-10 — Apply the loader's "newer than last stored date" filter before judging a symbol refused
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderOldRefusedBarTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.HistoryLoaderOldRefusedBarTest'`
+- expect: green; a stored symbol whose answer contains a bar `DailyBar` refuses, dated on or before its last stored date, still gets its new valid bars appended and is not listed in `Summary.skipped`. The new test failed before the fix
+- source: issue#505#1
+- added: 2026-12-19
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java:204-213` — the whole page of a symbol is mapped, and a refusal skips the symbol, before the date filter drops bars it already has. A refused old bar re-fetched only because another symbol in the chunk forces an earlier start then blocks every future update of an already-stored symbol. Found by BT-021, reviewer, 2026-12-19
+
+Filter each symbol's raw JSON bars by date (after its last stored date and before today) before building `DailyBar`s, or catch the refusal per bar and ignore it when the bar would be filtered out anyway.
+
+### AUTO-20261219-11 — Stop re-downloading a whole chunk from 2015 for a listed symbol that has no stored bars
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderEmptySymbolTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.HistoryLoaderEmptySymbolTest'`
+- expect: green; with `MockRestServiceServer`: a chunk where every symbol but one has bars stored up to D, and the one has none because Alpaca returned none on the previous run, requests from D on the second run, not from 2015-01-01. The new test failed before the fix
+- source: issue#504#1
+- added: 2026-12-19
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java:150-153` — a symbol with either series empty sets the chunk start to `FIRST_DATE`. A listed symbol Alpaca has no bars for, or one refused on every run, is never stored, so every later run downloads its whole chunk of 100 symbols, both series, from 2015 again (about 30 pages instead of 1). The loop is unthrottled and `retry.alpaca` allows 3 attempts, so this makes rate-limit aborts likely. Found by BT-021, reviewer, 2026-12-19
+
+Remember per symbol that a full fetch from 2015 already came back empty, for example with a marker in the history store or a symbol list kept beside it. Alternatively, fetch symbols with nothing stored in a chunk of their own, so they do not drag the stored symbols' chunk back to 2015. Needs a D-NNN-free choice recorded under "Backlog run".
+
+### AUTO-20261219-12 — Read a refused bar's date through AlpacaBarsMapper instead of a copy in HistoryLoader
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/market/AlpacaBarsMapper.java`, `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/market/AlpacaBarsMapperBarDateTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.AlpacaBarsMapperBarDateTest' --tests 'io.github.signalbot.screen.backtest.HistoryLoader*'`
+- expect: green; `HistoryLoader` has no own `OffsetDateTime.parse` of `t`; the new test pins the mapper's public date reading (RFC 3339 → UTC date)
+- source: issue#508#1
+- added: 2026-12-19
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java` `refusedDate` — a second copy of `AlpacaBarsMapper.date`; if one changes, the refusal window and the kept-bar window disagree; found by AUTO-20261219-10, reviewer, 2026-12-19
+
+Expose the mapper's bar-date reading (e.g. a public `barDate(symbol, JsonNode bar)`) and call it from `HistoryLoader.refusedDate`; delete the copy. Existing loader tests must stay green unchanged.

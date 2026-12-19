@@ -1258,3 +1258,16 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - BT-013: parked on the Maven outage, finished from `claude/bt-013` (решено без Aika, summary 2026-11-29); undo: drop
   the AUTO task. (AUTO-20261130-3: `FeeModelFees`, its test and the BT-013 bullet above had already reached `main`
   unchanged with #455; this run only re-ran the verify and the build.)
+- **BT-021** — Details of `HistoryLoader` the task leaves open. Choices: (1) a bar dated today (America/New_York)
+  or later is dropped, as `AlpacaPriceHistory` does: with no `end` Alpaca may return the still-open session, and an
+  append-only loader would keep that partial bar forever; (2) the chunk's start is the earliest last date over
+  **both** series of its symbols (inclusive, so the overlapping bar is fetched; "newer than the last date" is applied
+  per series), 2015-01-01 when a symbol lacks either series; (3) a refused bar in either series skips the symbol for
+  both series; "refused" means the `DailyBar` constructor threw (the mapper's `SourceFailureException` caused by an
+  `IllegalArgumentException`) — a missing or malformed field, bars for an unrequested symbol, or a repeating
+  `next_page_token` still throw (D-001); (4) the two Alpaca calls live in a nested bean
+  `HistoryLoader.AlpacaRequests` so that `@Retry(name = "alpaca")` applies per request through the proxy (a
+  self-call would bypass it); (5) the store is opened (`HistoryStore.atDefaultRoot()`) on the first `load()`, not at
+  wiring, so the screener's startup never depends on the data directory; (6) pages ask for `limit=10000`, `sort=asc`.
+  Not taken: retrying the whole load (one flaky request would restart thousands); skipping any malformed symbol
+  (hides a broken answer). Undo: `HistoryLoader.fetch` / `AlpacaBarsQuery.MultiSymbol`.
