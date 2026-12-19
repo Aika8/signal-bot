@@ -1271,3 +1271,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   wiring, so the screener's startup never depends on the data directory; (6) pages ask for `limit=10000`, `sort=asc`.
   Not taken: retrying the whole load (one flaky request would restart thousands); skipping any malformed symbol
   (hides a broken answer). Undo: `HistoryLoader.fetch` / `AlpacaBarsQuery.MultiSymbol`.
+- SB-104: parked on the Maven outage, finished from `claude/sb-104` (решено без Aika, summary 2026-11-29); undo: drop
+  the AUTO task. (AUTO-20261130-6: the branch's `FeeModelEdgeTest` and report were already on `main` unchanged via
+  SB-808 #457, so only the verify run and the report's result line were added.)
