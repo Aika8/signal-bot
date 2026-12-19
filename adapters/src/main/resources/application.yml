@@ -74,7 +74,9 @@ resilience4j:
   retry:
     instances:
       telegram: { max-attempts: 3, wait-duration: 500ms, enable-exponential-backoff: true, exponential-backoff-multiplier: 2 }
-      alpaca:   { max-attempts: 3, wait-duration: 500ms, enable-exponential-backoff: true, exponential-backoff-multiplier: 2 }
+      # A malformed Alpaca body (SourceFailureException from the mappers) is not transient; transport errors still retry.
+      alpaca:   { max-attempts: 3, wait-duration: 500ms, enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
+                  ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }
       # A malformed Finnhub body (SourceFailureException from the mappers) is not transient: don't burn quota retrying it.
       finnhub:  { max-attempts: 3, wait-duration: 1s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
                   ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }

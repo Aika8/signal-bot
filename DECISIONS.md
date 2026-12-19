@@ -1252,3 +1252,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   never an automatic fallback), keyed vendors (no keys). Undo: delete `docs/fx-source.md`, and drop the
   AUTO tasks intake made from the tech-debt file (or pick another source there).
 - **AUTO-20261129-1** — SB-042 alert text: source `fx`, step 4 checks 'contains `no FX rate read yet`' (решено без Aika, summary 2026-11-28); undo: edit the two lines
+- AUTO-20261219-2 — SB-955 / #467: Alpaca daily-bars transport failures propagate as `RestClientException`
+  (retried), malformed Alpaca bodies are not retried; the live BUY rejection text is unchanged (решено без Aika,
+  summary 2026-12-18); undo: revert

@@ -5,12 +5,10 @@ import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
 import io.github.signalbot.domain.model.DailyBar;
 import io.github.signalbot.domain.port.PriceHistory;
-import io.github.signalbot.domain.port.SourceFailureException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 import java.time.Clock;
 import java.util.List;
@@ -50,16 +48,12 @@ public class AlpacaPriceHistory implements PriceHistory {
             throw new IllegalArgumentException("count must be positive: " + count);
         }
         AlpacaBarsQuery query = AlpacaBarsQuery.of(symbol, count, clock);
-        JsonNode body;
-        try {
-            body = data.get()
-                    .uri(query::uri)
-                    .retrieve()
-                    .body(JsonNode.class);
-        } catch (RestClientException e) {
-            throw new SourceFailureException(AlpacaBarsMapper.SOURCE,
-                    symbol + ": daily bars request failed: " + e.getMessage(), e);
-        }
+        // A transport failure (timeout, reset, 5xx) propagates as RestClientException so the "alpaca" retry
+        // sees it; only a malformed body becomes SourceFailureException (from the mapper), which is not retried.
+        JsonNode body = data.get()
+                .uri(query::uri)
+                .retrieve()
+                .body(JsonNode.class);
         return mapper.completedBars(symbol, body, query.today(), count);
     }
 }
