@@ -1,6 +1,7 @@
 package io.github.signalbot.screen;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.github.signalbot.application.screen.ScreenRule;
 import io.github.signalbot.config.FinnhubProperties;
 import io.github.signalbot.domain.model.DailyBar;
 import io.github.signalbot.domain.model.EarningsEvent;
@@ -24,8 +25,8 @@ import java.util.List;
 @Component
 public class ScreenRunner implements CommandLineRunner {
 
-    /** Completed daily bars per symbol: enough for ADV and Wilder's ATR(14). */
-    static final int BARS = 60;
+    /** Completed daily bars per symbol: the screen rule's own count (D-010 §7), never a second number. */
+    static final int BARS = ScreenRule.BARS;
 
     private record Row(String symbol, BigDecimal price, BigDecimal adv, BigDecimal atr, String earnings, boolean pass) {
     }
