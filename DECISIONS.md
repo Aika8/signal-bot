@@ -1218,3 +1218,17 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   (`-?[0-9]+`, untrimmed), checked in `TelegramStartupCheck` when Telegram is enabled. Not taken: also allow a
   `@username` (the incoming-update guard can only compare numbers); leave it (button presses silently dropped).
   Undo: delete the format check in `TelegramStartupCheck` (решено без Aika, analyst proposal 2026-12-18)
+- AUTO-20261128-3: how should `SampleStats` handle finite inputs whose mean, std or t would overflow or underflow?
+  Choice: refuse with `IllegalArgumentException` a sample whose values differ while one of them is neither 0 nor
+  within `[1e-120, 1e120]` in absolute value (`SampleStats.MIN_MAGNITUDE`/`MAX_MAGNITUDE`), plus a post-computation
+  safety net on a non-finite mean, std or t (the same contract as for NaN/∞ inputs). The bound is per value so every
+  `Bootstrap` resample of an accepted sample is accepted too (review of PR #476: a check on computed figures alone
+  could throw half-way through the resample loop). Not taken: scale by the largest absolute value before summing —
+  more code, and a resample could still fail at the edges; changing `Bootstrap` — outside the task's paths. Undo:
+  delete the magnitude loop and the post-computation check in `SampleStats.of` (решено без Aika)
+- AUTO-20261218-13 — what a live SELL of a symbol held on a venue other than US or in a currency other than USD
+  does: rejected with the venue and currency in the reason (`LiveDecisionHandler`, SELL branch, after "nothing
+  held to sell"), because the SELL checks compare the USD market price with the row's avg entry in its own
+  currency. A `null` venue or currency is not rejected (a SELL lowers risk; only a known mismatch blocks it). Not
+  taken: price the SELL in the holding's currency through `FxConverter` (a new pricing rule); leave it as is (the
+  trade count and the holding period apply by chance). Undo: delete the check (решено без Aika)
