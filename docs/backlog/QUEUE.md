@@ -7713,3 +7713,16 @@ When several positions share the symbol, prefer the row whose venue is `US` and 
 Why: `adapters/src/main/java/io/github/signalbot/config/TelegramStartupCheck.java:25` — `-?[0-9]+` accepts non-canonical numbers, but `SignalBotTelegramBot.java:133` compares the string with `Long.toString()` of the update's chat id, so `TELEGRAM_CHAT_ID=042` still sends verdicts and drops every button press (the AUTO-20261218-14 failure mode); found by AUTO-20261218-14, reviewer, 2026-12-18
 
 Only accept a chat id that is equal to `Long.toString(Long.parseLong(value))` (catch the parse failure → the same IllegalStateException message). Do not change the bot, notifier, gateway or properties. New test file only; the token must never appear in the message.
+
+### AUTO-20261219-1 — Decide whether the live single-symbol cap counts the symbol's rows on every venue
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionCapAcrossVenuesTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*'`
+- expect: green, existing trigger tests unchanged; the new test pins the chosen rule for AAPL held as KASE_GLOBAL/KZT plus US/USD
+- source: issue#489#1
+- added: 2026-12-19
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:378-381` — `size` passes only one row's `marketValueKzt` (the row `findPosition` picks) as `heldKzt` to `BuySizing`, so the same issuer held on another venue does not count toward the 2 % single-symbol cap and the cap can understate exposure; found by AUTO-20261218-25, reviewer, 2026-12-19
+
+This is a risk-rule question (D-003/D-010 sizing): whether the cap should sum all rows of the symbol across venues needs a decision from Aika before any code changes. If the decision is to sum, add a D-NNN entry first, then sum `marketValueKzt` over every row of the symbol in `size`, and add a new test.
