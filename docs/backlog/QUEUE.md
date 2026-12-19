@@ -7767,3 +7767,16 @@ What to do:
    live BUY rejection text is unchanged (решено без Aika, summary 2026-12-18); undo: revert". Do not touch any
    `D-NNN` entry.
 7. In the PR description say that it replaces SB-955; issue #467 can be closed after the merge.
+
+### AUTO-20261219-3 — Treat an unparseable Alpaca body as a SourceFailureException so the alpaca retry does not repeat it
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/market/AlpacaPriceHistory.java`, `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java`, `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketClock.java`, `adapters/src/test/java/io/github/signalbot/market/AlpacaUnparseableBodyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.AlpacaUnparseableBodyTest' && ./gradlew build`
+- expect: green, 0 skipped; `AlpacaUnparseableBodyTest` (`MockRestServiceServer`): a 200 with a body that is not JSON (e.g. `<html>`) on the bars, snapshot and clock requests gives `SourceFailureException`, while a 5xx or I/O failure still gives `RestClientException`; the test fails before the fix; every existing test unchanged and green
+- source: issue#493#1
+- added: 2026-12-19
+
+Why: `adapters/src/main/java/io/github/signalbot/market/AlpacaPriceHistory.java:53-56` — after AUTO-20261219-2, a body Jackson cannot read fails inside `RestClient.body(JsonNode.class)` as a `RestClientException` (`RestClientException`/`HttpMessageNotReadableException` cause), which the `alpaca` retry does not ignore. So a non-transient malformed body is retried 3× and counts towards the `alpaca` circuit breaker, unlike malformed bodies the mapper catches. This is not a regression (it was retried before as well). Found by AUTO-20261219-2, reviewer, 2026-12-19
+
+Only for the unreadable-body case (a `RestClientException` whose cause chain contains `HttpMessageNotReadableException`/`JsonProcessingException`, not an `HttpStatusCodeException` or `ResourceAccessException`), rethrow it as `SourceFailureException("alpaca", …, e)` in each of the three Alpaca adapters. Every other `RestClientException` must still propagate so that it gets retried. If you need a shared helper, make it one small static method in the `market` package, not one per class. Do not change `application.yml`.
