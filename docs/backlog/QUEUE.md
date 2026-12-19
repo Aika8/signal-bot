@@ -7767,3 +7767,118 @@ What to do:
    live BUY rejection text is unchanged (решено без Aika, summary 2026-12-18); undo: revert". Do not touch any
    `D-NNN` entry.
 7. In the PR description say that it replaces SB-955; issue #467 can be closed after the merge.
+
+### AUTO-20261219-3 — Treat an unparseable Alpaca body as a SourceFailureException so the alpaca retry does not repeat it
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/market/AlpacaPriceHistory.java`, `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketDataFeed.java`, `adapters/src/main/java/io/github/signalbot/market/AlpacaMarketClock.java`, `adapters/src/test/java/io/github/signalbot/market/AlpacaUnparseableBodyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.AlpacaUnparseableBodyTest' && ./gradlew build`
+- expect: green, 0 skipped; `AlpacaUnparseableBodyTest` (`MockRestServiceServer`): a 200 with a body that is not JSON (e.g. `<html>`) on the bars, snapshot and clock requests gives `SourceFailureException`, while a 5xx or I/O failure still gives `RestClientException`; the test fails before the fix; every existing test unchanged and green
+- source: issue#493#1
+- added: 2026-12-19
+
+Why: `adapters/src/main/java/io/github/signalbot/market/AlpacaPriceHistory.java:53-56` — after AUTO-20261219-2, a body Jackson cannot read fails inside `RestClient.body(JsonNode.class)` as a `RestClientException` (`RestClientException`/`HttpMessageNotReadableException` cause), which the `alpaca` retry does not ignore. So a non-transient malformed body is retried 3× and counts towards the `alpaca` circuit breaker, unlike malformed bodies the mapper catches. This is not a regression (it was retried before as well). Found by AUTO-20261219-2, reviewer, 2026-12-19
+
+Only for the unreadable-body case (a `RestClientException` whose cause chain contains `HttpMessageNotReadableException`/`JsonProcessingException`, not an `HttpStatusCodeException` or `ResourceAccessException`), rethrow it as `SourceFailureException("alpaca", …, e)` in each of the three Alpaca adapters. Every other `RestClientException` must still propagate so that it gets retried. If you need a shared helper, make it one small static method in the `market` package, not one per class. Do not change `application.yml`.
+
+### AUTO-20261219-4 — Refresh the stale code pointers in the SB-042 FX plan (sizing line, wallet lines, exit path, test counts)
+- status: todo
+- size: S
+- paths: `docs/fx-source.md`, `docs/backlog/tech-debt/2026-11-28-SB-042-1.md`
+- verify: `! grep -nE 'LiveDecisionHandler.java:288|PaperWalletImpl.java:90|ExitGuardHandler.java:62-70|Five existing tests|six existing tests' docs/fx-source.md docs/backlog/tech-debt/2026-11-28-SB-042-1.md`
+- expect: rc=0; the files cite the lines as they are on main (BUY sizing `fx.rateOf(LIVE_CCY)` in `LiveDecisionHandler.java`, the `fx.toKzt` calls in `PaperWalletImpl.java`, the "(position not checked)" path in `ExitGuardHandler.java`) or name the method instead of a line, and say that every existing test constructing `FxConverter`/`LiveDecisionHandler` must compile untouched instead of giving a count; no other text changes
+- source: issue#497#1
+- added: 2026-12-19
+
+Why: `docs/fx-source.md` cites `LiveDecisionHandler.java:288` (now l.381), `PaperWalletImpl.java:90,111,113` (now 98,119,121), `ExitGuardHandler.java:62-70` (now l.141/247), and "five"/"six" existing tests where ~37 construct `FxConverter`; found by the deep review of PR #492 (AUTO-20261129-1), 2026-12-19. Complements issue #496 (the l.159 pointer).
+
+Documentation only: change the pointers and the counts, nothing else in the plan.
+
+### AUTO-20261219-5 — Put an FxRateSource port behind FxConverter with a fixed source, no change in behaviour
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/FxConverter.java`, `adapters/src/main/java/io/github/signalbot/config/FxSourceProperties.java`, `adapters/src/main/java/io/github/signalbot/fx/**`, `adapters/src/test/java/io/github/signalbot/fx/FixedFxRateSourceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.fx.FixedFxRateSourceTest' && ./gradlew build --console=plain`
+- expect: green; the new test shows `FxConverter` over the fixed source gives exactly today's numbers (`toKzt` and `rateOf` for KZT, USD, EUR from `signalbot.fx.usd-kzt`/`eur-kzt`), the fixed rate carries a date that is never stale, `signalbot.fx.source` absent means `fixed`, `FxProperties` is unchanged, and the whole build stays green with no existing test edited — in particular `FeeModelTest`, `LiveDecisionEarningsBlackoutTest`, `LiveDecisionNonPositiveStopTest`, `LiveDecisionHandlerAtrTest` and `LiveDecisionContextAtrTest`, which call `new FxConverter(new FxProperties(usd, eur))`, compile and pass untouched
+- source: docs/backlog/tech-debt/2026-11-28-SB-042-1.md#1
+- added: 2026-12-19
+
+Why: `adapters/src/main/resources/application.yml:16` — `signalbot.fx.usd-kzt` is a hand-typed constant (`${FX_USD_KZT:525.0}`) read straight by `FxConverter`, so no other rate source can be plugged in; found by SB-042, executor, 2026-11-28 (step 1 of 4 in `docs/fx-source.md`)
+
+Read `docs/fx-source.md` first. In a new package `io.github.signalbot.fx` add an `FxRateSource` interface that
+returns, per `Ccy`, a rate (BigDecimal, KZT per unit) together with the date it is valid for, and throws
+`SourceFailureException` when it has none (D-001). Add `FixedFxRateSource`, built from the existing `FxProperties`
+constants, whose date is always "today" so it is never stale. Make `FxConverter` read its rates from the
+`FxRateSource` instead of `FxProperties` directly; `toKzt` and `rateOf` keep their signatures and results exactly.
+Existing callers must keep compiling: **do not change `FxProperties`** (the record `FxProperties(BigDecimal usdKzt,
+BigDecimal eurKzt)` stays as it is) and **keep `public FxConverter(FxProperties fx)`**, which now wraps a
+`FixedFxRateSource` built from it. Add the Spring constructor `FxConverter(FxRateSource, FxSourceProperties)` and mark
+it `@Autowired` (with two public constructors Spring does not pick one by itself, and the context would fail to
+start). Put the new settings in a new record `FxSourceProperties` (`@ConfigurationProperties(prefix =
+"signalbot.fx")`, found by `@ConfigurationPropertiesScan`) with `source` (null → `fixed`) and `maxAgeDays` (null → 5;
+read only from step 3 on). Register `FixedFxRateSource` as the bean when `signalbot.fx.source` is absent or `fixed`
+(`@ConditionalOnProperty(..., havingValue = "fixed", matchIfMissing = true)`). Do not touch `application.yml`,
+`LiveDecisionHandler` or any existing test. No staleness check here.
+
+### AUTO-20261219-6 — Parse the National Bank of Kazakhstan rates XML from fixture files
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/fx/NbkRatesParser.java`, `adapters/src/test/java/io/github/signalbot/fx/NbkRatesParserTest.java`, `adapters/src/test/resources/fx/**`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.fx.NbkRatesParserTest'`
+- expect: green; on recorded XML fixtures (no network) the parser returns USD/KZT and EUR/KZT as BigDecimal (divided by `quant` when it is not 1) with the date the file states; a malformed file, a file without USD or EUR, and a rate ≤ 0 each throw `SourceFailureException`
+- source: docs/backlog/tech-debt/2026-11-28-SB-042-1.md#2
+- added: 2026-12-19
+
+Why: `docs/fx-source.md` recommends NBK's official rates XML as the USD/KZT source and nothing in the code can read it yet; found by SB-042, executor, 2026-11-28 (step 2 of 4)
+
+A pure parser only: input is the XML text, output is the rates and their date. No HTTP client, no Spring bean, no
+scheduling, no wiring into `FxConverter`. Use the JDK XML parser (no new dependency) with external entities
+disabled. The fixture follows the shape described in `docs/fx-source.md` (RSS items: `title` = currency code,
+`description` = rate, `quant` = units, `pubDate`), which was written without network and is **not checked**: say so
+in the fixture's file name or a comment, and say in the PR that the real format must be checked by hand before
+step 4 is switched on. Money is BigDecimal, never double.
+
+### AUTO-20261219-7 — Reject a BUY when the FX rate is missing or stale
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/main/java/io/github/signalbot/fx/**`, `adapters/src/main/java/io/github/signalbot/config/FxConverter.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionFxUnavailableTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecisionFxUnavailableTest'`
+- expect: green; with a fake `FxRateSource` the test shows a BUY rejected with "FX rate unavailable (…)" when the source throws and when the rate's date is more than `signalbot.fx.max-age-days` (default 5) calendar days before today in Asia/Almaty, a BUY sized as before with a fresh rate, and a SELL/exit booking still converting at the stale rate (staleness never blocks it); `FxProperties`, `FxSourceProperties` and `LiveDecisionHandler`'s constructors are unchanged, so `LiveDecisionHandlerTest`, `LiveDecisionEarningsBlackoutTest`, `LiveDecisionNonPositiveStopTest`, `LiveDecisionHandlerAtrTest`, `LiveDecisionContextAtrTest` and `FeeModelTest` compile and pass untouched
+- source: docs/backlog/tech-debt/2026-11-28-SB-042-1.md#3
+- added: 2026-12-19
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:288` — the BUY is sized with `fx.rateOf(LIVE_CCY)` and nothing checks how old that rate is; found by SB-042, executor, 2026-11-28 (step 3 of 4)
+
+Before starting: `FxRateSource` (step 1, "Put an FxRateSource port behind FxConverter…") must be on `main`; if it
+is not, park with "missing: FxRateSource from SB-042-1 step 1". Read `docs/fx-source.md`, section "When it is
+unavailable or stale". `signalbot.fx.max-age-days` (default 5) already exists in `FxSourceProperties` from step 1;
+do not change `FxProperties` or `FxSourceProperties`. Add to `FxConverter` a separate question, for example
+`Optional<String> unavailableForSizing(Ccy, LocalDate today)` (the reason when the rate is missing or older than
+max-age-days; the `FxConverter(FxProperties)` constructor uses the default 5 and the fixed source, which is never
+stale). `LiveDecisionHandler` already holds `fx` and `clock`, so its constructors stay as they are. Only the BUY
+sizing path in `LiveDecisionHandler` asks that question; reject like "no ATR" and "earnings calendar
+unavailable" (SB-020) do, with the reason in the rejection text. `FxConverter.toKzt`/`rateOf` must not check
+staleness: bookings (confirmed BUY fills, SELLs, exits) keep converting at the last good rate. Use the injected
+`Clock` for "today". Do not edit existing tests.
+
+### AUTO-20261219-8 — Read USD/KZT and EUR/KZT from the National Bank of Kazakhstan when signalbot.fx.source=nbk
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/fx/**`, `adapters/src/main/resources/application.yml`, `adapters/src/test/java/io/github/signalbot/fx/NbkFxRateSourceTest.java`, `adapters/src/test/java/io/github/signalbot/fx/FxNoRateExitTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.fx.NbkFxRateSourceTest' --tests 'io.github.signalbot.fx.FxNoRateExitTest' && ./gradlew build --console=plain`
+- expect: green; with a fake HTTP fetch returning the step-2 fixtures the NBK source keeps the last good rate with NBK's date, a failed read keeps the previous good rate and never falls back to the fixed constants, with no rate ever read a conversion throws `SourceFailureException` and a fired exit still sends its alert (marked "(position not checked)", no SELL submitted, as `ExitGuardHandler` does for any failed portfolio read), and with no rate ever read a trigger through `LiveDecisionHandler` gets no verdict of any kind (no BUY, HOLD or SELL; the engine is not called) and the operator alert contains `no FX rate read yet` (not an exact match; the full text is `NO VERDICT: context unavailable (fx: no FX rate read yet)`), with no fallback rate used; `application.yml` gets `signalbot.fx.source: ${FX_SOURCE:fixed}` so the default stays `fixed` and no existing `@SpringBootTest` makes a network read
+- source: docs/backlog/tech-debt/2026-11-28-SB-042-1.md#4
+- added: 2026-12-19
+
+Why: `adapters/src/main/resources/application.yml:16` — the production rate is a constant that never ages; found by SB-042, executor, 2026-11-28 (step 4 of 4)
+
+Before starting: steps 1 and 2 (`FxRateSource`, `NbkRatesParser`) must be on `main`; if not, park with "missing: …".
+Read `docs/fx-source.md`. Add `NbkFxRateSource` (a Spring bean only when `signalbot.fx.source=nbk`): read on startup
+and daily at 18:00 Asia/Almaty, keep the last good rate in memory with NBK's date, log each accepted rate at INFO. A
+failed read throws inside the read and is logged; the last good rate stays. With no rate ever read it throws
+`SourceFailureException("fx", "no FX rate read yet")`; the application still starts, and every trigger in that window
+ends as "context unavailable (fx: no FX rate read yet)" (`LiveDecisionHandler.java:159`) — that is intended, do not add
+a fallback to let verdicts through. Do not change `FxProperties` or the `FxConverter(FxProperties)` constructor. The fetch sits behind a small
+interface so tests use the fixtures; no live call in any test. Do not edit existing tests, `LiveDecisionHandler` or `ExitGuardHandler`
+(a failed portfolio read already alerts without a SELL, AUTO-20261127-2). The default stays `fixed`; switching production to `nbk` is
+Aika's environment setting after checking the real NBK format.
