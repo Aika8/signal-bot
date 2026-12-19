@@ -7936,3 +7936,105 @@ Remember per symbol that a full fetch from 2015 already came back empty, for exa
 Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java` `refusedDate` — a second copy of `AlpacaBarsMapper.date`; if one changes, the refusal window and the kept-bar window disagree; found by AUTO-20261219-10, reviewer, 2026-12-19
 
 Expose the mapper's bar-date reading (e.g. a public `barDate(symbol, JsonNode bar)`) and call it from `HistoryLoader.refusedDate`; delete the copy. Existing loader tests must stay green unchanged.
+
+### AUTO-20261219-13 — Skip a symbol whose adjusted and raw series would not cover the same dates after a load
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderSeriesAlignmentTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.*'`
+- expect: green, `HistoryLoaderTest` and `HistoryLoaderOldRefusedBarTest` unchanged. In the new test (built like `HistoryLoaderTest`: `MockRestServiceServer`, a `@TempDir` `HistoryStore`, the fixed clock), with two listed symbols: `AAA`, whose split answer has bars on D1, D2, D3 and whose raw answer has D1 and D3 only, is not written (neither file exists or changes) and `Summary.skipped()` holds `AAA` with a reason that names the first date only one series has (D2) and which series lacks it; `BBB`, whose two answers agree, is written as today. A third case: `CCC` already stored with the adjusted series one day further than the raw one (adjusted to D2, raw to D1, as an interrupted earlier run leaves it) gets raw D2 and both D3 appended and is not skipped. The first case fails before the fix.
+- source: docs/backlog/proposals/2026-12-19-analyst.md#1
+- added: 2026-12-19
+- priority: bug
+
+Why: D-010 §4 converts between the two series with "a scale (raw ÷ adjusted close of the day)", and `PriceScale` throws when either series lacks the day (`application/.../backtest/PriceScale.java:124`, "no … bar on"). `Simulation` calls it on every entry, exit and mark (`Simulation.java:246`, `:293`, `:352`), so one stored day missing from one series aborts the whole backtest run with an `IllegalArgumentException`, not a skipped symbol. BT-021 (merged today, #499) writes whatever each answer holds: `HistoryLoader.java:178` appends `newAdjusted` and `newRaw` without comparing their dates, and nothing else in the loader or `HistoryStore.append` (`HistoryStore.java:147`) checks it. Decided without Aika: what the loader does when the two answers disagree on dates; options (a) skip the symbol for this run and list it, like a refused bar (D-010 §6), (b) write the dates both series have and drop the rest, (c) write as today and let the backtest fail; chosen (a) because it is the rule D-010 §6 already uses for bad data, stores nothing that breaks the scale, and the summary shows it. Undo by deleting the check.
+
+Read `HistoryLoader.loadChunk` and `fetch`, and `HistoryStore.bars(symbol, series)`. In `loadChunk`, after the refused check and before `history.append`, compute for each series the dates the store would hold after the append **after a cutoff**, where the cutoff is the earlier of the two stored last dates (no cutoff when either is empty): stored dates of that series after the cutoff, plus the new bars' dates. If the two date sets differ, put the symbol in `skipped` with a reason like `adjusted and raw differ: 2026-11-25 only in adjusted` and do not append. The cutoff keeps an interrupted earlier run (one file written, the other not, `HistoryStore.append` writes them one after the other) from skipping the symbol forever. Do not change `HistoryStore`, `PriceScale`, `Simulation`, the request or the window rules. `DECISIONS.md` is not in this task's paths, so write the decision (question, choice, options not taken) in the PR body. New test file only; add fixtures inline in the test (JSON strings), not under `src/test/resources`.
+
+### AUTO-20261219-14 — Treat a bar with a zero open, high, low or close as refused in the history loader
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderZeroPriceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.*'`
+- expect: green, `HistoryLoaderTest` and `HistoryLoaderOldRefusedBarTest` unchanged. In the new test (built like `HistoryLoaderOldRefusedBarTest`), a symbol whose raw answer has one bar with `"c": 0` dated inside the window is not written and is listed in `Summary.skipped()` with a reason that names the series, the date and the zero field; the same for a zero `o`, `h` or `l` in the split series; a zero-price bar dated before the symbol's last stored date is ignored and the newer bars are appended (the same window as the refusal rule of AUTO-20261219-10). Another symbol of the chunk is written as today. The first case fails before the fix.
+- source: docs/backlog/proposals/2026-12-19-analyst.md#2
+- added: 2026-12-19
+- priority: bug
+
+Why: `DailyBar` refuses only negative prices (`domain/.../model/DailyBar.java:61`, `price.signum() < 0`), so a bar with a 0 price passes the loader's refusal rule (`HistoryLoader.java:231`) and is stored. The backtest cannot use it: `PriceScale` throws `IllegalStateException` "adjusted close is zero" / "raw close is zero" (`PriceScale.java:107`, `:115`), and `Simulation` asks for the scale on each day a position is held (`Simulation.java:293`, `:352`), so one such bar of a held symbol aborts the run. A zero price is not a real trade on a listed US equity; it is a data error. Decided without Aika: where a zero price is refused; options (a) in the loader, as a refused bar (skip the symbol, listed), (b) in `DailyBar` (also changes the live path's bars, ATR and the screener), (c) in `PriceScale`/`Simulation` by skipping the day; chosen (a) because it touches only the offline loader, follows D-010 §6 ("a bar that `DailyBar` refuses skips that symbol"), and is the easiest to undo. Undo by deleting the check.
+
+In `HistoryLoader.fetch`, after a bar maps without exception and `inWindow(bar.date(), today, after)` holds, if any of `open`, `high`, `low`, `close` has `signum() == 0`, set `refusal = adjustment + ": zero <field> on " + bar.date()` and `break`, exactly like the existing refused-bar path below it. A zero-price bar outside the window is ignored like any other old bar. Zero volume is allowed (a halted day). Do not change `DailyBar`, `AlpacaBarsMapper`, `PriceScale` or `Simulation`. Write the decision in the PR body. New test file only; fixtures inline in the test.
+
+### AUTO-20261219-15 — A repeated bar date in one Alpaca series is a source failure naming the symbol, not an IllegalArgumentException from the store
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderRepeatedDateTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.*'`
+- expect: green, existing loader tests unchanged. In the new test, the split answer for `AAA` returns the bar of D2 on page 1 and again on page 2 (two pages linked by `next_page_token`); `load()` throws `SourceFailureException` whose message names `AAA`, the date and the series (`split`), and nothing is written for `AAA` or for any symbol of a later chunk. The same bar repeated inside one page gives the same exception. Today the test sees an `IllegalArgumentException("two bars for …")` from `HistoryStore`. The new test fails before the fix.
+- source: docs/backlog/proposals/2026-12-19-analyst.md#3
+- added: 2026-12-19
+
+Why: D-001 ("errors are not data") and the loader's own Javadoc say that anything wrong with an answer throws `SourceFailureException` (`HistoryLoader.java:51-53`). A repeated date is not checked in `fetch`: `HistoryLoader.java:246` adds each page's kept bars to the symbol's list, and the duplicate only surfaces later inside `HistoryStore.merge` (`HistoryStore.java:255`) as an `IllegalArgumentException("two bars for <date>")` that names neither the symbol nor the series nor Alpaca. Aika, running `history-load` by hand, sees a stack trace that points at the store instead of the source.
+
+In `HistoryLoader.fetch`, when adding `kept` to the symbol's list, check that no date is already present (a `Set<LocalDate>` per symbol, or compare after the sort); on a repeat throw `new SourceFailureException("alpaca", symbol + ": " + adjustment + " bars repeat " + date)`. Check only kept bars (inside the window); an old bar outside the window is dropped anyway. Do not change `HistoryStore`. New test file only; fixtures inline.
+
+### AUTO-20261219-16 — A refused fill reply says the trade is not in the paper wallet and what that means if it was made at the broker
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotRefusedFillNoteTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green, every existing test unchanged (`ExecutionResultMessageTest` still gets `Fill failed: no position to sell. Execution 42 marked FAILED; paper wallet unchanged.` from `message()`; `SignalBotFillFailureTest` still gets `Filled at 151.5.` exactly); in the new test, after pressing Executed on execution 7 and typing `95` with `executionService.fill(7, 95)` returning `FAILED` with detail `fill 95 at or below the stop 96`, the bot sends exactly `Fill failed: fill 95 at or below the stop 96. Execution 7 marked FAILED; paper wallet unchanged.\nNot booked: /portfolio, /pnl and the stops do not include this trade. If you already made it at your broker, your account and the bot now differ.`; the same text follows a FAILED result of `ok` (`fillAtLastPrice`); FILLED, NO_PRICE and NOT_PENDING replies are sent exactly as before
+- source: docs/backlog/proposals/2026-12-19-user.md#1
+- added: 2026-12-19
+
+Why: Executed means I already traded at my broker and now report the price (`SignalBotTelegramBot.java:237-238` asks "Reply with the fill price"). Five refusals can then turn my real trade into FAILED (`ExecutionService.java:305-309`, `:451-457`, `:498-504`, `:512-519`, `:553-558`), and the reply is only `Fill failed: <reason>. Execution 7 marked FAILED; paper wallet unchanged.` (`ExecutionResult.java:43-44`, sent at `SignalBotTelegramBot.java:202,219`). "Paper wallet unchanged" reads like "nothing happened", but I hold the shares and no stop watches them: the bot will never tell me to sell them.
+
+In `resolveFillPrice`, where the result is sent (both the `ok` branch and the typed-price branch), send
+`result.message() + "\n" + NOT_BOOKED` when `result.outcome() == Outcome.FAILED`, and `result.message()` otherwise.
+`NOT_BOOKED` is a private constant with the text in `expect`. Do not change `ExecutionResult.message()` (pinned
+exactly) nor `ExecutionService`. Not for AUTO mode (no broker trade behind an AUTO fill; the sweeper does not go
+through this method). Decided without Aika: one generic sentence for BUY and SELL, English like every other reply;
+undo by removing the constant. Build the test like `SignalBotFillFailureTest` (spy bot, mocked `ExecutionService`
+and `TelegramSender`); no live Telegram call.
+
+### AUTO-20261219-17 — Pressing Executed on an execution that no longer waits says what its state means
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/SignalBotResolvedExecutionTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*' --tests 'io.github.signalbot.execution.*'`
+- expect: green, every existing test unchanged (`ExecutionResultMessageTest.java:37` still gets `Execution 42 is already EXPIRED; nothing changed.` from `message()`; `ExecutionServiceTest.java:145` still finds `already FILLED`); in the new test, pressing Executed on execution 7 whose `state` is `EXPIRED` sends exactly `Execution 7 is already EXPIRED; nothing changed.\nIt expired: nobody confirmed it before the timeout, so nothing was booked. A trade made at your broker after that is not in the paper wallet.`; `FAILED` adds `\nThe paper wallet refused the fill (the reason was in the reply to it); nothing was booked.`; `SKIPPED` adds `\nSkipped was pressed; nothing was booked.`; `FILLED` adds `\nIt is booked; see /portfolio.`; an unknown execution still gets `Execution 7 not found.` exactly; a NOT_PENDING result from a typed price or `ok` (the race with the sweeper) gets the same added line for its state
+- source: docs/backlog/proposals/2026-12-19-user.md#2
+- added: 2026-12-19
+
+Why: `SignalBotTelegramBot.java:233-236` answers `Execution 7 is already EXPIRED; nothing changed.` with the raw enum name. EXPIRED is the case that hurts: the prompt timed out (`EXECUTION_TIMEOUT`, `application.yml` `signalbot.execution`) while I was trading at my broker, and the reply does not tell me that my trade is now outside the paper wallet. FAILED and SKIPPED are not explained anywhere I can reach from the chat (README does not list the states; AUTO-20261207-15 is still todo).
+
+Add a private static `String stateNote(ExecutionState state)` returning the lines in `expect` (empty for PENDING
+and null). Use it in `handleCallback` after the existing `is already … nothing changed.` text, and in
+`resolveFillPrice` when `result.outcome() == Outcome.NOT_PENDING` (append to `result.message()`). Do not change
+`ExecutionResult.message()`. Do not print the timeout in minutes (the bot does not hold `ExecutionProperties`; adding
+it is a constructor change). If the first proposal above is merged first, keep its FAILED note for FAILED
+outcomes; this one only handles NOT_PENDING and the button path. Decided without Aika: English only; undo by
+removing `stateNote`. Test as `SignalBotFillFailureTest` does; no live Telegram call.
+
+### AUTO-20261219-18 — The BUY prompt shows what the trade costs in tenge, with the FX rate and the buy fee
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/ExecutionPromptFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/BuyPromptCostLineTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `ExecutionPromptFormatterTest` and `AddOnBuyPromptStopTest` unchanged (their overloads and the 4- and 5-argument gateway constructors send no cost line); in the new test, a gateway built with an `FxConverter` at usd-kzt 525 and a `FeeModel` at 0.005 USD/share + 1.00 USD/order prompting a BUY of AAPL x7 at ref 190 with sizing facts gets, right after the first line, `Cost ≈ 698 793 ₸ (7 × 190.00 USD at 525 ₸/USD + fee 543 ₸)`; the formatter with a `null` cost prints no such line; a SELL prompt never has it; an `FeeModel` that throws leaves the prompt without the line and the prompt is still sent
+- source: docs/backlog/proposals/2026-12-19-user.md#3
+- added: 2026-12-19
+
+Why: the prompt tells me the quantity and the reference price in dollars (`ExecutionPromptFormatter.java:53-54`) and 1R in tenge (`:76-80`), but never what I am about to spend. My broker account and the paper wallet are in tenge (`PaperWalletImpl.java:31-32`, `:98-100`: cost = qty × price × FX + fee), the FX rate is a configured number I never see, and the fee is invisible until after the fill (and only on /portfolio arithmetic). Before I press a real buy button I want "this is about 700 000 ₸".
+
+In `ExecutionPromptFormatter`, add an overload with two more arguments, `BigDecimal fxToKzt` and `BigDecimal
+buyFeeKzt`; when both are non-null and the action is BUY, add after the first line (before `Suggested limit`, which
+a BUY does not have) `Cost ≈ <qty × ref × fx + fee, whole tenge> ₸ (<qty> × <price(ref)> USD at <fx plain> ₸/USD + fee
+<fee whole tenge> ₸)`, using the existing `tenge` and `price` helpers. The existing overloads pass `null, null`. In
+`TelegramExecutionGateway`, add a constructor that also takes `FxConverter` and `FeeModel` and move `@Autowired` to
+it; the two existing constructors pass `null` for both. For a BUY with both present: `fx = fxConverter.rateOf(Ccy.USD)`
+and `fee = feeModel.compute(Venue.US, quantity, quantity × ref × fx).totalKzt()` (the live path is US/USD only,
+`LiveDecisionHandler` `LIVE_VENUE`/`LIVE_CCY`); a `RuntimeException` there logs a WARN and drops the line. Do not
+compute a fee or an FX conversion by hand: `FeeModel` and `FxConverter` are the one place (CLAUDE.md). Display only:
+nothing is stored and no sizing changes. Decided without Aika: "₸" like the 1R line of the same prompt; undo by
+passing `null` in the gateway.
