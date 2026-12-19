@@ -9,8 +9,11 @@ import io.github.signalbot.market.AlpacaBarsMapper;
 import io.github.signalbot.market.AlpacaBarsQuery;
 import io.github.signalbot.market.AlpacaSnapshotMapper;
 import io.github.signalbot.news.FinnhubEarningsMapper;
+import io.github.signalbot.screen.backtest.Commands;
+import io.github.signalbot.screen.backtest.HistoryLoader;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.ExitCodeGenerator;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -20,10 +23,15 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Supplier;
 
-/** One-off screener. Loads metrics per symbol sequentially and prints a PASS/FAIL table. */
+/**
+ * The {@code screen} CLI. Its arguments go to {@link Commands}: no command runs the one-off screener (loads metrics
+ * per symbol sequentially and prints a PASS/FAIL table), {@code history-load} runs the {@link HistoryLoader}, an
+ * unknown command prints the usage and the exit code becomes non-zero ({@link ExitCodeGenerator}).
+ */
 @Component
-public class ScreenRunner implements CommandLineRunner {
+public class ScreenRunner implements CommandLineRunner, ExitCodeGenerator {
 
     /** Completed daily bars per symbol: the screen rule's own count (D-010 §7), never a second number. */
     static final int BARS = ScreenRule.BARS;
@@ -39,8 +47,16 @@ public class ScreenRunner implements CommandLineRunner {
     private final AlpacaSnapshotMapper snapshotMapper = new AlpacaSnapshotMapper();
     private final AlpacaBarsMapper barsMapper = new AlpacaBarsMapper();
     private final FinnhubEarningsMapper earningsMapper = new FinnhubEarningsMapper();
+    private final Supplier<HistoryLoader.Summary> historyLoad;
+    private int exitCode = Commands.OK;
 
     @Autowired
+    public ScreenRunner(RestClient alpacaDataRestClient, RestClient finnhubRestClient,
+                        FinnhubProperties finnhubProps, ScreenProperties screen, HistoryLoader historyLoader) {
+        this(alpacaDataRestClient, finnhubRestClient, finnhubProps, screen, Clock.systemUTC(), historyLoader::load);
+    }
+
+    /** The screener alone: {@code history-load} fails, since no loader is wired. */
     public ScreenRunner(RestClient alpacaDataRestClient, RestClient finnhubRestClient,
                         FinnhubProperties finnhubProps, ScreenProperties screen) {
         this(alpacaDataRestClient, finnhubRestClient, finnhubProps, screen, Clock.systemUTC());
@@ -48,15 +64,45 @@ public class ScreenRunner implements CommandLineRunner {
 
     ScreenRunner(RestClient alpacaDataRestClient, RestClient finnhubRestClient,
                  FinnhubProperties finnhubProps, ScreenProperties screen, Clock clock) {
+        this(alpacaDataRestClient, finnhubRestClient, finnhubProps, screen, clock, () -> {
+            throw new IllegalStateException("no HistoryLoader is wired into this ScreenRunner");
+        });
+    }
+
+    ScreenRunner(RestClient alpacaDataRestClient, RestClient finnhubRestClient,
+                 FinnhubProperties finnhubProps, ScreenProperties screen, Clock clock,
+                 Supplier<HistoryLoader.Summary> historyLoad) {
         this.clock = clock;
         this.alpaca = alpacaDataRestClient;
         this.finnhub = finnhubRestClient;
         this.finnhubProps = finnhubProps;
         this.screen = screen;
+        this.historyLoad = historyLoad;
+    }
+
+    /** Passes the arguments to {@link Commands}; the exit code is kept for {@link #getExitCode()}. */
+    @Override
+    public void run(String... args) throws Exception {
+        exitCode = Commands.dispatch(args, new Commands.Actions() {
+            @Override
+            public void screen() throws Exception {
+                screenAll();
+            }
+
+            @Override
+            public HistoryLoader.Summary historyLoad() {
+                return historyLoad.get();
+            }
+        }, System.out, System.err);
     }
 
     @Override
-    public void run(String... args) throws Exception {
+    public int getExitCode() {
+        return exitCode;
+    }
+
+    /** Today's screener: one row per candidate, sorted by ATR%, then the PASS count. */
+    private void screenAll() throws Exception {
         List<Row> rows = new ArrayList<>();
         for (String symbol : screen.candidates()) {
             try {

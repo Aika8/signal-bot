@@ -1274,3 +1274,14 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - SB-104: parked on the Maven outage, finished from `claude/sb-104` (решено без Aika, summary 2026-11-29); undo: drop
   the AUTO task. (AUTO-20261130-6: the branch's `FeeModelEdgeTest` and report were already on `main` unchanged via
   SB-808 #457, so only the verify run and the report's result line were added.)
+- **BT-023** — Details of the `screen` CLI dispatch the task leaves open. Choices: (1) an argument starting with
+  `--` is Spring's own option syntax (a property override such as `--screen.max-price=100`, bound by Spring) and is
+  not a command, so such an override keeps running the screener as before; (2) `history-load` takes no further
+  word — extra words are a usage error; (3) the usage goes to stderr and the exit code is 2 (`Commands.USAGE_ERROR`),
+  carried out through `ScreenRunner implements ExitCodeGenerator`, which `SpringApplication.exit` in
+  `ScreenApplication.main` already reads; (4) a failing load is not caught: the exception ends the run (D-001);
+  (5) the summary is one line of counts plus one `SKIPPED <symbol> <reason>` line per skipped symbol; (6) the
+  screener-only constructors of `ScreenRunner` stay (existing tests use them) and fail `history-load` with
+  `IllegalStateException`; Spring uses the new constructor taking `HistoryLoader`; (7) no `RiskLimits` properties
+  exist (`RiskLimits.defaults()`), so only `FxProperties` and `PaperWalletProperties` are enabled. Not taken:
+  exit code 1 (indistinguishable from a crash); a CLI-parsing library (new dependency). Undo: `Commands.dispatch`.
