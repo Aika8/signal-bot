@@ -463,3 +463,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261219-17 ← docs/backlog/proposals/2026-12-19-user.md#2 «Pressing Executed on an execution that no longer waits says what its state means»
 - accepted: AUTO-20261219-18 ← docs/backlog/proposals/2026-12-19-user.md#3 «The BUY prompt shows what the trade costs in tenge, with the FX rate and the buy fee»
 - accepted: AUTO-20261219-19 ← issue#520#1 «Pin the cutoff of the series-alignment check in HistoryLoader»
+- left for Aika: issue#521#1 «Detect stored history whose adjusted and raw series already disagree on dates»: description empty or longer than ~1500 tokens
