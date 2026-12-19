@@ -444,3 +444,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-12-19
 - accepted: AUTO-20261219-1 ← issue#489#1 «Decide whether the live single-symbol cap counts the symbol's rows on every venue»
+- accepted: AUTO-20261219-2 ← docs/backlog/proposals/2026-12-19-summary.md#1 «Let Alpaca daily-bars transport failures reach the retry and stop retrying malformed Alpaca bodies»

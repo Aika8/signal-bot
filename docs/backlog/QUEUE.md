@@ -7726,3 +7726,44 @@ Only accept a chat id that is equal to `Long.toString(Long.parseLong(value))` (c
 Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:378-381` — `size` passes only one row's `marketValueKzt` (the row `findPosition` picks) as `heldKzt` to `BuySizing`, so the same issuer held on another venue does not count toward the 2 % single-symbol cap and the cap can understate exposure; found by AUTO-20261218-25, reviewer, 2026-12-19
 
 This is a risk-rule question (D-003/D-010 sizing): whether the cap should sum all rows of the symbol across venues needs a decision from Aika before any code changes. If the decision is to sum, add a D-NNN entry first, then sum `marketValueKzt` over every row of the symbol in `size`, and add a new test.
+
+### AUTO-20261219-2 — Let Alpaca daily-bars transport failures reach the retry and stop retrying malformed Alpaca bodies
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/market/AlpacaPriceHistory.java`, `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/main/resources/application.yml`, `DECISIONS.md`, `adapters/src/test/java/io/github/signalbot/market/AlpacaPriceHistoryTransportTest.java`, `adapters/src/test/java/io/github/signalbot/config/AlpacaRetryMalformedBodyTest.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionBarsTransportTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.market.AlpacaPriceHistoryTransportTest' --tests 'io.github.signalbot.config.AlpacaRetryMalformedBodyTest' --tests 'io.github.signalbot.trigger.LiveDecisionBarsTransportTest' && ./gradlew build`
+- expect: green, 0 skipped; `AlpacaPriceHistoryTransportTest` (`MockRestServiceServer`): a 5xx or I/O failure on the bars request leaves `dailyBars` as a `RestClientException` (not a `SourceFailureException`), a malformed body still gives `SourceFailureException`; `AlpacaRetryMalformedBodyTest` reads `application.yml` and shows the `alpaca` retry instance ignores `io.github.signalbot.domain.port.SourceFailureException`, like `finnhub`; `LiveDecisionBarsTransportTest`: a BUY whose price history throws `RestClientException` is rejected with `no ATR: price history failed (…)`, exactly as for `SourceFailureException`, and nothing is submitted; every existing test is unchanged and green
+- source: docs/backlog/proposals/2026-12-19-summary.md#1
+- added: 2026-12-19
+- priority: bug
+- replaces: SB-955
+
+Why: SB-955 was parked (issue #467): adding `ignore-exceptions: SourceFailureException` to the `alpaca` retry, as SB-955 says, would also stop retrying transient daily-bars failures, because `AlpacaPriceHistory.dailyBars` (AlpacaPriceHistory.java:59-62) rewraps every `RestClientException` (timeouts, resets, 5xx) as `SourceFailureException`
+
+Decided by the daily summary without Aika (parked issue #467, task SB-955). Choice: option 1, the recommendation in
+#467 — `AlpacaPriceHistory` stops wrapping `RestClientException`, then the `alpaca` retry ignores
+`SourceFailureException`; done here in one task so that SB-955 counts as done (`replaces`). Not taken: 2) widen
+SB-955's own paths (same code, but SB-955's text would no longer match what it does); 3) drop SB-955 and keep
+retrying malformed Alpaca bodies 3 times (each counts towards the `alpaca` circuit breaker). Undo: revert the commit;
+the wrap and the old retry line come back.
+
+What to do:
+1. Read issue #467, task SB-955 in `docs/backlog/QUEUE.md`, `AlpacaPriceHistory`, `AlpacaMarketDataFeed.snapshot`
+   (it already lets `RestClientException` through), the `resilience4j` block of `application.yml`, and the
+   `history.dailyBars` call in `LiveDecisionHandler` (the `catch (SourceFailureException e)` that rejects with
+   `no ATR: price history failed`).
+2. `AlpacaPriceHistory.dailyBars`: remove the `try/catch (RestClientException)`; let it propagate. The mapper's
+   `SourceFailureException` for a malformed body stays.
+3. `application.yml`: give the `alpaca` retry instance
+   `ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ]`, the same as `finnhub`, with a
+   one-line comment. If the line is already there (AUTO-20261213-4 or AUTO-20261213-11 merged first), keep it as is.
+4. `LiveDecisionHandler`: at the `history.dailyBars` call only, catch `RestClientException` as well (a multi-catch
+   with `SourceFailureException`), so the operator still gets the same `REJECTED … no ATR: price history failed`
+   instead of a generic "not handled" alert. Change nothing else in the handler. `ContextAssembler` and
+   `ScreenRunner` already catch any `RuntimeException`; do not touch them.
+5. Three new test files as in `expect`. Fixtures and fakes only, no live calls. Do not edit existing tests.
+6. Add one bullet at the end of `## Backlog run (December 2026)` in `DECISIONS.md`: "SB-955 / #467: Alpaca daily-bars
+   transport failures propagate as `RestClientException` (retried), malformed Alpaca bodies are not retried; the
+   live BUY rejection text is unchanged (решено без Aika, summary 2026-12-18); undo: revert". Do not touch any
+   `D-NNN` entry.
+7. In the PR description say that it replaces SB-955; issue #467 can be closed after the merge.
