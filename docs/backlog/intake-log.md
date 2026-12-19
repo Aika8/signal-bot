@@ -456,3 +456,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261219-10 ← issue#505#1 «Apply the loader's "newer than last stored date" filter before judging a symbol refused»
 - accepted: AUTO-20261219-11 ← issue#504#1 «Stop re-downloading a whole chunk from 2015 for a listed symbol that has no stored bars»
 - accepted: AUTO-20261219-12 ← issue#508#1 «Read a refused bar's date through AlpacaBarsMapper instead of a copy in HistoryLoader»
+- accepted: AUTO-20261219-13 ← docs/backlog/proposals/2026-12-19-analyst.md#1 «Skip a symbol whose adjusted and raw series would not cover the same dates after a load»
+- accepted: AUTO-20261219-14 ← docs/backlog/proposals/2026-12-19-analyst.md#2 «Treat a bar with a zero open, high, low or close as refused in the history loader»
+- accepted: AUTO-20261219-15 ← docs/backlog/proposals/2026-12-19-analyst.md#3 «A repeated bar date in one Alpaca series is a source failure naming the symbol, not an IllegalArgumentException from the store»
