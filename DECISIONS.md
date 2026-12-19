@@ -1271,6 +1271,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   wiring, so the screener's startup never depends on the data directory; (6) pages ask for `limit=10000`, `sort=asc`.
   Not taken: retrying the whole load (one flaky request would restart thousands); skipping any malformed symbol
   (hides a broken answer). Undo: `HistoryLoader.fetch` / `AlpacaBarsQuery.MultiSymbol`.
+- SB-104: parked on the Maven outage, finished from `claude/sb-104` (решено без Aika, summary 2026-11-29); undo: drop
+  the AUTO task. (AUTO-20261130-6: the branch's `FeeModelEdgeTest` and report were already on `main` unchanged via
+  SB-808 #457, so only the verify run and the report's result line were added.)
 - **BT-023** — Details of the `screen` CLI dispatch the task leaves open. Choices: (1) an argument starting with
   `--` is Spring's own option syntax (a property override such as `--screen.max-price=100`, bound by Spring) and is
   not a command, so such an override keeps running the screener as before; (2) `history-load` takes no further
@@ -1286,6 +1289,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   2026-11-29); undo: drop the AUTO task. At this run `HistoryStore` and `HistoryStoreTest` were already on `main`,
   byte-identical to `claude/bt-019`, and the BT-019 bullet above was already present, so nothing was copied; this
   run only verified them with Gradle (16 tests green).
+- **AUTO-20261130-7** — SB-105: parked on the Maven outage, finished from `claude/sb-105` (решено без Aika,
+  summary 2026-11-29); undo: drop the AUTO task. The test and report from the branch were already on `main`
+  (identical, brought in by the intake commit 490c89e7); this run only compiled and ran them (28 tests, green).
 - **AUTO-20261130-8** — SB-106: parked on the Maven outage, finished from `claude/sb-106` (решено без Aika, summary
   2026-11-29); undo: drop the AUTO task. At this run `FinnhubMalformedTest` and `reports/SB-106.md` were already on
   `main`, byte-identical to `claude/sb-106`, so nothing was copied; this run only verified them with Gradle (35 tests
