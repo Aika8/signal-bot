@@ -1238,3 +1238,17 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   the portfolio rows. The middle tier keeps a US/USD row ahead of a `US`/`null` one, which the BUY check would
   refuse. Not taken: sum the quantities of all rows (mixes currencies and venues); reject any symbol held twice
   (blocks a legitimate US SELL). Undo: restore the `findFirst` body (решено без Aika)
+- **SB-042** — Where should the USD/KZT and EUR/KZT rates come from (today a hand-typed constant)? Choice: the
+  National Bank of Kazakhstan's official rates XML (no key, the issuer's own rate, both pairs in one file), read on
+  startup and daily after publication; a failed read throws, a rate older than 5 calendar days is stale, and with a
+  missing or stale rate no BUY is sized (fail closed, D-001), while bookings and exits keep converting at the last
+  good rate whatever its age, while with no rate ever read every trigger is refused as "context unavailable" (no
+  fallback); `FxProperties` and `new FxConverter(FxProperties)` stay unchanged (new settings in a new
+  `FxSourceProperties`), so existing tests compile untouched; the default source stays `fixed` (today's constants) until production sets
+  `FX_SOURCE=nbk` — see `docs/fx-source.md`; implementation queued as four size-S proposals in tech debt SB-042-1
+  (port with fixed source, NBK parser, BUY rejection, NBK source), each later one parking if an earlier one is
+  not on `main` yet. Facts about the outside services were written without network and are marked "not checked".
+  Not taken: KASE (no free API known), aggregators like open.er-api.com (changeable terms; kept as second choice,
+  never an automatic fallback), keyed vendors (no keys). Undo: delete `docs/fx-source.md`, and drop the
+  AUTO tasks intake made from the tech-debt file (or pick another source there).
+- **AUTO-20261129-1** — SB-042 alert text: source `fx`, step 4 checks 'contains `no FX rate read yet`' (решено без Aika, summary 2026-11-28); undo: edit the two lines
