@@ -7882,3 +7882,17 @@ a fallback to let verdicts through. Do not change `FxProperties` or the `FxConve
 interface so tests use the fixtures; no live call in any test. Do not edit existing tests, `LiveDecisionHandler` or `ExitGuardHandler`
 (a failed portfolio read already alerts without a SELL, AUTO-20261127-2). The default stays `fixed`; switching production to `nbk` is
 Aika's environment setting after checking the real NBK format.
+
+### AUTO-20261219-9 — Skip a listed symbol the history store cannot store instead of aborting the load
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java`, `adapters/src/test/java/io/github/signalbot/screen/backtest/HistoryLoaderUnstorableSymbolTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.screen.backtest.HistoryLoaderUnstorableSymbolTest'`
+- expect: green; with `MockRestServiceServer`, an assets list holding `AAA` and a symbol `HistoryStore` refuses (e.g. `AB/C`) loads `AAA` and lists `AB/C` in `Summary.skipped()` instead of throwing; the new test failed before the fix
+- source: issue#501#1
+- added: 2026-12-19
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java:146` — `history.lastDate(symbol, …)` throws `IllegalArgumentException` ("not a storable symbol") for a symbol outside `HistoryStore`'s pattern. That aborts the whole load, and every rerun stops at the same chunk, so later chunks never load. Found by BT-021, reviewer, 2026-12-19
+
+In `HistoryLoader.load`, before chunking, drop any symbol `HistoryStore` would refuse and put it in `skipped` with the reason. Do not request bars for it. Do not add a second symbol pattern: expose the store's check (e.g. a public `HistoryStore.isStorable`) and use it.
