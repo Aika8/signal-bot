@@ -445,3 +445,6 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 ## 2026-12-19
 - accepted: AUTO-20261219-1 ← issue#489#1 «Decide whether the live single-symbol cap counts the symbol's rows on every venue»
 - accepted: AUTO-20261219-2 ← docs/backlog/proposals/2026-12-19-summary.md#1 «Let Alpaca daily-bars transport failures reach the retry and stop retrying malformed Alpaca bodies»
+- accepted: AUTO-20261219-3 ← issue#493#1 «Treat an unparseable Alpaca body as a SourceFailureException so the alpaca retry does not repeat it»
+- left for Aika: issue#496#1 «Point the SB-042 docs at the current LiveDecisionHandler line for "context unavailable"»: description empty or longer than ~1500 tokens
+- accepted: AUTO-20261219-4 ← issue#497#1 «Refresh the stale code pointers in the SB-042 FX plan (sizing line, wallet lines, exit path, test counts)»

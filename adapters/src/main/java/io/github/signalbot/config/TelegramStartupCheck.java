@@ -14,7 +14,9 @@ import org.springframework.stereotype.Component;
  *
  * <p>The chat id must be the numeric chat id (an optionally negative whole number, untrimmed): incoming updates
  * are matched by number, so a {@code @username} or a padded value would let verdicts out but drop every button
- * press and typed fill price as "not the configured chat".
+ * press and typed fill price as "not the configured chat". For the same reason it must be spelled exactly as
+ * {@code Long.toString} would spell it: {@code 042}, {@code -0} or a number outside the {@code long} range is
+ * refused too.
  */
 @Component
 public class TelegramStartupCheck {
@@ -34,7 +36,7 @@ public class TelegramStartupCheck {
         if (isBlank(properties.chatId())) {
             throw new IllegalStateException(missing(CHAT_ID_PROPERTY, "TELEGRAM_CHAT_ID"));
         }
-        if (!NUMERIC_CHAT_ID.matcher(properties.chatId()).matches()) {
+        if (!isCanonicalLong(properties.chatId())) {
             throw new IllegalStateException(CHAT_ID_PROPERTY
                     + " must be the numeric chat id (e.g. 123456789 or -1001234567890), was '"
                     + properties.chatId() + "'. Set TELEGRAM_CHAT_ID to the number, without spaces or a @username,"
@@ -45,6 +47,22 @@ public class TelegramStartupCheck {
     private static String missing(String property, String env) {
         return "signalbot.telegram.enabled=true but " + property + " is empty. Set " + env
                 + " or set signalbot.telegram.enabled to false.";
+    }
+
+    /**
+     * The bot compares the configured value with {@code Long.toString} of the update's chat id, so only the
+     * canonical spelling of a {@code long} can ever match: no leading zeros, no {@code -0}, no plus sign, nothing
+     * outside the {@code long} range.
+     */
+    private static boolean isCanonicalLong(String value) {
+        if (!NUMERIC_CHAT_ID.matcher(value).matches()) {
+            return false;
+        }
+        try {
+            return Long.toString(Long.parseLong(value)).equals(value);
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     private static boolean isBlank(String value) {
