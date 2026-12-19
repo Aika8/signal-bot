@@ -455,3 +455,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261219-9 ← issue#501#1 «Skip a listed symbol the history store cannot store instead of aborting the load»
 - accepted: AUTO-20261219-10 ← issue#505#1 «Apply the loader's "newer than last stored date" filter before judging a symbol refused»
 - accepted: AUTO-20261219-11 ← issue#504#1 «Stop re-downloading a whole chunk from 2015 for a listed symbol that has no stored bars»
+- accepted: AUTO-20261219-12 ← issue#508#1 «Read a refused bar's date through AlpacaBarsMapper instead of a copy in HistoryLoader»

@@ -1255,6 +1255,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - AUTO-20261219-2 — SB-955 / #467: Alpaca daily-bars transport failures propagate as `RestClientException`
   (retried), malformed Alpaca bodies are not retried; the live BUY rejection text is unchanged (решено без Aika,
   summary 2026-12-18); undo: revert
+- BT-013: parked on the Maven outage, finished from `claude/bt-013` (решено без Aika, summary 2026-11-29); undo: drop
+  the AUTO task. (AUTO-20261130-3: `FeeModelFees`, its test and the BT-013 bullet above had already reached `main`
+  unchanged with #455; this run only re-ran the verify and the build.)
 - **BT-021** — Details of `HistoryLoader` the task leaves open. Choices: (1) a bar dated today (America/New_York)
   or later is dropped, as `AlpacaPriceHistory` does: with no `end` Alpaca may return the still-open session, and an
   append-only loader would keep that partial bar forever; (2) the chunk's start is the earliest last date over
