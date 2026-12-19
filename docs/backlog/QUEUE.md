@@ -7699,3 +7699,17 @@ because "the bot is back" is the information; undo by sending only when at least
 Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:486-494` — `findPosition` returns the first position whose `secCode` matches, so with a symbol held on two venues the SELL venue/currency check (AUTO-20261218-13, `:225`), the BUY check at `:280` and the SELL quantity depend on the order of the portfolio rows; found by AUTO-20261218-13, reviewer, 2026-12-18
 
 When several positions share the symbol, prefer the row whose venue is `US` and currency `USD` (or null), and fall back to the first row only when none matches. Do not change the rejection texts. Add a bullet under `## Backlog run (December 2026)` in `DECISIONS.md` for the choice.
+
+### AUTO-20261218-26 — Refuse a Telegram chat id with leading zeros, -0 or outside the long range at startup
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/config/TelegramStartupCheck.java`, `adapters/src/test/java/io/github/signalbot/config/TelegramChatIdCanonicalTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.config.*' --tests 'io.github.signalbot.telegram.*'`
+- expect: green, existing tests unchanged; in the new test, with Telegram enabled, `042`, `-0`, `00` and `99999999999999999999` each make the context fail naming `signalbot.telegram.chat-id`; `0`, `42` and `-1001234567890` start; the new test failed before the fix
+- source: issue#486#1
+- added: 2026-12-18
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/config/TelegramStartupCheck.java:25` — `-?[0-9]+` accepts non-canonical numbers, but `SignalBotTelegramBot.java:133` compares the string with `Long.toString()` of the update's chat id, so `TELEGRAM_CHAT_ID=042` still sends verdicts and drops every button press (the AUTO-20261218-14 failure mode); found by AUTO-20261218-14, reviewer, 2026-12-18
+
+Only accept a chat id that is equal to `Long.toString(Long.parseLong(value))` (catch the parse failure → the same IllegalStateException message). Do not change the bot, notifier, gateway or properties. New test file only; the token must never appear in the message.
