@@ -8051,3 +8051,16 @@ passing `null` in the gateway.
 Why: `adapters/src/main/java/io/github/signalbot/screen/backtest/HistoryLoader.java` (`misalignment`) — the cutoff (earlier of the two stored last dates) is what keeps a symbol whose stored history already disagrees before that date from being skipped on every run, but no test pins it: replacing it with `Optional.empty()` keeps the whole `screen.backtest.*` suite green; found by AUTO-20261219-13, reviewer, 2026-12-19
 
 New test file only, built like `HistoryLoaderSeriesAlignmentTest` (MockRestServiceServer, `@TempDir` `HistoryStore`, the fixed clock). Store a symbol whose adjusted series has D1, D2 and whose raw series has D2 only (a day missing before the cutoff D2), answer both series with D3, and assert the symbol is written (D3 appended to both) and not in `Summary.skipped()`. Do not change production code.
+
+### AUTO-20261219-20 — Report a stored bar with a zero price before a backtest uses it
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/PriceScale.java`, `adapters/src/main/java/io/github/signalbot/backtest/HistoryStore.java`
+- verify: `./gradlew :adapters:test :application:test`
+- expect: green; a new test where a symbol's stored adjusted or raw series holds a bar with a zero close shows that the backtest does not abort with `IllegalStateException` mid-run. Either the symbol is excluded up front with a reason that names the series and date, or the load reports it. The new test fails before the fix.
+- source: issue#524#1
+- added: 2026-12-19
+
+Why: `application/src/main/java/io/github/signalbot/application/backtest/PriceScale.java:107`, `:115`: AUTO-20261219-14 makes `HistoryLoader` refuse zero-price bars only inside its window (after the last stored date). Bars stored by earlier loads are never checked again, so a zero close already in the store still aborts the whole run when a position in that symbol is held. Found by AUTO-20261219-14, reviewer, 2026-12-19.
+
+Decide (and record under `## Backlog run (December 2026)`) where already-stored zero-price bars are caught: at backtest start, when the stored series are read (exclude the symbol and list it), or by a one-off store check. Do not change `DailyBar`. Keep the loader rule of AUTO-20261219-14 as it is.
