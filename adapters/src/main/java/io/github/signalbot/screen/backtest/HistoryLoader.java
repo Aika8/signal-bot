@@ -16,8 +16,11 @@ import org.springframework.web.client.RestClient;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -44,8 +47,9 @@ import java.util.function.Supplier;
  * bar dated today (America/New_York) or later is dropped: it may be the still-open session. A symbol with nothing
  * new is not written at all.
  *
- * <p>A bar that {@link DailyBar} refuses skips that symbol for this run — neither series is written — and the symbol
- * is listed in {@link Summary#skipped()}. Anything else that is wrong with an answer throws
+ * <p>A bar that {@link DailyBar} refuses, dated inside that window, skips that symbol for this run — neither series is
+ * written — and the symbol is listed in {@link Summary#skipped()}; a refused bar outside the window (one the symbol
+ * already has, re-fetched because another symbol of the chunk starts earlier) is ignored like any other old bar. Anything else that is wrong with an answer throws
  * {@link SourceFailureException} (D-001); chunks already written stay written, so a rerun resumes.
  *
  * <p>A {@code @Component} of the {@code screen} package, so only the {@code screen} CLI context sees it. The HTTP
@@ -178,7 +182,7 @@ public class HistoryLoader {
 
     /**
      * All pages of one series for a chunk: per symbol, the bars after its last stored date and before today. A
-     * symbol with a bar {@link DailyBar} refuses goes into {@code refused} instead.
+     * symbol with a bar {@link DailyBar} refuses inside that window goes into {@code refused} instead.
      */
     private Map<String, List<DailyBar>> fetch(List<String> chunk, LocalDate start, String adjustment, LocalDate today,
                                               Map<String, Optional<LocalDate>> last, Map<String, String> refused) {
@@ -202,26 +206,45 @@ public class HistoryLoader {
                     if (refused.containsKey(symbol)) {
                         continue;
                     }
-                    ObjectNode single = JsonNodeFactory.instance.objectNode();
-                    single.set("bars", entry.getValue());
-                    List<DailyBar> mapped;
-                    try {
-                        mapped = barsMapper.toBars(symbol, single);
-                    } catch (SourceFailureException e) {
-                        if (!(e.getCause() instanceof IllegalArgumentException)) {
-                            throw e;   // a malformed field, not a bar DailyBar refuses (D-001)
-                        }
-                        refused.put(symbol, adjustment + ": " + e.getMessage());
-                        result.remove(symbol);
+                    JsonNode page = entry.getValue();
+                    if (page.isMissingNode() || page.isNull()) {
                         continue;
                     }
+                    if (!page.isArray()) {
+                        throw new SourceFailureException(SOURCE, symbol + ": 'bars' is not an array");
+                    }
                     Optional<LocalDate> after = last.get(symbol);
-                    List<DailyBar> kept = result.computeIfAbsent(symbol, s -> new ArrayList<>());
-                    for (DailyBar bar : mapped) {
-                        if (bar.date().isBefore(today) && (after.isEmpty() || bar.date().isAfter(after.get()))) {
+                    List<DailyBar> kept = new ArrayList<>();
+                    String refusal = null;
+                    for (JsonNode element : page) {
+                        // Each bar is mapped on its own, so a refused bar the window drops anyway does not count.
+                        ObjectNode single = JsonNodeFactory.instance.objectNode();
+                        single.set("bars", JsonNodeFactory.instance.arrayNode().add(element));
+                        DailyBar bar;
+                        try {
+                            bar = barsMapper.toBars(symbol, single).get(0);
+                        } catch (SourceFailureException e) {
+                            if (!(e.getCause() instanceof IllegalArgumentException)) {
+                                throw e;   // a malformed field, not a bar DailyBar refuses (D-001)
+                            }
+                            if (inWindow(refusedDate(symbol, element), today, after)) {
+                                refusal = adjustment + ": " + e.getMessage();
+                                break;
+                            }
+                            continue;
+                        }
+                        if (inWindow(bar.date(), today, after)) {
                             kept.add(bar);
                         }
                     }
+                    if (refusal != null) {
+                        refused.put(symbol, refusal);
+                        result.remove(symbol);
+                        continue;
+                    }
+                    List<DailyBar> all = result.computeIfAbsent(symbol, s -> new ArrayList<>());
+                    all.addAll(kept);
+                    all.sort(Comparator.comparing(DailyBar::date));
                 }
             } else if (!bars.isMissingNode() && !bars.isNull()) {
                 throw new SourceFailureException(SOURCE, "'bars' of a multi-symbol answer is not an object");
@@ -239,5 +262,22 @@ public class HistoryLoader {
             }
         } while (token != null);
         return result;
+    }
+
+    /** Whether a bar dated {@code date} is kept: before today and after the series' last stored date. */
+    private static boolean inWindow(LocalDate date, LocalDate today, Optional<LocalDate> after) {
+        return date.isBefore(today) && (after.isEmpty() || date.isAfter(after.get()));
+    }
+
+    /**
+     * The date of a bar {@link DailyBar} refused. {@link AlpacaBarsMapper} reads {@code t} before it builds the bar,
+     * so here {@code t} is already known to be RFC 3339; it is read the same way (UTC date).
+     */
+    private static LocalDate refusedDate(String symbol, JsonNode bar) {
+        try {
+            return OffsetDateTime.parse(bar.path("t").asText()).atZoneSameInstant(ZoneOffset.UTC).toLocalDate();
+        } catch (RuntimeException e) {
+            throw new SourceFailureException(SOURCE, symbol + ": refused bar has no readable 't': " + bar, e);
+        }
     }
 }
