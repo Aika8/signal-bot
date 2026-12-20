@@ -484,3 +484,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261220-13 ← docs/backlog/proposals/2026-12-20-user.md#1 «A holding-period refusal also says the allowed time in Almaty, to the minute»
 - accepted: AUTO-20261220-14 ← docs/backlog/proposals/2026-12-20-user.md#2 «Pin that a Finnhub network error (not an HTTP status) never carries the token»
 - accepted: AUTO-20261220-15 ← docs/backlog/tech-debt/2026-12-20-AUTO-20261220-12-1.md#1 «Show no kept stop in the BUY prompt when the stored guard row has no held position»
+- accepted: AUTO-20261220-16 ← issue#556#1 «Flag order-method declarations whose name only contains the order verb»
