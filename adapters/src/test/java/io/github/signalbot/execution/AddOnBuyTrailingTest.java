@@ -171,4 +171,43 @@ class AddOnBuyTrailingTest {
         verify(guardStore).saveTrailing(SYMBOL, fresh, new BigDecimal("10000"));
         assertEquals(Optional.of(new TrailingState(null, false)), exitGuard.state(SYMBOL));
     }
+
+    /** Levels as {@code TrailingPolicy} computes them in memory: more decimals than the NUMERIC(20, 6) columns. */
+    private static final TrailingLevels ARMED_FINE = new TrailingLevels(new BigDecimal("155.1234567"),
+            new BigDecimal("4.1234567"), new BigDecimal("0.41234567"));
+    /** The same levels as the row stores them, rounded to the columns' scale. */
+    private static final TrailingLevels STORED_FINE = new TrailingLevels(new BigDecimal("155.123457"),
+            new BigDecimal("4.123457"), new BigDecimal("0.412346"));
+
+    private void storedFine(BigDecimal best, boolean activated) {
+        when(guardStore.findAllGuards()).thenReturn(List.of(
+                new StoredGuard(SYMBOL, HELD_STOP, null, STORED_FINE, best, activated, new BigDecimal("5000"))));
+        exitGuard.restore(SYMBOL, HELD_STOP, ARMED_FINE, best, activated);
+    }
+
+    @Test
+    void theArmedGuardsNewerBestPriceIsKeptWhenItsLevelsHaveMoreDecimalsThanTheRow() {
+        storedFine(new BigDecimal("160"), true);
+        priceAt("162");
+        pendingAddOn(new BigDecimal("10000"));
+
+        service().fill(1L, FILL);
+
+        verify(guardStore).saveTrailingState(SYMBOL,
+                new TrailingSnapshot(STORED_FINE, new BigDecimal("162"), true));
+        assertEquals(Optional.of(new TrailingState(new BigDecimal("162"), true)), exitGuard.state(SYMBOL));
+    }
+
+    @Test
+    void anActivationTheStoreHasNotCaughtUpWithIsKeptWhenTheLevelsHaveMoreDecimalsThanTheRow() {
+        storedFine(null, false);
+        assertTrue(priceAt("156").isEmpty()); // above 155.1234567: the in-memory guard activates
+        pendingAddOn(new BigDecimal("10000"));
+
+        service().fill(1L, FILL);
+
+        verify(guardStore).saveTrailingState(SYMBOL,
+                new TrailingSnapshot(STORED_FINE, new BigDecimal("156"), true));
+        assertEquals(Optional.of(new TrailingState(new BigDecimal("156"), true)), exitGuard.state(SYMBOL));
+    }
 }

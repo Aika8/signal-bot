@@ -50,6 +50,8 @@ public class ExecutionService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ExecutionService.class);
     private static final ZoneId ALMATY = ZoneId.of("Asia/Almaty");
+    /** Scale of the trailing columns of {@code position_guards} (V7: {@code NUMERIC(20, 6)}). */
+    private static final int GUARD_COLUMN_SCALE = 6;
     /**
      * The oldest last trade a BUY may be filled at (AUTO-20261213-1): the verdict's own TTL. An older trade (a halt, a
      * thin feed, the first seconds after the open) is treated as no price. SELLs are not limited.
@@ -503,9 +505,18 @@ public class ExecutionService {
         }
     }
 
-    private static boolean sameLevels(TrailingLevels a, TrailingLevels b) {
-        return a.activation().compareTo(b.activation()) == 0 && a.offset().compareTo(b.offset()) == 0
-                && a.spread().compareTo(b.spread()) == 0;
+    /**
+     * Whether the armed levels are the stored row's, matched as {@code PositionGuardStore.saveTrailingState(String,
+     * TrailingSnapshot)} matches them: activation and offset at the columns' scale (V7: {@code NUMERIC(20, 6)}), so
+     * in-memory levels with more decimals than the row still match their own row.
+     */
+    private static boolean sameLevels(TrailingLevels armed, TrailingLevels stored) {
+        return atColumnScale(armed.activation()).compareTo(stored.activation()) == 0
+                && atColumnScale(armed.offset()).compareTo(stored.offset()) == 0;
+    }
+
+    private static BigDecimal atColumnScale(BigDecimal value) {
+        return value.setScale(GUARD_COLUMN_SCALE, RoundingMode.HALF_UP);
     }
 
     /**
