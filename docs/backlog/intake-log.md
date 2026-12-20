@@ -481,3 +481,5 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261220-10 ← docs/backlog/proposals/2026-12-20-analyst.md#4 «ScreenPassRule writes maxPrice at a fixed scale so one price is one variant in the run log»
 - accepted: AUTO-20261220-11 ← docs/backlog/proposals/2026-12-20-analyst.md#5 «README no longer says the earnings blackout waits for SB-020»
 - accepted: AUTO-20261220-12 ← docs/backlog/tech-debt/2026-12-20-AUTO-20261201-23-1.md#1 «Check the held position before an add-on BUY reuses a stored guard row»
+- accepted: AUTO-20261220-13 ← docs/backlog/proposals/2026-12-20-user.md#1 «A holding-period refusal also says the allowed time in Almaty, to the minute»
+- accepted: AUTO-20261220-14 ← docs/backlog/proposals/2026-12-20-user.md#2 «Pin that a Finnhub network error (not an HTTP status) never carries the token»

@@ -8287,3 +8287,43 @@ Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java
 
 Before keeping a stored guard's stop or trailing state on a BUY fill, check that the symbol is actually held (the
 position store, as `applyFill` already reads it); when it is not, treat the BUY as a first BUY. Pin it with a new test.
+
+### AUTO-20261220-13 — A holding-period refusal also says the allowed time in Almaty, to the minute
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionHoldingAlmatyTimeTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.*' :application:test --tests 'io.github.signalbot.application.risk.*'`
+- expect: green, every existing test unchanged (`RiskLimitMessageTest` still gets `... (allowed from 2026-12-02T14:30:00Z)` from the evaluator; `LiveDecisionNoSubmitTest` still gets exactly `REJECTED: holding period not reached`; `LiveDecisionSellGainPriceTest` unchanged); in the new test, with the real `RiskLimitEvaluator` and `RiskLimits.defaults()`, a gain-taking model SELL of held AAPL opened at `2026-12-01T14:30:07.482913Z`, decided at `2026-12-02T10:00:00Z`, is notified with a summary that contains `Minimum holding period of 24h not met` and then exactly `; that is 19:31 on 2 Dec, Almaty time`; opened at `2026-12-01T14:30:00Z` → `19:30 on 2 Dec`; a MIN_HOLDING_PERIOD rejection whose earliest time is already past (held 5 days) and every other rejection reason get no such suffix
+- source: docs/backlog/proposals/2026-12-20-user.md#1
+- added: 2026-12-20
+
+Why: `RiskLimitEvaluator.java:46-51` says `(allowed from <Instant>)`, i.e. UTC ISO-8601, and `openedAt` comes from the database with microseconds (`PositionStore.java:73`), so the real text reads `allowed from 2026-12-02T14:30:07.482913Z`. Every other day boundary I am told about is Almaty (README.md:87, :96, `LiveDecisionHandler.java:73`); I have to add 5 hours in my head and ignore the microseconds. The evaluator text is pinned exactly (`RiskLimitMessageTest.java:65`), so the local time has to be appended where the reason is sent (`LiveDecisionHandler.java:435-441`).
+
+Read `allowedByLimits` (`LiveDecisionHandler.java:435-441`) and `riskContext` (the held position's `openedAt`). In
+`allowedByLimits`, when `risk.reason() == RejectionReason.MIN_HOLDING_PERIOD`, the held row (`findPosition`) has a
+non-null `openedAt`, and `openedAt.plus(limits.minHoldingPeriod())` is after `now`, append
+`"; that is " + <time> + ", Almaty time"` to the reason passed to `reject`, where `<time>` is that instant in
+`ALMATY`, **rounded up** to the next whole minute when it has seconds or fractions (never show a time before the real
+one), formatted `H:mm 'on' d MMM` with `Locale.ENGLISH` (`19:31 on 2 Dec`). Do not touch `RiskLimitEvaluator` or its
+test, and do not change the condition order. If AUTO-20261215-17 (the "stays held" suffix) is already merged, put this
+suffix right after the evaluator's text and before that one. Decided without Aika: Almaty only (the operator's zone;
+UTC is still in the evaluator's text), round up, English month; undo by removing the `if`. Build the test like
+`LiveDecisionSellGainPriceTest` (mocks, no live call). New test file only.
+
+### AUTO-20261220-14 — Pin that a Finnhub network error (not an HTTP status) never carries the token
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/news/FinnhubTokenLeakIoErrorTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.news.*'`
+- expect: green; with the fake token `test-token-123`, `MockRestServiceServer` answering the request with `withException(new SocketTimeoutException("Read timed out"))` and, in a second case, `withException(new java.net.ConnectException("Connection refused"))`: `FinnhubNewsFeed.newsSince` and `FinnhubEarningsCalendar.upcoming` each throw a `ResourceAccessException`, no message, localized message or `toString()` anywhere in its cause and suppressed chain contains `test-token-123`, and the message still names the I/O failure (`Read timed out` / `Connection refused`); `FinnhubTokenLeakTest` unchanged
+- source: docs/backlog/proposals/2026-12-20-user.md#2
+- added: 2026-12-20
+
+Why: the token travels as a query parameter (`FinnhubEarningsCalendar.java:42`, `FinnhubNewsFeed.java:46`). A failing calendar becomes my REJECTED text `earnings calendar unavailable (<message>)` (`LiveDecisionHandler.java:369`), pushed to Telegram. `FinnhubTokenLeakTest.java:41-52` pins only HTTP statuses (401, 429, 500); a timeout or a refused connection takes another path (`ResourceAccessException`, whose message is built from the request URI). Spring 6.2.2 cuts the query today (`DefaultRestClient` stops the URI at `?`), but nothing in this repository pins it, and a Spring upgrade or a custom handler that keeps the URI would put the key into my chat unnoticed.
+
+Write a new test next to `FinnhubTokenLeakTest` and build it the same way (`RestClient.builder().baseUrl(...)`,
+`MockRestServiceServer.bindTo(builder)`, `server.expect(requestTo(containsString("token=" + TOKEN)))`, then
+`.andRespond(MockRestResponseCreators.withException(...))`), with its own copy of the cause-chain walk (do not edit the
+existing test). No Spring context, no network. Do not change production code; if the token does show up, keep the
+failing assertion out of the PR, record it as a tech-debt note with the leaking text (token masked) and say so in
+the PR.
