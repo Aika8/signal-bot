@@ -49,7 +49,9 @@ import java.util.function.Supplier;
  *
  * <p>A bar that {@link DailyBar} refuses, dated inside that window, skips that symbol for this run — neither series is
  * written — and the symbol is listed in {@link Summary#skipped()}; a refused bar outside the window (one the symbol
- * already has, re-fetched because another symbol of the chunk starts earlier) is ignored like any other old bar. Anything else that is wrong with an answer throws
+ * already has, re-fetched because another symbol of the chunk starts earlier) is ignored like any other old bar. A
+ * symbol whose two series would not hold the same dates after the append is skipped and listed the same way, since
+ * the price scale between them needs both on every day (D-010 §4). Anything else that is wrong with an answer throws
  * {@link SourceFailureException} (D-001); chunks already written stay written, so a rerun resumes.
  *
  * <p>A {@code @Component} of the {@code screen} package, so only the {@code screen} CLI context sees it. The HTTP
@@ -69,7 +71,8 @@ public class HistoryLoader {
      *
      * @param listed  symbols on the assets list
      * @param written symbols that got new bars
-     * @param skipped symbols skipped because {@link DailyBar} refused one of their bars, with the reason
+     * @param skipped symbols skipped because {@link DailyBar} refused one of their bars or their two series would not
+     *                cover the same dates, with the reason
      */
     public record Summary(int listed, SortedSet<String> written, SortedMap<String, String> skipped) {
         public Summary {
@@ -175,9 +178,57 @@ public class HistoryLoader {
             if (newAdjusted.isEmpty() && newRaw.isEmpty()) {
                 continue;
             }
+            Optional<String> misaligned = misalignment(history, symbol,
+                    lastAdjusted.get(symbol), lastRaw.get(symbol), newAdjusted, newRaw);
+            if (misaligned.isPresent()) {
+                skipped.put(symbol, misaligned.get());
+                continue;
+            }
             history.append(symbol, newAdjusted, newRaw);
             written.add(symbol);
         }
+    }
+
+    /**
+     * Why the two series would not cover the same dates after appending, or empty when they would. Only dates after
+     * a cutoff count — the earlier of the two stored last dates, none when either series is empty — so a symbol an
+     * interrupted earlier run left with one series a few days ahead (append writes the files one after the other) is
+     * not skipped forever: the shorter series catches up here. {@code PriceScale} needs both series on every day.
+     */
+    private static Optional<String> misalignment(HistoryStore history, String symbol,
+                                                 Optional<LocalDate> lastAdjusted, Optional<LocalDate> lastRaw,
+                                                 List<DailyBar> newAdjusted, List<DailyBar> newRaw) {
+        Optional<LocalDate> cutoff = lastAdjusted.isEmpty() || lastRaw.isEmpty() ? Optional.empty()
+                : Optional.of(lastAdjusted.get().isBefore(lastRaw.get()) ? lastAdjusted.get() : lastRaw.get());
+        SortedSet<LocalDate> adjusted = datesAfter(history, symbol, HistoryStore.Series.ADJUSTED, cutoff, newAdjusted);
+        SortedSet<LocalDate> raw = datesAfter(history, symbol, HistoryStore.Series.RAW, cutoff, newRaw);
+        if (adjusted.equals(raw)) {
+            return Optional.empty();
+        }
+        SortedSet<LocalDate> onlyAdjusted = new TreeSet<>(adjusted);
+        onlyAdjusted.removeAll(raw);
+        SortedSet<LocalDate> onlyRaw = new TreeSet<>(raw);
+        onlyRaw.removeAll(adjusted);
+        boolean adjustedFirst = onlyRaw.isEmpty()
+                || (!onlyAdjusted.isEmpty() && onlyAdjusted.first().isBefore(onlyRaw.first()));
+        return Optional.of(adjustedFirst
+                ? "adjusted and raw differ: " + onlyAdjusted.first() + " only in adjusted"
+                : "adjusted and raw differ: " + onlyRaw.first() + " only in raw");
+    }
+
+    /** Dates a series would hold after the cutoff once the new bars are appended. */
+    private static SortedSet<LocalDate> datesAfter(HistoryStore history, String symbol, HistoryStore.Series series,
+                                                   Optional<LocalDate> cutoff, List<DailyBar> added) {
+        SortedSet<LocalDate> dates = new TreeSet<>();
+        for (DailyBar bar : history.bars(symbol, series)) {
+            if (cutoff.isEmpty() || bar.date().isAfter(cutoff.get())) {
+                dates.add(bar.date());
+            }
+        }
+        for (DailyBar bar : added) {
+            dates.add(bar.date());
+        }
+        return dates;
     }
 
     /**

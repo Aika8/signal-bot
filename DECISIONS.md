@@ -1297,3 +1297,11 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   taken, it would also change the live path's bars, ATR and the screener; (c) in `PriceScale`/`Simulation` by
   skipping the day — not taken, it hides a data error inside the run. Zero volume stays allowed (a halted day).
   Undo: delete the zero check in `HistoryLoader.fetch`.
+- **AUTO-20261130-8** — SB-106: parked on the Maven outage, finished from `claude/sb-106` (решено без Aika, summary
+  2026-11-29); undo: drop the AUTO task. At this run `FinnhubMalformedTest` and `reports/SB-106.md` were already on
+  `main`, byte-identical to `claude/sb-106`, so nothing was copied; this run only verified them with Gradle (35 tests
+  green, no production code changed).
+- **AUTO-20261130-9** — SB-107: parked on the Maven outage, finished from `claude/sb-107` (решено без Aika, summary
+  2026-11-29); undo: drop the AUTO task. At this run `ExecutionSweeperTest` and `reports/SB-107.md` were already on
+  `main`, byte-identical to `claude/sb-107`, so nothing was copied; this run only verified them with Gradle (10 tests
+  green, no production code changed).
