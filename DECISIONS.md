@@ -1309,3 +1309,6 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   task's refusals (`|`, `;`, `=`, line break), it also refuses an empty key and a key or value that starts or ends
   with whitespace (`a= 1` and `a=1` would otherwise be two variants of one rule); an empty value is allowed
   (`a=`). Keys sort by `String.compareTo`. `variants` is unchanged.
+- **AUTO-20261201-9** — D-004's ≥ 1.5R holds for the ATR stop; with Claude's stop at 1.5 ATR the floor is ≈ 1.33R
+  (TrailingFloorTest). In general the lowest trailing exit after activation is `2 − ATR/R` in R (1.6R at 2.5 ATR,
+  ≈ 1.67R at 3 ATR) and stays above the stop over the whole band. D-004 and its starting values are unchanged.
