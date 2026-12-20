@@ -237,7 +237,7 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
                     return;
                 }
                 awaitingPrice.put(chatId, executionId);
-                sender.send(this, chatId, "Reply with the fill price, or 'ok' for last price.");
+                sender.send(this, chatId, fillPriceRequest(executionId));
             } else if (data.startsWith("exec:SKIP:")) {
                 awaitingPrice.remove(chatId, executionId);
                 sender.send(this, chatId, executionService.skip(executionId, "skipped via Telegram").message());
@@ -245,6 +245,16 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         } catch (RuntimeException e) {
             replyInternalError(chatId, action, e);
         }
+    }
+
+    /**
+     * AUTO-20261201-17: the question names the trade and the currency (USD: the live path prices only in USD,
+     * SB-009), so the operator knows which execution the next number goes to. Without a description, the old text.
+     */
+    private String fillPriceRequest(long executionId) {
+        return executionService.describe(executionId)
+                .map(d -> "Reply with the fill price in USD for " + d + ", or 'ok' for last price.")
+                .orElse("Reply with the fill price, or 'ok' for last price.");
     }
 
     /** Same treatment as AUTO-20261207-3: ERROR with the stack trace, reply with the class name only. */
