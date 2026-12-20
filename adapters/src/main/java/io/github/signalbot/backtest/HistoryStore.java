@@ -223,8 +223,17 @@ public final class HistoryStore {
         return root.resolve(BENCHMARK_DIR).resolve(BENCHMARK_SYMBOL + ADJUSTED_SUFFIX);
     }
 
+    /**
+     * Whether {@code symbol} can name a stored series: the one test every method that takes a symbol applies. A
+     * caller with symbols from outside (an assets list) checks here first instead of catching the
+     * {@link IllegalArgumentException} those methods throw.
+     */
+    public static boolean isStorable(String symbol) {
+        return symbol != null && SYMBOL.matcher(symbol).matches() && !symbol.toLowerCase().endsWith(".raw");
+    }
+
     private static void requireSymbol(String symbol) {
-        if (symbol == null || !SYMBOL.matcher(symbol).matches() || symbol.toLowerCase().endsWith(".raw")) {
+        if (!isStorable(symbol)) {
             throw new IllegalArgumentException("not a storable symbol: '" + symbol + "'");
         }
     }
