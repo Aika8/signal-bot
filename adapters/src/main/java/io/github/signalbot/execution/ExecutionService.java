@@ -31,6 +31,7 @@ import org.springframework.transaction.support.TransactionOperations;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -72,6 +73,8 @@ public class ExecutionService {
     private final ObjectProvider<PortfolioReader> portfolioReader;
     /** The daily loss stop rule; {@code null} = not checked at the fill (as before). */
     private final RiskLimitEvaluator riskEvaluator;
+    /** The wall clock every "now" of this class is read from. */
+    private final Clock clock;
 
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
@@ -107,13 +110,27 @@ public class ExecutionService {
      * As the other constructors, plus the daily loss stop at the fill (AUTO-20261212-6): a BUY confirmed after today's
      * realized loss reached the stop is refused, by operator reply and AUTO alike. SELLs are never checked.
      */
-    @Autowired
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
                             TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
                             ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock,
                             ObjectProvider<DailyPnlStore> dailyPnl, ObjectProvider<PortfolioReader> portfolioReader,
                             RiskLimitEvaluator riskEvaluator) {
+        this(store, paperWallet, gateway, props, exitGuard, guardStore, triggerEvaluator, assembler, tx, positions,
+                marketClock, dailyPnl, portfolioReader, riskEvaluator, Clock.systemUTC());
+    }
+
+    /**
+     * As the other constructors, plus the wall clock (the {@code Clock} bean of {@code ClockConfig}): every "now" of
+     * this class (push, skip, sweep age, fill, failure stamps, last-price age) is read from it, so tests can fix it.
+     */
+    @Autowired
+    public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
+                            ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
+                            TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
+                            ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock,
+                            ObjectProvider<DailyPnlStore> dailyPnl, ObjectProvider<PortfolioReader> portfolioReader,
+                            RiskLimitEvaluator riskEvaluator, Clock clock) {
         this.store = store;
         this.paperWallet = paperWallet;
         this.gateway = gateway;
@@ -128,6 +145,7 @@ public class ExecutionService {
         this.dailyPnl = dailyPnl;
         this.portfolioReader = portfolioReader;
         this.riskEvaluator = riskEvaluator;
+        this.clock = clock;
     }
 
     /** Submit without sizing facts (exits, SELLs). */
@@ -147,7 +165,7 @@ public class ExecutionService {
      */
     public long submit(Verdict verdict, ExecutionSource source, BigDecimal refPrice, SizingInfo sizing,
                        BigDecimal limitPrice) {
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         long id;
         if (limitPrice != null) {
             id = store.insertPending(verdict.symbol(), verdict.action(), source, verdict.quantity(),
@@ -198,7 +216,7 @@ public class ExecutionService {
             return new ExecutionResult(id, Outcome.NO_PRICE, ExecutionState.PENDING, null, null);
         }
         if (row.get().action() == Action.BUY && snapshot.ts() != null) {
-            Duration priceAge = Duration.between(snapshot.ts(), Instant.now());
+            Duration priceAge = Duration.between(snapshot.ts(), Instant.now(clock));
             if (priceAge.compareTo(MAX_BUY_LAST_PRICE_AGE) > 0) {
                 LOG.warn("Last trade of {} is {} old (over {}); not filling BUY execution {} at it",
                         row.get().symbol(), priceAge, MAX_BUY_LAST_PRICE_AGE, id);
@@ -210,7 +228,7 @@ public class ExecutionService {
 
     public ExecutionResult skip(long id, String reason) {
         Optional<ExecutionRow> before = store.find(id);
-        if (store.markSkipped(id, reason, Instant.now())) {
+        if (store.markSkipped(id, reason, Instant.now(clock))) {
             String note = before.filter(this::unguardedExit).map(r -> unguardedSentence(r.symbol())).orElse(null);
             return new ExecutionResult(id, Outcome.SKIPPED, ExecutionState.SKIPPED, null, reason, note);
         }
@@ -230,7 +248,7 @@ public class ExecutionService {
     }
 
     public void sweep() {
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         Boolean usOpen = null; // asked at most once per sweep, and only for a BUY due for the AUTO fill
         for (ExecutionRow row : store.findPending()) {
             Duration age = Duration.between(row.pushedAt(), now);
@@ -280,12 +298,12 @@ public class ExecutionService {
      * the US venue, and {@code false} when the clock throws (not filled now; the next sweep asks again).
      */
     private boolean usMarketOpen(Instant now) {
-        MarketClock clock = marketClock == null ? null : marketClock.getIfAvailable();
-        if (clock == null) {
+        MarketClock market = marketClock == null ? null : marketClock.getIfAvailable();
+        if (market == null) {
             return true;
         }
         try {
-            return clock.isOpen(Venue.US, now);
+            return market.isOpen(Venue.US, now);
         } catch (RuntimeException e) {
             LOG.warn("Market clock failed ({}); AUTO does not fill BUYs in this sweep", e.toString());
             return false;
@@ -299,7 +317,7 @@ public class ExecutionService {
      * the unique execution_id on paper_trade backs this up.
      */
     private ExecutionResult applyFill(ExecutionRow row, BigDecimal fillPrice) {
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         String overCap = overHardCap(row, fillPrice);
         if (overCap != null) {
             LOG.warn("BUY {} (execution {}) not filled: {}", row.symbol(), row.id(), overCap);
@@ -570,7 +588,7 @@ public class ExecutionService {
                 ? e.getClass().getSimpleName() : e.getMessage();
         LOG.error("Paper apply failed for execution {} ({} {} x{}): {}", row.id(), row.action(), row.symbol(),
                 row.quantity(), reason, e);
-        if (!store.markFailed(row.id(), reason, Instant.now())) {
+        if (!store.markFailed(row.id(), reason, Instant.now(clock))) {
             return unchanged(row.id(), store.find(row.id()));
         }
         return new ExecutionResult(row.id(), Outcome.FAILED, ExecutionState.FAILED, null, reason);
