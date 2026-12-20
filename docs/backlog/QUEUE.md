@@ -8272,3 +8272,18 @@ Why: `README.md:176-177` says D-006 is "active only once task SB-020 is merged".
 
 Edit only that bullet: drop the "active only once…" clause (you may add "set by
 `signalbot.risk.earnings-blackout-trading-days`, 0 = off"). Change nothing else in README; no code.
+
+### AUTO-20261220-12 — Check the held position before an add-on BUY reuses a stored guard row
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/main/java/io/github/signalbot/execution/StopNeverLowered.java`, `adapters/src/test/java/io/github/signalbot/execution/StaleGuardRowBuyTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.StaleGuardRowBuyTest'`
+- expect: green; the new test failed before the fix: a BUY of a symbol with a stored guard row but no held position (`PositionStore`) arms fresh levels, stop and risk_kzt from its own fill
+- source: docs/backlog/tech-debt/2026-12-20-AUTO-20261201-23-1.md#1
+- added: 2026-12-20
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:464` — `heldTrailing` and `StopNeverLowered.keptStop` treat "a stored guard row exists" as "the position is held" and never check `PositionStore`; a row that outlives its position (e.g. closed outside the bot under `portfolio.source=private`) hands its old trailing levels, state, stop and `risk_kzt` to a later fresh BUY; found by AUTO-20261201-23, reviewer, 2026-12-20
+
+Before keeping a stored guard's stop or trailing state on a BUY fill, check that the symbol is actually held (the
+position store, as `applyFill` already reads it); when it is not, treat the BUY as a first BUY. Pin it with a new test.
