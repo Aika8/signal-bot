@@ -1317,3 +1317,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   symbol test, which `requireSymbol` now calls), so no bars are requested for it and the load no longer aborts. Not
   taken: fold it into BT-021's PR #499 (already merged); catch the store's `IllegalArgumentException` per symbol in
   `HistoryLoader` (exception as control flow). Undo: revert the commit (решено без Aika, summary 2026-12-19).
+- **AUTO-20261203-8** — the task's expect says `2026-12-03T18:30:00Z` is 2026-12-04 in Almaty, which assumes UTC+6;
+  `ZoneId.of("Asia/Almaty")` is UTC+5 all year (tzdata 2024a, as `docs/backlog/README.md` says), so 18:30Z is
+  23:30 on 3 December. `PaperWalletClockTest` keeps the intent (the P&L day is the Almaty date of the injected
+  clock) and tests the real midnight edge: a SELL at 18:30Z books 2026-12-03, one at 19:00Z books 2026-12-04. No
+  code computes the offset by hand. Undo: change the two instants in the test (решено без Aika).
