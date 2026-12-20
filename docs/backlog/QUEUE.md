@@ -8179,3 +8179,18 @@ Undo: revert the bullet and set AUTO-20261130-1 back to `todo`.
 What to do: run the verify on `main`; if green, add one bullet under `## Backlog run (December 2026)` in
 `DECISIONS.md`: "AUTO-20261130-1 — BT-001 was already merged in #111; nothing copied (решено без Aika, summary
 2026-12-19); undo: set the task back to todo". Change no code. If the verify fails, park with the output.
+
+### AUTO-20261220-6 — Pin the AUTO autoFillDelay edge of the sweep with a fixed Clock
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/execution/ExecutionSweeperAutoDelayClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.ExecutionSweeperAutoDelayClockTest'`
+- expect: green; with a fixed `Clock` in AUTO mode, a PENDING SELL row pushed 1 ms less than `autoFillDelay` ago is not filled, one pushed exactly `autoFillDelay` ago is filled; existing tests unchanged
+- source: issue#545#1
+- added: 2026-12-20
+
+Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java:255` — `ExecutionService` now takes a `Clock` (AUTO-20261201-20), but only the MANUAL timeout edge got a millisecond test; the `autoFillDelay` edge is still covered only with margins of seconds; found by AUTO-20261201-20, reviewer, 2026-12-20
+
+New test file only, modelled on `ExecutionSweeperClockTest`: build `ExecutionService` with `ExecutionMode.AUTO` and
+`Clock.fixed(...)`, use a SELL row (no market-clock gate), and check the 1 ms-before / exactly-at edges of
+`autoFillDelay`. No production change.

@@ -204,7 +204,7 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
             }
             BigDecimal price;
             try {
-                price = new BigDecimal(text);
+                price = new BigDecimal(withDecimalPoint(text));
             } catch (NumberFormatException e) {
                 sender.send(this, chatId, "Invalid price. Reply with a number, or 'ok' for last price.");
                 return;
@@ -220,6 +220,16 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         } catch (RuntimeException e) {
             replyInternalError(chatId, "fill", e);
         }
+    }
+
+    /**
+     * AUTO-20261201-18: a decimal comma ({@code 182,40}, as a ru-locale keyboard offers it) is read as a decimal point,
+     * but only when the text has exactly one comma and no point; anything else is parsed as typed, so there are no
+     * thousands separators ({@code 1,234.5} and {@code 1.234,5} stay invalid).
+     */
+    private static String withDecimalPoint(String text) {
+        boolean oneComma = text.indexOf(',') >= 0 && text.indexOf(',') == text.lastIndexOf(',');
+        return oneComma && text.indexOf('.') < 0 ? text.replace(',', '.') : text;
     }
 
     private void handleCallback(CallbackQuery query) throws Exception {
