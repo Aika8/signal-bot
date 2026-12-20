@@ -472,3 +472,5 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261220-3 ← docs/backlog/proposals/2026-12-20-summary.md#3 «Record AUTO-20261130-4 as already done by #134 and #157»
 - accepted: AUTO-20261220-4 ← docs/backlog/proposals/2026-12-20-summary.md#4 «Record AUTO-20261130-2 as already done by #119»
 - accepted: AUTO-20261220-5 ← docs/backlog/proposals/2026-12-20-summary.md#5 «Record AUTO-20261130-1 as already done by #111»
+- left for Aika: issue#539#1 «Align AUTO-20261213-9's expected /pnl text with the labelled "Realized today" line»: path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration
+- left for Aika: issue#541#1 «/portfolio FX line says "configured" even when the portfolio source may supply a live rate»: description empty or longer than ~1500 tokens
