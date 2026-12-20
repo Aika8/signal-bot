@@ -5,6 +5,8 @@ import io.github.signalbot.application.risk.RiskLimits;
 import io.github.signalbot.application.trigger.ExitGuard;
 import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.application.trigger.TrailingPolicy;
+import io.github.signalbot.application.trigger.TrailingSnapshot;
+import io.github.signalbot.application.trigger.TrailingState;
 import io.github.signalbot.application.trigger.TriggerEvaluator;
 import io.github.signalbot.config.ExecutionProperties;
 import io.github.signalbot.domain.model.Action;
@@ -20,6 +22,7 @@ import io.github.signalbot.persistence.DailyPnlStore;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
 import io.github.signalbot.persistence.PositionGuardStore;
+import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import io.github.signalbot.persistence.PositionStore;
 import io.github.signalbot.trigger.ContextAssembler;
 import org.slf4j.Logger;
@@ -341,19 +344,23 @@ public class ExecutionService {
                 store.recordFee(row.id(), f.feeBreakdown());
                 if (row.action() == Action.BUY) {
                     BigDecimal stop = stopNeverLowered(row);
+                    BigDecimal addOnRisk = row.sizing() == null ? null : row.sizing().riskKzt();
+                    Optional<StoredGuard> held = heldTrailing(row.symbol());
+                    if (held.isPresent()) {
+                        return keepHeldTrailing(row, stop, held.get(), addOnRisk);
+                    }
                     TrailingLevels levels = trailingFor(row, fillPrice, stop);
                     guardStore.upsert(row.symbol(), stop, row.takeProfit());
-                    guardStore.saveTrailing(row.symbol(), levels,
-                            row.sizing() == null ? null : row.sizing().riskKzt());
-                    return new Applied(stop, levels, false);
+                    guardStore.saveTrailing(row.symbol(), levels, addOnRisk);
+                    return new Applied(stop, levels, false, null);
                 }
                 if (stillHeld(row.symbol())) {
                     LOG.info("SELL {} (execution {}) filled {} of the position; shares remain, keeping their stop "
                             + "and exit guard", row.symbol(), row.id(), f.quantity());
-                    return new Applied(null, null, true);
+                    return new Applied(null, null, true, null);
                 }
                 guardStore.delete(row.symbol());
-                return new Applied(null, null, false);
+                return new Applied(null, null, false, null);
             });
         } catch (RuntimeException e) {
             return failed(row, e);
@@ -362,7 +369,10 @@ public class ExecutionService {
             return unchanged(row.id(), store.find(row.id()));
         }
         triggerEvaluator.setReferencePrice(row.symbol(), fillPrice, now);
-        if (row.action() == Action.BUY && applied.trailing() != null) {
+        if (row.action() == Action.BUY && applied.keptState() != null) {
+            TrailingState kept = applied.keptState();
+            exitGuard.restore(row.symbol(), applied.stop(), applied.trailing(), kept.best(), kept.activated());
+        } else if (row.action() == Action.BUY && applied.trailing() != null) {
             exitGuard.armTrailing(row.symbol(), applied.stop(), applied.trailing());
         } else if (row.action() == Action.BUY) {
             // No fixed take-profit is armed any more (D-004); Claude's takeProfit stays on the execution for review.
@@ -439,9 +449,63 @@ public class ExecutionService {
 
     /**
      * What a committed fill armed: a BUY's stop and trailing levels (both {@code null} for a SELL);
-     * {@code guardKept} when a partial SELL left the guard as it was.
+     * {@code guardKept} when a partial SELL left the guard as it was; {@code keptState} the held position's trailing
+     * state an add-on BUY kept ({@code null} when the trailing exit was armed fresh, or for a SELL).
      */
-    private record Applied(BigDecimal stop, TrailingLevels trailing, boolean guardKept) {
+    private record Applied(BigDecimal stop, TrailingLevels trailing, boolean guardKept, TrailingState keptState) {
+    }
+
+    /**
+     * The stored guard of {@code symbol} when it already has trailing levels (an add-on BUY of a held position whose
+     * trailing take-profit is armed), else empty.
+     */
+    private Optional<StoredGuard> heldTrailing(String symbol) {
+        return guardStore.findAllGuards().stream()
+                .filter(g -> symbol.equals(g.secCode()) && g.trailing() != null)
+                .findFirst();
+    }
+
+    /**
+     * An add-on BUY of a position with an armed trailing take-profit keeps the held trailing levels and their state
+     * (best price, activation): it does not re-arm them from the add-on's fill (AUTO-20261201-23). Only the stop may
+     * move, and only up ({@link StopNeverLowered}). The guard's {@code risk_kzt} becomes the sum of the held and the
+     * add-on's 1R ({@code null} when either is unknown).
+     */
+    private Applied keepHeldTrailing(ExecutionRow row, BigDecimal stop, StoredGuard held, BigDecimal addOnRisk) {
+        TrailingLevels levels = held.trailing();
+        TrailingState state = heldState(row.symbol(), held);
+        BigDecimal risk = held.riskKzt() == null || addOnRisk == null ? null : held.riskKzt().add(addOnRisk);
+        guardStore.upsert(row.symbol(), stop, row.takeProfit());
+        guardStore.saveTrailing(row.symbol(), levels, risk);
+        if (state.activated()) {
+            guardStore.saveTrailingState(row.symbol(), new TrailingSnapshot(levels, state.best(), true));
+        }
+        LOG.info("BUY {} (execution {}): add-on keeps the held trailing take-profit (activation {}, activated {}, "
+                + "best {}) instead of re-arming it from the fill", row.symbol(), row.id(), levels.activation(),
+                state.activated(), state.best());
+        return new Applied(stop, levels, false, state);
+    }
+
+    /**
+     * The held trailing state: the armed guard's own (the freshest best price) when it tracks the stored levels,
+     * else the stored state; an inconsistent stored state counts as not activated (as {@code GuardLoader} arms it).
+     */
+    private TrailingState heldState(String symbol, StoredGuard held) {
+        Optional<TrailingSnapshot> armed = exitGuard.snapshot(symbol)
+                .filter(s -> sameLevels(s.levels(), held.trailing()));
+        if (armed.isPresent()) {
+            return armed.get().state();
+        }
+        try {
+            return new TrailingState(held.best(), held.activated());
+        } catch (IllegalArgumentException e) {
+            return new TrailingState(null, false);
+        }
+    }
+
+    private static boolean sameLevels(TrailingLevels a, TrailingLevels b) {
+        return a.activation().compareTo(b.activation()) == 0 && a.offset().compareTo(b.offset()) == 0
+                && a.spread().compareTo(b.spread()) == 0;
     }
 
     /**

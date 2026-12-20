@@ -1317,3 +1317,12 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   symbol test, which `requireSymbol` now calls), so no bars are requested for it and the load no longer aborts. Not
   taken: fold it into BT-021's PR #499 (already merged); catch the store's `IllegalArgumentException` per symbol in
   `HistoryLoader` (exception as control flow). Undo: revert the commit (решено без Aika, summary 2026-12-19).
+- **AUTO-20261201-23** — What does an add-on BUY (a BUY fill of a symbol whose stored guard already has trailing
+  levels) do to the trailing take-profit (D-004 does not say)? Choice: keep the held trailing levels and their state
+  (best price, activated) instead of re-arming them from the add-on's fill (`ExecutionService.keepHeldTrailing`,
+  logged at INFO); the armed guard's state wins when it tracks the stored levels (fresher best), otherwise the stored
+  one; the stop still follows AUTO-20261201-3 (only up). `position_guards.risk_kzt` becomes held + add-on 1R
+  (`null` when either is unknown), as `PaperWalletImpl` sums the BUYs' 1R. A held guard without trailing levels gets
+  the add-on's levels, as before. Not taken: re-arm from the add-on's fill as before (an activated trailing exit
+  starts over, and the activation `fill + 2R` measured from the kept stop lands far above the price); recompute
+  levels from an average entry (a new rule, D-005). Undo: remove the `heldTrailing` branch in `applyFill`.
