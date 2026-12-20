@@ -5,6 +5,8 @@ import io.github.signalbot.application.risk.RiskLimits;
 import io.github.signalbot.application.trigger.ExitGuard;
 import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.application.trigger.TrailingPolicy;
+import io.github.signalbot.application.trigger.TrailingSnapshot;
+import io.github.signalbot.application.trigger.TrailingState;
 import io.github.signalbot.application.trigger.TriggerEvaluator;
 import io.github.signalbot.config.ExecutionProperties;
 import io.github.signalbot.domain.model.Action;
@@ -20,6 +22,7 @@ import io.github.signalbot.persistence.DailyPnlStore;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
 import io.github.signalbot.persistence.PositionGuardStore;
+import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import io.github.signalbot.persistence.PositionStore;
 import io.github.signalbot.trigger.ContextAssembler;
 import org.slf4j.Logger;
@@ -48,6 +51,8 @@ public class ExecutionService {
 
     private static final Logger LOG = LoggerFactory.getLogger(ExecutionService.class);
     private static final ZoneId ALMATY = ZoneId.of("Asia/Almaty");
+    /** Scale of the trailing columns of {@code position_guards} (V7: {@code NUMERIC(20, 6)}). */
+    private static final int GUARD_COLUMN_SCALE = 6;
     /**
      * The oldest last trade a BUY may be filled at (AUTO-20261213-1): the verdict's own TTL. An older trade (a halt, a
      * thin feed, the first seconds after the open) is treated as no price. SELLs are not limited.
@@ -352,26 +357,32 @@ public class ExecutionService {
                 if (!store.markFilled(row.id(), fillPrice, row.quantity(), now, latencyMs)) {
                     return null;
                 }
+                // Read before the wallet books this BUY: afterwards the position is held by this very fill.
+                List<StoredGuard> heldGuards = row.action() == Action.BUY ? guardsOfHeld(row.symbol()) : List.of();
                 PaperFill f = paperWallet.applyAt(verdict, fillPrice, row.id());
                 // markFilled above is the race guard; the wallet decides the booked quantity (a SELL is capped at
                 // the held position, D-003), so the row gets that quantity, not the requested one.
                 store.setFillQuantity(row.id(), f.quantity());
                 store.recordFee(row.id(), f.feeBreakdown());
                 if (row.action() == Action.BUY) {
-                    BigDecimal stop = stopNeverLowered(row);
+                    BigDecimal stop = stopNeverLowered(row, heldGuards);
+                    BigDecimal addOnRisk = row.sizing() == null ? null : row.sizing().riskKzt();
+                    Optional<StoredGuard> held = heldTrailing(row.symbol(), heldGuards);
+                    if (held.isPresent()) {
+                        return keepHeldTrailing(row, stop, held.get(), addOnRisk);
+                    }
                     TrailingLevels levels = trailingFor(row, fillPrice, stop);
                     guardStore.upsert(row.symbol(), stop, row.takeProfit());
-                    guardStore.saveTrailing(row.symbol(), levels,
-                            row.sizing() == null ? null : row.sizing().riskKzt());
-                    return new Applied(stop, levels, false);
+                    guardStore.saveTrailing(row.symbol(), levels, addOnRisk);
+                    return new Applied(stop, levels, false, null);
                 }
                 if (stillHeld(row.symbol())) {
                     LOG.info("SELL {} (execution {}) filled {} of the position; shares remain, keeping their stop "
                             + "and exit guard", row.symbol(), row.id(), f.quantity());
-                    return new Applied(null, null, true);
+                    return new Applied(null, null, true, null);
                 }
                 guardStore.delete(row.symbol());
-                return new Applied(null, null, false);
+                return new Applied(null, null, false, null);
             });
         } catch (RuntimeException e) {
             return failed(row, e);
@@ -380,7 +391,10 @@ public class ExecutionService {
             return unchanged(row.id(), store.find(row.id()));
         }
         triggerEvaluator.setReferencePrice(row.symbol(), fillPrice, now);
-        if (row.action() == Action.BUY && applied.trailing() != null) {
+        if (row.action() == Action.BUY && applied.keptState() != null) {
+            TrailingState kept = applied.keptState();
+            exitGuard.restore(row.symbol(), applied.stop(), applied.trailing(), kept.best(), kept.activated());
+        } else if (row.action() == Action.BUY && applied.trailing() != null) {
             exitGuard.armTrailing(row.symbol(), applied.stop(), applied.trailing());
         } else if (row.action() == Action.BUY) {
             // No fixed take-profit is armed any more (D-004); Claude's takeProfit stays on the execution for review.
@@ -429,11 +443,11 @@ public class ExecutionService {
 
     /**
      * The stop of a BUY fill: the execution's stop, unless the symbol already has a stored guard with a higher stop
-     * (an add-on BUY of a held position). The rule itself is {@link StopNeverLowered}.
+     * (an add-on BUY of a held position). The rule itself is {@link StopNeverLowered}; {@code heldGuards} come from
+     * {@link #guardsOfHeld(String)}.
      */
-    private BigDecimal stopNeverLowered(ExecutionRow row) {
-        BigDecimal kept = StopNeverLowered.keptStop(row.symbol(), row.stop(), guardStore.findAllGuards())
-                .orElse(null);
+    private BigDecimal stopNeverLowered(ExecutionRow row, List<StoredGuard> heldGuards) {
+        BigDecimal kept = StopNeverLowered.keptStop(row.symbol(), row.stop(), heldGuards).orElse(null);
         if (kept == null) {
             return row.stop();
         }
@@ -456,10 +470,89 @@ public class ExecutionService {
     }
 
     /**
-     * What a committed fill armed: a BUY's stop and trailing levels (both {@code null} for a SELL);
-     * {@code guardKept} when a partial SELL left the guard as it was.
+     * The stored guards a BUY of {@code symbol} may keep a stop or trailing state from: all of them when the symbol is
+     * held (or no position store is wired, as before AUTO-20261220-12), none when the position store holds no shares
+     * of it. A guard row that outlived its position (closed outside the bot) is not "the held position": the BUY is
+     * then a first BUY and arms its own stop, levels and 1R. Read before the wallet books the BUY; a failed read
+     * throws (D-001).
      */
-    private record Applied(BigDecimal stop, TrailingLevels trailing, boolean guardKept) {
+    private List<StoredGuard> guardsOfHeld(String symbol) {
+        PositionStore positionStore = positions == null ? null : positions.getIfAvailable();
+        if (positionStore != null && !positionStore.find(symbol)
+                .map(p -> p.quantity() != null && p.quantity().signum() > 0).orElse(false)) {
+            return List.of();
+        }
+        return guardStore.findAllGuards();
+    }
+
+    /**
+     * What a committed fill armed: a BUY's stop and trailing levels (both {@code null} for a SELL);
+     * {@code guardKept} when a partial SELL left the guard as it was; {@code keptState} the held position's trailing
+     * state an add-on BUY kept ({@code null} when the trailing exit was armed fresh, or for a SELL).
+     */
+    private record Applied(BigDecimal stop, TrailingLevels trailing, boolean guardKept, TrailingState keptState) {
+    }
+
+    /**
+     * The stored guard of {@code symbol} when it already has trailing levels (an add-on BUY of a held position whose
+     * trailing take-profit is armed), else empty.
+     */
+    private Optional<StoredGuard> heldTrailing(String symbol, List<StoredGuard> heldGuards) {
+        return heldGuards.stream()
+                .filter(g -> symbol.equals(g.secCode()) && g.trailing() != null)
+                .findFirst();
+    }
+
+    /**
+     * An add-on BUY of a position with an armed trailing take-profit keeps the held trailing levels and their state
+     * (best price, activation): it does not re-arm them from the add-on's fill (AUTO-20261201-23). Only the stop may
+     * move, and only up ({@link StopNeverLowered}). The guard's {@code risk_kzt} becomes the sum of the held and the
+     * add-on's 1R ({@code null} when either is unknown).
+     */
+    private Applied keepHeldTrailing(ExecutionRow row, BigDecimal stop, StoredGuard held, BigDecimal addOnRisk) {
+        TrailingLevels levels = held.trailing();
+        TrailingState state = heldState(row.symbol(), held);
+        BigDecimal risk = held.riskKzt() == null || addOnRisk == null ? null : held.riskKzt().add(addOnRisk);
+        guardStore.upsert(row.symbol(), stop, row.takeProfit());
+        guardStore.saveTrailing(row.symbol(), levels, risk);
+        if (state.activated()) {
+            guardStore.saveTrailingState(row.symbol(), new TrailingSnapshot(levels, state.best(), true));
+        }
+        LOG.info("BUY {} (execution {}): add-on keeps the held trailing take-profit (activation {}, activated {}, "
+                + "best {}) instead of re-arming it from the fill", row.symbol(), row.id(), levels.activation(),
+                state.activated(), state.best());
+        return new Applied(stop, levels, false, state);
+    }
+
+    /**
+     * The held trailing state: the armed guard's own (the freshest best price) when it tracks the stored levels,
+     * else the stored state; an inconsistent stored state counts as not activated (as {@code GuardLoader} arms it).
+     */
+    private TrailingState heldState(String symbol, StoredGuard held) {
+        Optional<TrailingSnapshot> armed = exitGuard.snapshot(symbol)
+                .filter(s -> sameLevels(s.levels(), held.trailing()));
+        if (armed.isPresent()) {
+            return armed.get().state();
+        }
+        try {
+            return new TrailingState(held.best(), held.activated());
+        } catch (IllegalArgumentException e) {
+            return new TrailingState(null, false);
+        }
+    }
+
+    /**
+     * Whether the armed levels are the stored row's, matched as {@code PositionGuardStore.saveTrailingState(String,
+     * TrailingSnapshot)} matches them: activation and offset at the columns' scale (V7: {@code NUMERIC(20, 6)}), so
+     * in-memory levels with more decimals than the row still match their own row.
+     */
+    private static boolean sameLevels(TrailingLevels armed, TrailingLevels stored) {
+        return atColumnScale(armed.activation()).compareTo(stored.activation()) == 0
+                && atColumnScale(armed.offset()).compareTo(stored.offset()) == 0;
+    }
+
+    private static BigDecimal atColumnScale(BigDecimal value) {
+        return value.setScale(GUARD_COLUMN_SCALE, RoundingMode.HALF_UP);
     }
 
     /**
@@ -482,9 +575,9 @@ public class ExecutionService {
      */
     private BigDecimal keptStopBeforeFill(ExecutionRow row) {
         try {
-            return StopNeverLowered.keptStop(row.symbol(), row.stop(), guardStore.findAllGuards()).orElse(null);
+            return StopNeverLowered.keptStop(row.symbol(), row.stop(), guardsOfHeld(row.symbol())).orElse(null);
         } catch (RuntimeException e) {
-            LOG.warn("BUY {} (execution {}): cannot read the stored guards before the fill ({}); not checking the "
+            LOG.warn("BUY {} (execution {}): cannot read the stored guards or the position before the fill ({}); not checking the "
                     + "kept stop", row.symbol(), row.id(), e.toString());
             return null;
         }

@@ -1322,3 +1322,20 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   23:30 on 3 December. `PaperWalletClockTest` keeps the intent (the P&L day is the Almaty date of the injected
   clock) and tests the real midnight edge: a SELL at 18:30Z books 2026-12-03, one at 19:00Z books 2026-12-04. No
   code computes the offset by hand. Undo: change the two instants in the test (решено без Aika).
+- **AUTO-20261201-23** — What does an add-on BUY (a BUY fill of a symbol whose stored guard already has trailing
+  levels) do to the trailing take-profit (D-004 does not say)? Choice: keep the held trailing levels and their state
+  (best price, activated) instead of re-arming them from the add-on's fill (`ExecutionService.keepHeldTrailing`,
+  logged at INFO); the armed guard's state wins when it tracks the stored levels (fresher best; activation and offset matched
+  at the columns' scale 6, as `PositionGuardStore.saveTrailingState(String, TrailingSnapshot)` matches them),
+  otherwise the stored one; the stop still follows AUTO-20261201-3 (only up). `position_guards.risk_kzt` becomes held + add-on 1R
+  (`null` when either is unknown), as `PaperWalletImpl` sums the BUYs' 1R. A held guard without trailing levels gets
+  the add-on's levels, as before. Not taken: re-arm from the add-on's fill as before (an activated trailing exit
+  starts over, and the activation `fill + 2R` measured from the kept stop lands far above the price); recompute
+  levels from an average entry (a new rule, D-005). Undo: remove the `heldTrailing` branch in `applyFill`.
+- AUTO-20261220-12 — what does a BUY keep from a stored guard row when the position store holds no shares of the
+  symbol (a row that outlived its position)? Nothing: `ExecutionService.guardsOfHeld` reads the position store before
+  the wallet books the BUY and, with no shares (no row, or quantity 0), hands no guards to `StopNeverLowered` and the
+  trailing keep, so the BUY arms its own stop, levels and 1R and is not refused against the stale stop. With no
+  position store wired, the stored rows are trusted as before (existing add-on tests and wiring without it). Not taken:
+  delete the stale row on sight (a write outside the fill's job); refuse the BUY (the stale row is not the operator's
+  risk). Undo: make `guardsOfHeld` return `guardStore.findAllGuards()` always.

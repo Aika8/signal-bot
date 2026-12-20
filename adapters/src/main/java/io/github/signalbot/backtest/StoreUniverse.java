@@ -5,14 +5,14 @@ import io.github.signalbot.domain.port.MarketUniverse;
 import io.github.signalbot.domain.port.SourceFailureException;
 
 import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.SortedSet;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -23,8 +23,9 @@ import java.util.TreeSet;
  * <p>The store holds what the loader fetched from today's list of tradable symbols, so companies delisted before the
  * load are missing and every result built on this universe is biased upwards (D-010 §5).
  *
- * <p>The store is read once, on the first call, and kept as an index of dates per symbol: a backtest asks for every
- * day of its period, and rereading every file per day would not finish. Bars written to the store after that first
+ * <p>The store is read once, on the first call, and kept as an index: a backtest asks for every day of its period,
+ * and rereading every file per day would not finish. The index is compact: every distinct stored date once, in a
+ * sorted calendar, and per symbol a {@link BitSet} over the calendar positions, instead of a date object per bar. Bars written to the store after that first
  * call are not seen by this instance; build a new one after a load.
  *
  * <p>A store without a single stored bar throws {@link SourceFailureException} (D-001): the backtest has no history,
@@ -46,10 +47,14 @@ public final class StoreUniverse implements MarketUniverse {
     @Override
     public SortedSet<String> symbolsOn(LocalDate day) {
         Objects.requireNonNull(day, "day");
+        Index idx = index();
         TreeSet<String> members = new TreeSet<>();
-        for (Map.Entry<String, Set<LocalDate>> e : index().datesBySymbol.entrySet()) {
-            if (e.getValue().contains(day)) {
-                members.add(e.getKey());
+        int position = Arrays.binarySearch(idx.calendar, day.toEpochDay());
+        if (position >= 0) {
+            for (int i = 0; i < idx.symbols.length; i++) {
+                if (idx.presence[i].get(position)) {
+                    members.add(idx.symbols[i]);
+                }
             }
         }
         return Collections.unmodifiableSortedSet(members);
@@ -72,29 +77,49 @@ public final class StoreUniverse implements MarketUniverse {
     }
 
     private Index load() {
-        Map<String, Set<LocalDate>> datesBySymbol = new HashMap<>();
-        LocalDate lastDay = null;
+        // First pass: each symbol's dates as epoch days (an int per bar, not a LocalDate object), plus the set of
+        // distinct dates, which is only the trading calendar.
+        Map<String, int[]> daysBySymbol = new TreeMap<>();
+        TreeSet<Long> distinct = new TreeSet<>();
         for (String symbol : store.symbols()) {
             List<DailyBar> bars = store.adjusted(symbol);
             if (bars.isEmpty()) {
                 continue;
             }
-            Set<LocalDate> dates = new HashSet<>();
-            for (DailyBar bar : bars) {
-                dates.add(bar.date());
-                if (lastDay == null || bar.date().isAfter(lastDay)) {
-                    lastDay = bar.date();
-                }
+            int[] days = new int[bars.size()];
+            for (int i = 0; i < days.length; i++) {
+                long epochDay = bars.get(i).date().toEpochDay();
+                days[i] = Math.toIntExact(epochDay);
+                distinct.add(epochDay);
             }
-            datesBySymbol.put(symbol, dates);
+            daysBySymbol.put(symbol, days);
         }
-        if (lastDay == null) {
+        if (distinct.isEmpty()) {
             throw new SourceFailureException(SOURCE, "no split-adjusted bars stored under " + store.root()
                     + "; load the history first");
         }
-        return new Index(Map.copyOf(datesBySymbol), lastDay);
+        // Second pass: one sorted calendar shared by all symbols, and per symbol a bit per calendar position.
+        long[] calendar = distinct.stream().mapToLong(Long::longValue).toArray();
+        String[] symbols = new String[daysBySymbol.size()];
+        BitSet[] presence = new BitSet[symbols.length];
+        int i = 0;
+        for (Map.Entry<String, int[]> e : daysBySymbol.entrySet()) {
+            BitSet bits = new BitSet(calendar.length);
+            for (int day : e.getValue()) {
+                bits.set(Arrays.binarySearch(calendar, day));
+            }
+            symbols[i] = e.getKey();
+            presence[i] = bits;
+            i++;
+        }
+        LocalDate lastDay = LocalDate.ofEpochDay(calendar[calendar.length - 1]);
+        return new Index(calendar, symbols, presence, lastDay);
     }
 
-    private record Index(Map<String, Set<LocalDate>> datesBySymbol, LocalDate lastDay) {
+    /**
+     * {@code calendar} holds every distinct stored date once, as sorted epoch days; bit {@code p} of
+     * {@code presence[i]} says whether {@code symbols[i]} has a bar on {@code calendar[p]}.
+     */
+    private record Index(long[] calendar, String[] symbols, BitSet[] presence, LocalDate lastDay) {
     }
 }
