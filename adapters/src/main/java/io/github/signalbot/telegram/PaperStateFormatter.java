@@ -46,7 +46,10 @@ public class PaperStateFormatter {
         StringBuilder sb = new StringBuilder();
         sb.append("Paper P&L\n");
         sb.append("Total: ").append(money(snapshot.portfolio().totalValueKzt())).append(" KZT\n");
-        sb.append("Realized today: ").append(money(realizedToday)).append(" KZT\n");
+        // The amount is daily_pnl.realized_pnl: gross of fees and the accrued tax, per Asia/Almaty calendar day
+        // (PaperWalletImpl, SignalBotTelegramBot). The label says so; the booking is unchanged (AUTO-20261201-14).
+        sb.append("Realized today: ").append(money(realizedToday)).append(" KZT")
+                .append(" (Almaty day; before fees and tax)\n");
         sb.append("Open positions: ").append(snapshot.portfolio().positions().size());
         return sb.toString();
     }
