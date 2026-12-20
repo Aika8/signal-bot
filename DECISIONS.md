@@ -1327,3 +1327,10 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   the add-on's levels, as before. Not taken: re-arm from the add-on's fill as before (an activated trailing exit
   starts over, and the activation `fill + 2R` measured from the kept stop lands far above the price); recompute
   levels from an average entry (a new rule, D-005). Undo: remove the `heldTrailing` branch in `applyFill`.
+- AUTO-20261220-12 — what does a BUY keep from a stored guard row when the position store holds no shares of the
+  symbol (a row that outlived its position)? Nothing: `ExecutionService.guardsOfHeld` reads the position store before
+  the wallet books the BUY and, with no shares (no row, or quantity 0), hands no guards to `StopNeverLowered` and the
+  trailing keep, so the BUY arms its own stop, levels and 1R and is not refused against the stale stop. With no
+  position store wired, the stored rows are trusted as before (existing add-on tests and wiring without it). Not taken:
+  delete the stale row on sight (a write outside the fill's job); refuse the BUY (the stale row is not the operator's
+  risk). Undo: make `guardsOfHeld` return `guardStore.findAllGuards()` always.
