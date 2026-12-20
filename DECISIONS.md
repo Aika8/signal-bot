@@ -1312,3 +1312,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
 - **AUTO-20261201-9** — D-004's ≥ 1.5R holds for the ATR stop; with Claude's stop at 1.5 ATR the floor is ≈ 1.33R
   (TrailingFloorTest). In general the lowest trailing exit after activation is `2 − ATR/R` in R (1.6R at 2.5 ATR,
   ≈ 1.67R at 3 ATR) and stays above the stop over the whole band. D-004 and its starting values are unchanged.
+- **AUTO-20261220-1** — AUTO-20261219-9 / #502: an unstorable listed symbol (e.g. `AB/C`) is skipped and listed in
+  `Summary.skipped()` as `not a storable symbol` before chunking, via the new `HistoryStore.isStorable` (the one
+  symbol test, which `requireSymbol` now calls), so no bars are requested for it and the load no longer aborts. Not
+  taken: fold it into BT-021's PR #499 (already merged); catch the store's `IllegalArgumentException` per symbol in
+  `HistoryLoader` (exception as control flow). Undo: revert the commit (решено без Aika, summary 2026-12-19).
