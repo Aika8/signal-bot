@@ -8327,3 +8327,18 @@ Write a new test next to `FinnhubTokenLeakTest` and build it the same way (`Rest
 existing test). No Spring context, no network. Do not change production code; if the token does show up, keep the
 failing assertion out of the PR, record it as a tech-debt note with the leaking text (token masked) and say so in
 the PR.
+
+### AUTO-20261220-15 — Show no kept stop in the BUY prompt when the stored guard row has no held position
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java`, `adapters/src/test/java/io/github/signalbot/telegram/StaleGuardRowPromptTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.StaleGuardRowPromptTest'`
+- expect: green; the new test failed before the fix: the BUY prompt of a symbol with a stored guard row but no held position (`PositionStore`) shows the BUY's own stop, no "kept stop" line
+- source: docs/backlog/tech-debt/2026-12-20-AUTO-20261220-12-1.md#1
+- added: 2026-12-20
+- priority: bug
+
+Why: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGateway.java:91` — the prompt passes every stored guard to `StopNeverLowered.keptStop`, so a row that outlived its position still shows its old stop as the one the guard will watch; since AUTO-20261220-12 the fill (`ExecutionService.guardsOfHeld`) ignores such a row, so the operator confirms a stop that is not the one armed; found by AUTO-20261220-12, 2026-12-20
+
+Before showing a kept stop in the BUY prompt, check that the symbol is held (the position store, as
+`ExecutionService.guardsOfHeld` does); when it is not, show no kept stop. Pin it with a new test.
