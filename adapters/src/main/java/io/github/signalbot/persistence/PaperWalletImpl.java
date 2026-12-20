@@ -16,11 +16,13 @@ import io.github.signalbot.persistence.LedgerStore.TradeRecord;
 import io.github.signalbot.persistence.PositionStore.PaperPositionRow;
 import io.github.signalbot.persistence.TradeQueryStore.OpeningBuy;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -45,10 +47,23 @@ public class PaperWalletImpl implements PaperWallet {
     private final FeeModel feeModel;
     private final PaperWalletProperties props;
     private final TradeQueryStore trades;
+    private final Clock clock;
 
     public PaperWalletImpl(ObjectProvider<MarketDataFeed> feedProvider, PositionStore positions, CashStore cash,
                            LedgerStore ledger, FxConverter fx, FeeModel feeModel, PaperWalletProperties props,
                            TradeQueryStore trades) {
+        this(feedProvider, positions, cash, ledger, fx, feeModel, props, trades, Clock.systemUTC());
+    }
+
+    /**
+     * As the other constructor, plus the wall clock (the {@code Clock} bean of {@code ClockConfig}): a fill reads
+     * it once, and that instant is the trade's {@code filled_at}, a new position's {@code openedAt} and, in
+     * Almaty time, the day its realised P&L is booked to.
+     */
+    @Autowired
+    public PaperWalletImpl(ObjectProvider<MarketDataFeed> feedProvider, PositionStore positions, CashStore cash,
+                           LedgerStore ledger, FxConverter fx, FeeModel feeModel, PaperWalletProperties props,
+                           TradeQueryStore trades, Clock clock) {
         this.feedProvider = feedProvider;
         this.positions = positions;
         this.cash = cash;
@@ -57,6 +72,7 @@ public class PaperWalletImpl implements PaperWallet {
         this.feeModel = feeModel;
         this.props = props;
         this.trades = trades;
+        this.clock = clock;
     }
 
     @Override
@@ -99,7 +115,7 @@ public class PaperWalletImpl implements PaperWallet {
         FeeBreakdown fee = feeModel.compute(venue, qty, notionalKzt);
         cash.adjust(Ccy.KZT, notionalKzt.add(fee.totalKzt()).negate());
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         PaperPositionRow updated = existing
                 .map(p -> new PaperPositionRow(p.secCode(), p.isin(), p.venue(),
                         p.quantity().add(qty), weightedAvg(p, qty, fillPrice), p.priceCurrency(), p.openedAt()))
@@ -133,7 +149,7 @@ public class PaperWalletImpl implements PaperWallet {
                     remaining, pos.avgEntryPrice(), pos.priceCurrency(), pos.openedAt()));
         }
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         long id = ledger.insertTrade(new TradeRecord(v.symbol(), Action.SELL, qty, fillPrice,
                 fee.totalKzt(), notionalKzt, realizedKzt, taxKzt, ccy, v.symbol(), now, executionId));
         resultR.ifPresent(r -> trades.setResultR(executionId, r));

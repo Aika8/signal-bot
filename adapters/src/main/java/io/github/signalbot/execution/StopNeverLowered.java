@@ -22,7 +22,9 @@ public final class StopNeverLowered {
      *
      * @param symbol  the BUY's symbol
      * @param newStop the execution's stop; may be {@code null}
-     * @param guards  the stored guards ({@code PositionGuardStore.findAllGuards()})
+     * @param guards  the stored guards of a held position ({@code PositionGuardStore.findAllGuards()}); a row
+     *                does not prove the symbol is held, so a caller that can tell passes an empty list when no
+     *                shares are held (AUTO-20261220-12)
      */
     public static Optional<BigDecimal> keptStop(String symbol, BigDecimal newStop, List<StoredGuard> guards) {
         return guards.stream()
