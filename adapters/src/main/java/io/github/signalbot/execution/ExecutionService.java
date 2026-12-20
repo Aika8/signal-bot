@@ -357,15 +357,17 @@ public class ExecutionService {
                 if (!store.markFilled(row.id(), fillPrice, row.quantity(), now, latencyMs)) {
                     return null;
                 }
+                // Read before the wallet books this BUY: afterwards the position is held by this very fill.
+                List<StoredGuard> heldGuards = row.action() == Action.BUY ? guardsOfHeld(row.symbol()) : List.of();
                 PaperFill f = paperWallet.applyAt(verdict, fillPrice, row.id());
                 // markFilled above is the race guard; the wallet decides the booked quantity (a SELL is capped at
                 // the held position, D-003), so the row gets that quantity, not the requested one.
                 store.setFillQuantity(row.id(), f.quantity());
                 store.recordFee(row.id(), f.feeBreakdown());
                 if (row.action() == Action.BUY) {
-                    BigDecimal stop = stopNeverLowered(row);
+                    BigDecimal stop = stopNeverLowered(row, heldGuards);
                     BigDecimal addOnRisk = row.sizing() == null ? null : row.sizing().riskKzt();
-                    Optional<StoredGuard> held = heldTrailing(row.symbol());
+                    Optional<StoredGuard> held = heldTrailing(row.symbol(), heldGuards);
                     if (held.isPresent()) {
                         return keepHeldTrailing(row, stop, held.get(), addOnRisk);
                     }
@@ -441,11 +443,11 @@ public class ExecutionService {
 
     /**
      * The stop of a BUY fill: the execution's stop, unless the symbol already has a stored guard with a higher stop
-     * (an add-on BUY of a held position). The rule itself is {@link StopNeverLowered}.
+     * (an add-on BUY of a held position). The rule itself is {@link StopNeverLowered}; {@code heldGuards} come from
+     * {@link #guardsOfHeld(String)}.
      */
-    private BigDecimal stopNeverLowered(ExecutionRow row) {
-        BigDecimal kept = StopNeverLowered.keptStop(row.symbol(), row.stop(), guardStore.findAllGuards())
-                .orElse(null);
+    private BigDecimal stopNeverLowered(ExecutionRow row, List<StoredGuard> heldGuards) {
+        BigDecimal kept = StopNeverLowered.keptStop(row.symbol(), row.stop(), heldGuards).orElse(null);
         if (kept == null) {
             return row.stop();
         }
@@ -468,6 +470,22 @@ public class ExecutionService {
     }
 
     /**
+     * The stored guards a BUY of {@code symbol} may keep a stop or trailing state from: all of them when the symbol is
+     * held (or no position store is wired, as before AUTO-20261220-12), none when the position store holds no shares
+     * of it. A guard row that outlived its position (closed outside the bot) is not "the held position": the BUY is
+     * then a first BUY and arms its own stop, levels and 1R. Read before the wallet books the BUY; a failed read
+     * throws (D-001).
+     */
+    private List<StoredGuard> guardsOfHeld(String symbol) {
+        PositionStore positionStore = positions == null ? null : positions.getIfAvailable();
+        if (positionStore != null && !positionStore.find(symbol)
+                .map(p -> p.quantity() != null && p.quantity().signum() > 0).orElse(false)) {
+            return List.of();
+        }
+        return guardStore.findAllGuards();
+    }
+
+    /**
      * What a committed fill armed: a BUY's stop and trailing levels (both {@code null} for a SELL);
      * {@code guardKept} when a partial SELL left the guard as it was; {@code keptState} the held position's trailing
      * state an add-on BUY kept ({@code null} when the trailing exit was armed fresh, or for a SELL).
@@ -479,8 +497,8 @@ public class ExecutionService {
      * The stored guard of {@code symbol} when it already has trailing levels (an add-on BUY of a held position whose
      * trailing take-profit is armed), else empty.
      */
-    private Optional<StoredGuard> heldTrailing(String symbol) {
-        return guardStore.findAllGuards().stream()
+    private Optional<StoredGuard> heldTrailing(String symbol, List<StoredGuard> heldGuards) {
+        return heldGuards.stream()
                 .filter(g -> symbol.equals(g.secCode()) && g.trailing() != null)
                 .findFirst();
     }
@@ -557,9 +575,9 @@ public class ExecutionService {
      */
     private BigDecimal keptStopBeforeFill(ExecutionRow row) {
         try {
-            return StopNeverLowered.keptStop(row.symbol(), row.stop(), guardStore.findAllGuards()).orElse(null);
+            return StopNeverLowered.keptStop(row.symbol(), row.stop(), guardsOfHeld(row.symbol())).orElse(null);
         } catch (RuntimeException e) {
-            LOG.warn("BUY {} (execution {}): cannot read the stored guards before the fill ({}); not checking the "
+            LOG.warn("BUY {} (execution {}): cannot read the stored guards or the position before the fill ({}); not checking the "
                     + "kept stop", row.symbol(), row.id(), e.toString());
             return null;
         }
