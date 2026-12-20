@@ -465,3 +465,10 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261219-19 ← issue#520#1 «Pin the cutoff of the series-alignment check in HistoryLoader»
 - left for Aika: issue#521#1 «Detect stored history whose adjusted and raw series already disagree on dates»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261219-20 ← issue#524#1 «Report a stored bar with a zero price before a backtest uses it»
+
+## 2026-12-20
+- accepted: AUTO-20261220-1 ← docs/backlog/proposals/2026-12-20-summary.md#1 «Skip a symbol the history store cannot store before chunking, through a public HistoryStore check»
+- accepted: AUTO-20261220-2 ← docs/backlog/proposals/2026-12-20-summary.md#2 «Record AUTO-20261130-10 as already done by #96»
+- accepted: AUTO-20261220-3 ← docs/backlog/proposals/2026-12-20-summary.md#3 «Record AUTO-20261130-4 as already done by #134 and #157»
+- accepted: AUTO-20261220-4 ← docs/backlog/proposals/2026-12-20-summary.md#4 «Record AUTO-20261130-2 as already done by #119»
+- accepted: AUTO-20261220-5 ← docs/backlog/proposals/2026-12-20-summary.md#5 «Record AUTO-20261130-1 as already done by #111»

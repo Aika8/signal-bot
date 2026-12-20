@@ -54,11 +54,22 @@ public final class PointInTimeBars {
      */
     public BarView view(LocalDate asOf) {
         Objects.requireNonNull(asOf, "asOf");
-        int end = 0;
-        while (end < bars.size() && !bars.get(end).date().isAfter(asOf)) {
-            end++;
+        return new BarView(asOf, bars.subList(0, firstAfter(asOf)));
+    }
+
+    /** Binary search over the sorted, unique dates: the index of the first bar after {@code asOf}, or the size. */
+    private int firstAfter(LocalDate asOf) {
+        int low = 0;
+        int high = bars.size();
+        while (low < high) {
+            int mid = (low + high) >>> 1;
+            if (bars.get(mid).date().isAfter(asOf)) {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
         }
-        return new BarView(asOf, bars.subList(0, end));
+        return low;
     }
 
     /** What a rule sees on day {@code asOf}: nothing after it. */
