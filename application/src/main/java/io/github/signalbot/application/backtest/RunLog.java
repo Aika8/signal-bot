@@ -9,10 +9,13 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
+import java.util.StringJoiner;
+import java.util.TreeMap;
 
 /**
  * The run log of the backtest (DECISIONS.md, D-010 §8): every run appends one line to {@code docs/backtest/runs.md},
@@ -53,7 +56,8 @@ public final class RunLog {
      *
      * @param date           the day the run was made
      * @param ruleId         the entry rule, e.g. {@code R1}
-     * @param ruleParameters the rule's parameters as one text (empty for none); compared as written
+     * @param ruleParameters the rule's parameters as one text (empty for none), best written by {@link #parameters};
+     *                       compared as written
      * @param period         the whole period of history the run used
      * @param split          the train and test parts
      * @param maxPrice       the screener's max price, when the rule uses one
@@ -121,6 +125,43 @@ public final class RunLog {
      */
     public record Variant(String ruleId, String ruleParameters, Period period, Split split,
                           Optional<BigDecimal> maxPrice, BigDecimal equity) {
+    }
+
+    /**
+     * The one canonical text of a rule's parameters for {@link Line#ruleParameters()}: entries sorted by key
+     * ({@link String#compareTo}), each written {@code key=value}, joined by {@code ;}. Two maps with equal entries
+     * give the same text whatever their iteration order; the empty map gives the empty text.
+     *
+     * @throws IllegalArgumentException if a key is empty, or a key or value contains {@code |}, {@code ;},
+     *                                  {@code =} or a line break, or starts or ends with whitespace
+     * @throws NullPointerException     if the map, a key or a value is null
+     */
+    public static String parameters(Map<String, String> parameters) {
+        Objects.requireNonNull(parameters, "parameters");
+        TreeMap<String, String> sorted = new TreeMap<>();
+        for (Map.Entry<String, String> entry : parameters.entrySet()) {
+            String key = Objects.requireNonNull(entry.getKey(), "parameter key");
+            String value = Objects.requireNonNull(entry.getValue(), "value of parameter " + key);
+            if (key.isEmpty()) {
+                throw new IllegalArgumentException("parameter key must not be empty");
+            }
+            checkParameterText("key", key);
+            checkParameterText("value", value);
+            sorted.put(key, value);
+        }
+        StringJoiner text = new StringJoiner(";");
+        sorted.forEach((key, value) -> text.add(key + "=" + value));
+        return text.toString();
+    }
+
+    private static void checkParameterText(String what, String text) {
+        boolean forbidden = text.chars().anyMatch(c -> c == '|' || c == ';' || c == '=' || c == '\n' || c == '\r'
+                || c == '\u0085' || c == '\u2028' || c == '\u2029');
+        if (forbidden || !text.equals(text.strip())) {
+            throw new IllegalArgumentException("parameter " + what
+                    + " must not contain '|', ';', '=' or a line break, nor start or end with whitespace: '"
+                    + text + "'");
+        }
     }
 
     /** One markdown table row for {@code line}, without a line break. */
