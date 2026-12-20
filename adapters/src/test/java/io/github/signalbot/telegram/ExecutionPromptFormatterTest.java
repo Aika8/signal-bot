@@ -48,6 +48,7 @@ class ExecutionPromptFormatterTest {
                 Stop 182.40 (ATR; Claude: 185.00)
                 ATR(14) 3.70
                 1R = 12 500 ₸ (qty 7)
+                Prices in USD. 1R = what you lose if the stop is hit (fees not included)
                 Skipped = do not take the trade""", text);
     }
 
@@ -64,6 +65,7 @@ class ExecutionPromptFormatterTest {
                 Stop 183.00 (CLAUDE)
                 ATR(14) 3.70
                 1R = 4 322 ₸ (qty 3)
+                Prices in USD. 1R = what you lose if the stop is hit (fees not included)
                 Skipped = do not take the trade""", text);
     }
 
