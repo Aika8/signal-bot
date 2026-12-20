@@ -480,3 +480,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261220-9 ← docs/backlog/proposals/2026-12-20-analyst.md#3 «A decimal comma counts only between two digits: ",5" and "5," get "Invalid price"»
 - accepted: AUTO-20261220-10 ← docs/backlog/proposals/2026-12-20-analyst.md#4 «ScreenPassRule writes maxPrice at a fixed scale so one price is one variant in the run log»
 - accepted: AUTO-20261220-11 ← docs/backlog/proposals/2026-12-20-analyst.md#5 «README no longer says the earnings blackout waits for SB-020»
+- accepted: AUTO-20261220-12 ← docs/backlog/tech-debt/2026-12-20-AUTO-20261201-23-1.md#1 «Check the held position before an add-on BUY reuses a stored guard row»
