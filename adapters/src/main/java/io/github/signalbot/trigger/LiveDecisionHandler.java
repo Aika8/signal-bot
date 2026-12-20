@@ -130,7 +130,8 @@ public class LiveDecisionHandler {
      * @param risk             the earnings blackout in trading days (D-006); 0 = off
      * @param earningsCalendar the symbol's earnings; an absent bean means no blackout (logged), a failing one
      *                         rejects the BUY (D-001)
-     * @param clock            "today" for the blackout, taken in {@code America/New_York}
+     * @param clock            "today" for the blackout ({@code America/New_York}) and for the risk limits (the day
+     *                         window and daily P&L in {@code Asia/Almaty}, the holding period's "now")
      */
     @Autowired
     public LiveDecisionHandler(ObjectProvider<DecisionEngine> decisionEngine, ContextAssembler assembler,
@@ -178,7 +179,7 @@ public class LiveDecisionHandler {
             return;
         }
         lastVerdict.put(symbol, verdict);
-        Instant now = Instant.now();
+        Instant now = clock.instant();
 
         // AUTO-20261210-7: a failure after the paid verdict (database, FX, submit) reaches the operator (D-001),
         // never escapes to the poller's WARN.
@@ -461,7 +462,7 @@ public class LiveDecisionHandler {
         BigDecimal unitPrice = verdict.entry() != null ? verdict.entry()
                 : (ctx.snapshot() != null ? ctx.snapshot().last() : BigDecimal.ZERO);
         BigDecimal orderNotionalKzt = fx.toKzt(unitPrice.multiply(verdict.quantity()), Ccy.USD);
-        LocalDate today = LocalDate.now(ALMATY);
+        LocalDate today = LocalDate.now(clock.withZone(ALMATY));
         Instant dayStart = today.atStartOfDay(ALMATY).toInstant();
         Instant dayEnd = today.plusDays(1).atStartOfDay(ALMATY).toInstant();
         BigDecimal dailyPnlPct = RiskLimitEvaluator.dailyPnlPct(dailyPnl.realizedOn(today), total);
