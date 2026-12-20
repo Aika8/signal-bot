@@ -2,11 +2,13 @@ package io.github.signalbot.telegram;
 
 import io.github.signalbot.application.account.AccountSnapshot;
 import io.github.signalbot.domain.model.CashBalance;
+import io.github.signalbot.domain.model.Ccy;
 import io.github.signalbot.domain.model.Position;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Map;
 
 /** Renders a paper-account snapshot as a Telegram message. Pure and testable. */
 @Component
@@ -18,6 +20,7 @@ public class PaperStateFormatter {
         StringBuilder sb = new StringBuilder();
         sb.append("Paper portfolio\n");
         sb.append("Total: ").append(money(snapshot.portfolio().totalValueKzt())).append(" KZT\n");
+        appendConfiguredFx(sb, snapshot.portfolio().fxRates());
 
         if (snapshot.portfolio().positions().isEmpty()) {
             sb.append("\nNo open positions.\n");
@@ -49,6 +52,17 @@ public class PaperStateFormatter {
         sb.append("Realized today: ").append(money(realizedToday)).append(" KZT\n");
         sb.append("Open positions: ").append(snapshot.portfolio().positions().size());
         return sb.toString();
+    }
+
+    /**
+     * The USD rate every KZT value above was computed with. It is a fixed config value, not a live quote, so the
+     * line says "configured" (AUTO-20261201-15). No USD rate: no line.
+     */
+    private static void appendConfiguredFx(StringBuilder sb, Map<Ccy, BigDecimal> fxRates) {
+        BigDecimal usd = fxRates == null ? null : fxRates.get(Ccy.USD);
+        if (usd != null) {
+            sb.append("FX (configured): 1 USD = ").append(money(usd)).append(" KZT\n");
+        }
     }
 
     /** Position line only: an unknown last price is "n/a", not 0 (AUTO-20261211-11, D-001). */
