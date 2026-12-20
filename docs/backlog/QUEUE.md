@@ -8194,3 +8194,81 @@ Why: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java
 New test file only, modelled on `ExecutionSweeperClockTest`: build `ExecutionService` with `ExecutionMode.AUTO` and
 `Clock.fixed(...)`, use a SELL row (no market-clock gate), and check the 1 ms-before / exactly-at edges of
 `autoFillDelay`. No production change.
+
+### AUTO-20261220-7 — The fill-time daily loss stop reads its Almaty day from ExecutionService's injected clock
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/execution/ExecutionService.java`, `adapters/src/test/java/io/github/signalbot/execution/BuyFillLossStopClockTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.execution.*'`
+- expect: green, every existing execution test unchanged. In the new test, with `Clock.fixed(2026-12-02T19:30:00Z)` (00:30 on 3 December in Almaty) a BUY confirmed through `fill(id, price)` makes `DailyPnlStore.realizedOn` be asked for `2026-12-03`, and with `Clock.fixed(2026-12-02T18:59:59.999Z)` (23:59:59.999 on 2 December) for `2026-12-02`; the first case fails before the fix whenever the machine's wall clock is not on 3 December in Almaty
+- source: docs/backlog/proposals/2026-12-20-analyst.md#1
+- added: 2026-12-20
+
+Why: AUTO-20261201-20 (#543, merged today) gave `ExecutionService` a `Clock` and documents it as "the wall clock every "now" of this class is read from" (`ExecutionService.java:76`, `:124`), but the daily loss stop checked before a BUY fill still reads the system clock: `pnlStore.realizedOn(LocalDate.now(ALMATY))` (`ExecutionService.java:552`). The day boundary of the rule that README "Daily loss stop at −3%" pins to 00:00 Almaty therefore cannot be tested at its edge, and the Javadoc's claim is false. Behaviour in production is unchanged (the clock bean is `Clock.systemUTC()`).
+
+Read `ExecutionService.dailyLossStopBeforeFill` and `BuyFillDailyLossStopTest` (it builds the service with a mocked
+`DailyPnlStore`, `PortfolioReader` and `RiskLimitEvaluator`) and `ExecutionSweeperClockTest` (it passes a fixed
+clock to the constructor with the `Clock` parameter). Replace `LocalDate.now(ALMATY)` at line 552 with
+`LocalDate.now(clock.withZone(ALMATY))`; change nothing else. New test file only: stub `realizedOn` to return a
+negative amount and the reader a total so the stop is not hit, and verify the `LocalDate` argument with Mockito for
+the two instants above. Do not change the zone, the limit or any existing test.
+
+### AUTO-20261220-8 — /portfolio names where its FX rate comes from instead of calling a file or private rate "configured"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/PaperStateFormatter.java`, `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/PortfolioFxLineSourceTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `PaperStateFormatterFxLineTest` and every other telegram test unchanged. New test: `formatter.format(snapshot)` still writes `FX (configured): 1 USD = 525.00 KZT`; a new `format(snapshot, "from source FILE")` writes `FX (from source FILE): 1 USD = 530.00 KZT` for a snapshot whose `fxRates` has USD 530, and no FX line without a USD rate; `/portfolio` under `portfolio.source=file` (bot built as `SignalBotAllowedChatTest` or the existing source-note tests build it, reader returning USD 530) shows `FX (from source FILE)` and never `FX (configured)`; under `paper` the message is exactly as today
+- source: docs/backlog/proposals/2026-12-20-analyst.md#2
+- added: 2026-12-20
+
+Why: AUTO-20261201-15 (#536, merged today) labels the rate "configured" because its task assumed `fxRates` always comes from `FxConverter` (`PaperStateFormatter.java:64-67`). Under `portfolio.source=file` the rate is whatever the hand-edited account file says (`FilePortfolioReader.java:48-51`), and under `private` it is the private reader's; meanwhile sizing and the paper wallet convert with `FxConverter`'s configured rate. So the operator reads a file's rate labelled as the configured one, and two different rates can be in play without any hint. `/portfolio` already knows the source (`SignalBotTelegramBot.java:150`, `nonPaperSource()` at `:174`). Decided without Aika: how to label a non-paper rate; options (a) say "from source <SOURCE>" under a non-paper source, (b) always print `FxConverter`'s rate instead, (c) drop the line under a non-paper source; chosen (a) because it shows the number the total was actually computed with and keeps the paper output byte-identical; undo by calling `format(snapshot)` again in the bot.
+
+Read `PaperStateFormatter.format`/`appendConfiguredFx` and the `/portfolio` branch of `SignalBotTelegramBot`. Add
+`format(AccountSnapshot, String fxLabel)`; `format(snapshot)` delegates with `"configured"`, so its output and its
+existing tests do not change. In the bot, call the new overload with `"from source " + portfolio.source()` only
+when `nonPaperSource()`. New test file only; no live Telegram call. Do not touch `formatPnl` or `FxConverter`.
+
+### AUTO-20261220-9 — A decimal comma counts only between two digits: ",5" and "5," get "Invalid price"
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/telegram/SignalBotTelegramBot.java`, `adapters/src/test/java/io/github/signalbot/telegram/FillPriceCommaBetweenDigitsTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.telegram.*'`
+- expect: green, `FillPriceDecimalCommaTest` and every other telegram test unchanged. New test (built like `FillPriceDecimalCommaTest`): after pressing Executed on PENDING execution 7, replies `,5`, `5,`, `,` and ` 5,` answer `Invalid price…` and call no fill; `182,40`, `0,5` and `-1,5` behave as today (fill at 182.40; fill at 0.5; `Price must be positive…`). `,5` and `5,` fail before the fix (today they fill at 0.5 and 5)
+- source: docs/backlog/proposals/2026-12-20-analyst.md#3
+- added: 2026-12-20
+
+Why: `withDecimalPoint` (`SignalBotTelegramBot.java:230-232`, AUTO-20261201-18, merged today) turns any single comma into a point, so `,5` becomes `.5` and books a fill at 0.5, and `5,` books 5 — a half-typed reply goes into cash, average entry and P&L. The queued AUTO-20261211-13 decided the rule as "exactly one comma between digits" and its `expect` says `,5` still gets `Invalid price…`, which `main` now contradicts, so that task's test would fail on today's code. Decided without Aika: where the comma is accepted; options (a) only between two digits (AUTO-20261211-13's rule), (b) anywhere as merged, (c) never; chosen (a) because it is the rule already decided in the queue and refuses an obviously half-typed reply; undo by restoring the one-line condition.
+
+In `withDecimalPoint` only, additionally require that the comma has a digit immediately before and after it (e.g.
+`text.matches("-?\\d+,\\d+")`); otherwise return the text unchanged so `new BigDecimal` refuses it. Plain-point
+input (`.5`, `5.`) stays as `BigDecimal` parses it today. New test file only.
+
+### AUTO-20261220-10 — ScreenPassRule writes maxPrice at a fixed scale so one price is one variant in the run log
+- status: todo
+- size: S
+- paths: `application/src/main/java/io/github/signalbot/application/backtest/rules/ScreenPassRule.java`, `application/src/test/java/io/github/signalbot/application/backtest/rules/ScreenPassRuleParametersScaleTest.java`
+- verify: `./gradlew :application:test --tests 'io.github.signalbot.application.backtest.*'`
+- expect: green, `ScreenPassRuleTest` unchanged (it pins `Map.of("maxPrice", "150.50")`). New test: `new ScreenPassRule(new BigDecimal("50"))`, `("50.0")` and `("50.00")` all give `parameters()` = `{maxPrice=50.00}`; `("150.5")` gives `150.50`; `("12.345")` gives `12.345`; two `RunLog.Line`s that differ only by a rule built from `50` vs `50.00` (parameters via `RunLog.parameters(rule.parameters())`) count as one variant in `RunLog.variants`. The first and last cases fail before the fix
+- source: docs/backlog/proposals/2026-12-20-analyst.md#4
+- added: 2026-12-20
+
+Why: D-010 §8 counts variants for the Bonferroni bar, and `RunLog` already treats `maxPrice` 50 and 50.00 as one variant (`RunLog.java:118`, `stripTrailingZeros` in `Variant`), but `ScreenPassRule.parameters()` writes `maxPrice.toPlainString()` (`ScreenPassRule.java:61`), so the same price typed as `50` or `50.00` gives two parameter texts and two variants — the inflation AUTO-20261201-1 (`RunLog.parameters`, merged today) was meant to stop. Decided without Aika: how to normalise; options (a) store `maxPrice` at scale max(2, its stripped scale) in the constructor, (b) `stripTrailingZeros()` (breaks the pinned `150.50` in `ScreenPassRuleTest`), (c) normalise inside `RunLog`; chosen (a) because it keeps the existing test and cents as written, and touches one line; undo by removing the `setScale`.
+
+In the constructor, after the positivity check, keep
+`maxPrice.setScale(Math.max(2, maxPrice.stripTrailingZeros().scale()))` (no rounding happens: the scale only
+grows). `rank` compares with `compareTo`, so the ranking is unchanged. New test file only.
+
+### AUTO-20261220-11 — README no longer says the earnings blackout waits for SB-020
+- status: todo
+- size: S
+- paths: `README.md`
+- verify: `! grep -n 'active only once task SB-020' README.md && grep -n 'D-006' README.md`
+- expect: the first grep finds nothing; the D-006 bullet under "Decisions" still links D-006 and says no new BUY within 2 trading days of the company's earnings, without a condition
+- source: docs/backlog/proposals/2026-12-20-analyst.md#5
+- added: 2026-12-20
+
+Why: `README.md:176-177` says D-006 is "active only once task SB-020 is merged". SB-020 ("Live path: no BUY just before earnings") merged on 2026-11-27 as PR #44, and the live handler applies the blackout from the injected clock (`LiveDecisionHandler.java:363`, `application.yml` `signalbot.risk.earnings-blackout-trading-days: 2`). A reader of the README believes the live path still buys into earnings.
+
+Edit only that bullet: drop the "active only once…" clause (you may add "set by
+`signalbot.risk.earnings-blackout-trading-days`, 0 = off"). Change nothing else in README; no code.

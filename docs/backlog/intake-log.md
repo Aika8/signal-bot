@@ -475,3 +475,8 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - left for Aika: issue#539#1 «Align AUTO-20261213-9's expected /pnl text with the labelled "Realized today" line»: path docs/backlog/QUEUE.md is protected, visual, or build/test/contract configuration
 - left for Aika: issue#541#1 «/portfolio FX line says "configured" even when the portfolio source may supply a live rate»: description empty or longer than ~1500 tokens
 - accepted: AUTO-20261220-6 ← issue#545#1 «Pin the AUTO autoFillDelay edge of the sweep with a fixed Clock»
+- accepted: AUTO-20261220-7 ← docs/backlog/proposals/2026-12-20-analyst.md#1 «The fill-time daily loss stop reads its Almaty day from ExecutionService's injected clock»
+- accepted: AUTO-20261220-8 ← docs/backlog/proposals/2026-12-20-analyst.md#2 «/portfolio names where its FX rate comes from instead of calling a file or private rate "configured"»
+- accepted: AUTO-20261220-9 ← docs/backlog/proposals/2026-12-20-analyst.md#3 «A decimal comma counts only between two digits: ",5" and "5," get "Invalid price"»
+- accepted: AUTO-20261220-10 ← docs/backlog/proposals/2026-12-20-analyst.md#4 «ScreenPassRule writes maxPrice at a fixed scale so one price is one variant in the run log»
+- accepted: AUTO-20261220-11 ← docs/backlog/proposals/2026-12-20-analyst.md#5 «README no longer says the earnings blackout waits for SB-020»
