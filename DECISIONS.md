@@ -1305,6 +1305,13 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   2026-11-29); undo: drop the AUTO task. At this run `ExecutionSweeperTest` and `reports/SB-107.md` were already on
   `main`, byte-identical to `claude/sb-107`, so nothing was copied; this run only verified them with Gradle (10 tests
   green, no production code changed).
+- **AUTO-20261201-1** — `RunLog.parameters(Map)` (решено без Aika; undo: drop the extra checks). Beyond the
+  task's refusals (`|`, `;`, `=`, line break), it also refuses an empty key and a key or value that starts or ends
+  with whitespace (`a= 1` and `a=1` would otherwise be two variants of one rule); an empty value is allowed
+  (`a=`). Keys sort by `String.compareTo`. `variants` is unchanged.
+- **AUTO-20261201-9** — D-004's ≥ 1.5R holds for the ATR stop; with Claude's stop at 1.5 ATR the floor is ≈ 1.33R
+  (TrailingFloorTest). In general the lowest trailing exit after activation is `2 − ATR/R` in R (1.6R at 2.5 ATR,
+  ≈ 1.67R at 3 ATR) and stays above the stop over the whole band. D-004 and its starting values are unchanged.
 - **AUTO-20261220-1** — AUTO-20261219-9 / #502: an unstorable listed symbol (e.g. `AB/C`) is skipped and listed in
   `Summary.skipped()` as `not a storable symbol` before chunking, via the new `HistoryStore.isStorable` (the one
   symbol test, which `requireSymbol` now calls), so no bars are requested for it and the load no longer aborts. Not
