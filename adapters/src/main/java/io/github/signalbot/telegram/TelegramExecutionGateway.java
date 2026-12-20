@@ -7,8 +7,10 @@ import io.github.signalbot.execution.StopNeverLowered;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
 import io.github.signalbot.persistence.PositionGuardStore;
+import io.github.signalbot.persistence.PositionStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
@@ -23,7 +25,8 @@ import java.util.Optional;
  * Sends an execution prompt with Executed / Skipped inline buttons. The stop and the sizing facts of a BUY
  * (D-002, D-003) are read from the execution row by id; the text is built by {@link ExecutionPromptFormatter}.
  * For a BUY of a held symbol whose stored guard stop is higher, the prompt also shows the stop the fill will keep
- * ({@link StopNeverLowered}).
+ * ({@link StopNeverLowered}). A stored guard row of a symbol the position store holds no shares of is not "the held
+ * position" (as in {@code ExecutionService.guardsOfHeld}): the fill arms the BUY's own stop, so no kept stop is shown.
  */
 @Component
 @ConditionalOnProperty(prefix = "signalbot.telegram", name = "enabled", havingValue = "true")
@@ -36,6 +39,8 @@ public class TelegramExecutionGateway implements ExecutionGateway {
     private final TelegramProperties props;
     private final ExecutionStore store;
     private final PositionGuardStore guardStore;
+    /** The paper positions, to ignore a guard row that outlived its position; {@code null} = not wired. */
+    private final ObjectProvider<PositionStore> positions;
 
     /** Without a guard store: no held stop is known, so a BUY prompt never shows a kept stop. */
     public TelegramExecutionGateway(SignalBotTelegramBot bot, TelegramSender sender, TelegramProperties props,
@@ -43,14 +48,25 @@ public class TelegramExecutionGateway implements ExecutionGateway {
         this(bot, sender, props, store, null);
     }
 
-    @Autowired
+    /**
+     * Without a position store: every stored guard counts as held (as before AUTO-20261220-15, and as
+     * {@code ExecutionService} does without one).
+     */
     public TelegramExecutionGateway(SignalBotTelegramBot bot, TelegramSender sender, TelegramProperties props,
                                     ExecutionStore store, PositionGuardStore guardStore) {
+        this(bot, sender, props, store, guardStore, null);
+    }
+
+    @Autowired
+    public TelegramExecutionGateway(SignalBotTelegramBot bot, TelegramSender sender, TelegramProperties props,
+                                    ExecutionStore store, PositionGuardStore guardStore,
+                                    ObjectProvider<PositionStore> positions) {
         this.bot = bot;
         this.sender = sender;
         this.props = props;
         this.store = store;
         this.guardStore = guardStore;
+        this.positions = positions;
     }
 
     @Override
@@ -80,20 +96,33 @@ public class TelegramExecutionGateway implements ExecutionGateway {
     }
 
     /**
-     * The held position's higher stop the fill will keep instead of {@code stop}, or {@code null}. If the guards
-     * cannot be read, the prompt still goes out, without the kept-stop line.
+     * The held position's higher stop the fill will keep instead of {@code stop}, or {@code null}; {@code null} too
+     * when the position store holds no shares of {@code symbol}. If the guards or the position cannot be read, the
+     * prompt still goes out, without the kept-stop line.
      */
     private BigDecimal keptStop(long executionId, String symbol, BigDecimal stop) {
         if (guardStore == null) {
             return null;
         }
         try {
+            if (!held(symbol)) {
+                return null;
+            }
             return StopNeverLowered.keptStop(symbol, stop, guardStore.findAllGuards()).orElse(null);
         } catch (RuntimeException e) {
-            LOG.warn("Cannot read the stored guards for execution {}; prompting without the kept stop: {}",
-                    executionId, e.getMessage());
+            LOG.warn("Cannot read the stored guards or position for execution {}; "
+                    + "prompting without the kept stop: {}", executionId, e.getMessage());
             return null;
         }
+    }
+
+    /** Whether {@code symbol} counts as held: shares in the position store, or no position store wired. */
+    private boolean held(String symbol) {
+        PositionStore positionStore = positions == null ? null : positions.getIfAvailable();
+        if (positionStore == null) {
+            return true;
+        }
+        return positionStore.find(symbol).map(p -> p.quantity() != null && p.quantity().signum() > 0).orElse(false);
     }
 
     /** The stored row; if it cannot be read, the prompt still goes out, without the sizing lines. */
