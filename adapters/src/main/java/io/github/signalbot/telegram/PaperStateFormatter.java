@@ -95,6 +95,9 @@ public class PaperStateFormatter {
         if (fraction == null) {
             return "0%";
         }
-        return fraction.multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP).toPlainString() + "%";
+        BigDecimal rounded = fraction.multiply(BigDecimal.valueOf(100)).setScale(2, RoundingMode.HALF_UP);
+        // BigDecimal has no negative zero: a loss that rounds to 0.00 would lose its sign (AUTO-20261201-21).
+        String sign = fraction.signum() < 0 && rounded.signum() == 0 ? "-" : "";
+        return sign + rounded.toPlainString() + "%";
     }
 }
