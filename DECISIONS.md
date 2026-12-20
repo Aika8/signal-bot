@@ -1317,3 +1317,7 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   symbol test, which `requireSymbol` now calls), so no bars are requested for it and the load no longer aborts. Not
   taken: fold it into BT-021's PR #499 (already merged); catch the store's `IllegalArgumentException` per symbol in
   `HistoryLoader` (exception as control flow). Undo: revert the commit (решено без Aika, summary 2026-12-19).
+- **AUTO-20261201-17** — The fill-price question after Executed names the trade and the currency: `Reply with the
+  fill price in USD for <action> <symbol> x<qty> (ref <refPrice>), or 'ok' for last price.`, from the read-only
+  `ExecutionService.describe`; an execution missing one of those facts keeps the old text. The currency is written as
+  USD because the live path prices only in USD (SB-009). Undo: drop the word "in USD" (decided without Aika).

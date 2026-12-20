@@ -178,6 +178,17 @@ public class ExecutionService {
         return store.find(id).map(ExecutionRow::state);
     }
 
+    /**
+     * AUTO-20261201-17: a read-only one-line description of the execution for the fill-price question,
+     * {@code <action> <symbol> x<qty> (ref <refPrice>)}; empty when the row is missing or lacks one of those facts.
+     */
+    public Optional<String> describe(long id) {
+        return store.find(id)
+                .filter(r -> r.action() != null && r.symbol() != null && r.quantity() != null && r.refPrice() != null)
+                .map(r -> r.action() + " " + r.symbol() + " x" + r.quantity().stripTrailingZeros().toPlainString()
+                        + " (ref " + r.refPrice().toPlainString() + ")");
+    }
+
     public ExecutionResult fill(long id, BigDecimal fillPrice) {
         Optional<ExecutionRow> row = store.find(id);
         if (row.isEmpty() || row.get().state() != ExecutionState.PENDING) {
