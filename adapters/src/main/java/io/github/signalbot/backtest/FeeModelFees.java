@@ -14,8 +14,9 @@ import java.util.Objects;
  * The backtest's fee function (D-010 §2): fees are counted the way the paper wallet counts them, through
  * {@link FeeModel} for the US venue, never by a second formula.
  *
- * <p>The backtest account is in USD (D-010 §2: it sizes with {@code BuySizing} at fx 1), so the "KZT" arguments of
- * {@link FeeFunction} carry USD here: the USD notional is converted to KZT with {@code FxConverter.rateOf(USD)},
+ * <p>{@link FeeFunction}'s amounts are in the account's currency (see its Javadoc), and the backtest account is in
+ * USD (D-010 §2: it sizes with {@code BuySizing} at fx 1), so despite the method name {@code feeKzt} the notional and
+ * the returned fee are USD here: the USD notional is converted to KZT with {@code FxConverter.rateOf(USD)},
  * {@code FeeModel.compute(Venue.US, qty, notionalKzt)} gives the fee in KZT, and that fee is converted back to USD
  * (scale 4, HALF_UP — the scale {@code FeeModel} uses).
  */

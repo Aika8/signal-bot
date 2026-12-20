@@ -29,7 +29,9 @@ public final class RiskLimitEvaluator {
 
         if (action == Action.BUY && breachesDailyLossStop(ctx)) {
             return RiskDecision.reject(RejectionReason.DAILY_LOSS_STOP,
-                    "Daily loss stop hit: new BUYs blocked until next day");
+                    "Daily loss stop hit: realized P&L today " + signedPct(ctx.dailyPnlPct())
+                            + " of total value (limit " + signedPct(limits.dailyLossStopPct().negate())
+                            + "); new BUYs blocked until the next day");
         }
 
         // A SELL of a held symbol that does not realise a gain only lowers risk: not limited
@@ -37,19 +39,22 @@ public final class RiskLimitEvaluator {
         if (ctx.executedTradesToday() >= limits.maxExecutedTradesPerDay()
                 && !(action == Action.SELL && ctx.symbolHeld() && !ctx.sellRealizesGain())) {
             return RiskDecision.reject(RejectionReason.MAX_TRADES_PER_DAY,
-                    "Max " + limits.maxExecutedTradesPerDay() + " executed trades per day reached");
+                    "Max " + limits.maxExecutedTradesPerDay() + " executed trades per day reached ("
+                            + ctx.executedTradesToday() + " of " + limits.maxExecutedTradesPerDay() + " today)");
         }
 
         if (action == Action.SELL && ctx.sellRealizesGain() && violatesMinHolding(ctx)) {
             return RiskDecision.reject(RejectionReason.MIN_HOLDING_PERIOD,
                     "Minimum holding period of " + limits.minHoldingPeriod().toHours()
-                            + "h not met for a gain-taking sell");
+                            + "h not met for a gain-taking sell (allowed from "
+                            + ctx.symbolOpenedAt().plus(limits.minHoldingPeriod()) + ")");
         }
 
         if (action == Action.BUY && !ctx.symbolHeld()
                 && ctx.openPositionCount() >= limits.maxOpenPositions()) {
             return RiskDecision.reject(RejectionReason.MAX_OPEN_POSITIONS,
-                    "Max " + limits.maxOpenPositions() + " open positions reached");
+                    "Max " + limits.maxOpenPositions() + " open positions reached ("
+                            + ctx.openPositionCount() + " of " + limits.maxOpenPositions() + " open)");
         }
 
         return RiskDecision.allow();
@@ -80,6 +85,12 @@ public final class RiskLimitEvaluator {
 
     private boolean atOrBelowLossStop(BigDecimal dailyPnlPct) {
         return dailyPnlPct.compareTo(limits.dailyLossStopPct().negate()) <= 0;
+    }
+
+    /** A signed fraction as a percentage for a message: {@code -0.0315} becomes {@code -3.15%}; 2 decimals, HALF_UP. */
+    private static String signedPct(BigDecimal fraction) {
+        BigDecimal pct = fraction.movePointRight(2).setScale(2, RoundingMode.HALF_UP);
+        return (pct.signum() < 0 ? "" : "+") + pct.toPlainString() + "%";
     }
 
     private boolean violatesMinHolding(RiskContext ctx) {
