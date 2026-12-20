@@ -233,7 +233,8 @@ public class HistoryLoader {
 
     /**
      * All pages of one series for a chunk: per symbol, the bars after its last stored date and before today. A
-     * symbol with a bar {@link DailyBar} refuses inside that window goes into {@code refused} instead.
+     * symbol with a bar {@link DailyBar} refuses, or with a zero price, inside that window goes into {@code refused}
+     * instead.
      */
     private Map<String, List<DailyBar>> fetch(List<String> chunk, LocalDate start, String adjustment, LocalDate today,
                                               Map<String, Optional<LocalDate>> last, Map<String, String> refused) {
@@ -285,6 +286,12 @@ public class HistoryLoader {
                             continue;
                         }
                         if (inWindow(bar.date(), today, after)) {
+                            String zero = zeroFields(bar);
+                            if (zero != null) {
+                                // AUTO-20261219-14: a zero price is a data error; the backtest cannot scale it.
+                                refusal = adjustment + ": zero " + zero + " on " + bar.date();
+                                break;
+                            }
                             kept.add(bar);
                         }
                     }
@@ -313,6 +320,24 @@ public class HistoryLoader {
             }
         } while (token != null);
         return result;
+    }
+
+    /** The names of the bar's zero prices, comma-separated, or {@code null} if none is zero. Volume may be zero. */
+    private static String zeroFields(DailyBar bar) {
+        List<String> zero = new ArrayList<>();
+        if (bar.open().signum() == 0) {
+            zero.add("open");
+        }
+        if (bar.high().signum() == 0) {
+            zero.add("high");
+        }
+        if (bar.low().signum() == 0) {
+            zero.add("low");
+        }
+        if (bar.close().signum() == 0) {
+            zero.add("close");
+        }
+        return zero.isEmpty() ? null : String.join(", ", zero);
     }
 
     /** Whether a bar dated {@code date} is kept: before today and after the series' last stored date. */
