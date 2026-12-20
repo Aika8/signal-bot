@@ -71,8 +71,8 @@ public class HistoryLoader {
      *
      * @param listed  symbols on the assets list
      * @param written symbols that got new bars
-     * @param skipped symbols skipped because {@link DailyBar} refused one of their bars or their two series would not
-     *                cover the same dates, with the reason
+     * @param skipped symbols skipped because {@link HistoryStore#isStorable} refused the symbol, {@link DailyBar}
+     *                refused one of their bars or their two series would not cover the same dates, with the reason
      */
     public record Summary(int listed, SortedSet<String> written, SortedMap<String, String> skipped) {
         public Summary {
@@ -140,8 +140,18 @@ public class HistoryLoader {
         List<String> symbols = List.copyOf(assetsMapper.toSymbols(requests.assets()));
         SortedSet<String> written = new TreeSet<>();
         SortedMap<String, String> skipped = new TreeMap<>();
-        for (int from = 0; from < symbols.size(); from += AlpacaBarsQuery.MAX_SYMBOLS) {
-            List<String> chunk = symbols.subList(from, Math.min(symbols.size(), from + AlpacaBarsQuery.MAX_SYMBOLS));
+        // AUTO-20261220-1: a symbol the store cannot name a file for is skipped before chunking, so no bars are
+        // requested for it and the store never throws mid-load.
+        List<String> storable = new ArrayList<>();
+        for (String symbol : symbols) {
+            if (HistoryStore.isStorable(symbol)) {
+                storable.add(symbol);
+            } else {
+                skipped.put(symbol, "not a storable symbol");
+            }
+        }
+        for (int from = 0; from < storable.size(); from += AlpacaBarsQuery.MAX_SYMBOLS) {
+            List<String> chunk = storable.subList(from, Math.min(storable.size(), from + AlpacaBarsQuery.MAX_SYMBOLS));
             loadChunk(history, chunk, today, written, skipped);
         }
         return new Summary(symbols.size(), written, skipped);
