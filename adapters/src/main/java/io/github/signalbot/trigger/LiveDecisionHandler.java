@@ -290,6 +290,8 @@ public class LiveDecisionHandler {
             return;
         }
         Optional<BigDecimal> atr;
+        // AUTO-20261205-6: how many daily bars the fallback fetch returned, for the "no ATR" rejection text.
+        int fetchedBars = 0;
         if (ctx.atr() != null && ctx.atr().signum() > 0) {
             // The ATR Claude saw in the prompt (same rule and bars as below, SB-011): one fetch, one ATR (#26).
             atr = Optional.of(ctx.atr());
@@ -301,6 +303,7 @@ public class LiveDecisionHandler {
             }
             try {
                 List<DailyBar> bars = history.dailyBars(symbol, AtrWindow.BARS);
+                fetchedBars = bars.size();
                 atr = AtrWindow.atr(bars);
             } catch (SourceFailureException | RestClientException e) {
                 LOG.warn("Price history failed for {}: {}", symbol, e.getMessage());
@@ -311,9 +314,13 @@ public class LiveDecisionHandler {
         Optional<StopDecision> stopDecision = StopPolicy.forBuy(entry, verdict.stop(), atr);
         if (stopDecision.isEmpty()) {
             if (atr.isPresent() && atr.get().signum() > 0) {
-                reject(verdict, "no usable stop: the stop would be at or below zero");
+                // AUTO-20261205-6: the "2" is D-002/D-007's ATR multiple, written out (StopPolicy.K is private).
+                reject(verdict, "no usable stop: the stop would be at or below zero: entry " + price(entry)
+                        + ", ATR(" + AtrWindow.PERIOD + ") " + price(atr.get())
+                        + " \u2014 the ATR stop (entry \u2212 2 \u00d7 ATR) is \u2264 0 (D-007)");
             } else {
-                reject(verdict, "no ATR: not enough daily bars for ATR(" + AtrWindow.PERIOD + ")");
+                reject(verdict, "no ATR: not enough daily bars for ATR(" + AtrWindow.PERIOD + "): got "
+                        + fetchedBars + " daily bars, asked for " + AtrWindow.BARS);
             }
             return;
         }
