@@ -121,6 +121,22 @@ Claude does not choose the size; code does, from the stop
 A stop is not a guaranteed exit: paper exits fill at the operator's (or last) price, so a gap can make the
 realised loss larger than 1R. That is recorded, not clipped.
 
+### What a paper fill books
+
+`PaperWalletImpl` books each paper fill; today's behaviour, as the code does it:
+
+- **Cash** is held in KZT. The notional (fill price × quantity) is converted at the configured
+  `signalbot.fx` rate (`usd-kzt` for USD; `FxConverter`), not a live rate. A BUY takes notional + fee from cash; a SELL adds
+  notional − fee.
+- **Fee** (`FeeModel`): for a US position `fee-per-share-usd × quantity + fee-per-order-usd` (defaults 0.005 USD
+  per share + 1.00 USD per order), converted to KZT at the same configured rate; for a non-US position
+  `fee-rate` (0.1 %) of the KZT notional.
+- **Realized gain** on a SELL: `(fill price − average entry) × quantity`, converted at today's configured rate for
+  both legs, before fees. It is added to the Almaty day's realized P&L.
+- **Tax**: `tax-rate` (10 %) of a positive realized gain, per SELL on its own: accrued in `tax_ledger`, not
+  deducted from cash, not netted with losses or fees. A SELL at or below the average entry accrues no tax.
+- **Rounding**: KZT amounts are stored to 4 decimals (half-up); messages and reviews show them to 2.
+
 ## Exits: the exit guard
 
 Every filled BUY arms a guard (`ExitGuard`, persisted in `position_guards`) that watches the last trade price:
