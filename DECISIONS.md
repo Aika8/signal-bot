@@ -1339,3 +1339,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   position store wired, the stored rows are trusted as before (existing add-on tests and wiring without it). Not taken:
   delete the stale row on sight (a write outside the fill's job); refuse the BUY (the stale row is not the operator's
   risk). Undo: make `guardsOfHeld` return `guardStore.findAllGuards()` always.
+- **AUTO-20261205-6** — The task says prices are written `stripTrailingZeros().toPlainString()`, but its `expect`
+  shows `entry 3.10, ATR(14) 1.80`, which stripping turns into `entry 3.1, ATR(14) 1.8`. Choice: strip, through the
+  handler's existing `price()` helper (the same format as the size-rejection text, and no scale noise such as
+  `1.80000000` from a computed ATR); the test pins `entry 3.1, ATR(14) 1.8`. Not taken: plain `toPlainString()`
+  (matches the example only for inputs of scale 2, shows a computed ATR's full scale); a second "at least two
+  decimals" formatter (a second price format in one class).
