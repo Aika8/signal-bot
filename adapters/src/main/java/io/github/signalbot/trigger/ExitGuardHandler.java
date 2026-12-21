@@ -138,7 +138,7 @@ public class ExitGuardHandler {
             // send it without a quantity and submit no SELL (nothing to size it with).
             LOG.error("Exit {} for {}: portfolio read failed; alerting without a position check",
                     signal.type(), symbol, e);
-            push(symbol, signal, " (position not checked)");
+            push(symbol, signal, " (position not checked)", false);
             alertNoPrompt(symbol, "the portfolio could not be read", e);
             return;
         }
@@ -146,7 +146,7 @@ public class ExitGuardHandler {
             LOG.info("Exit {} for {} but no position held; disarmed only", signal.type(), symbol);
             return;
         }
-        push(symbol, signal, "");
+        push(symbol, signal, "", true);
         Verdict sell = new Verdict(symbol, Action.SELL, held.quantity(), signal.triggerPrice(),
                 null, null, 1.0, signal.type() + " hit at " + signal.triggerPrice(),
                 Instant.now().plus(Duration.ofMinutes(15)));
@@ -251,16 +251,39 @@ public class ExitGuardHandler {
                 .orElse(null);
     }
 
-    private void push(String symbol, ExitSignal signal, String note) {
+    private void push(String symbol, ExitSignal signal, String note, boolean positionChecked) {
         String message = "SELL " + symbol + " now — " + signal.type() + " hit at " + signal.triggerPrice()
                 + (signal.suggestedLimit() == null ? "" : ", limit " + signal.suggestedLimit()) + note;
         Notifier n = notifier.getIfAvailable();
         if (n != null) {
+            // AUTO-20261205-2: the rationale explains the rule and the breached level in words; the summary
+            // (message) stays as it was, so the notifier prints both.
             Verdict alert = new Verdict(symbol, Action.SELL, java.math.BigDecimal.ZERO, signal.triggerPrice(),
-                    null, null, 1.0, message, Instant.now().plus(Duration.ofMinutes(15)));
+                    null, null, 1.0, explain(signal, positionChecked), Instant.now().plus(Duration.ofMinutes(15)));
             n.send(alert, message);
         } else {
             LOG.info(message);
         }
+    }
+
+    /**
+     * AUTO-20261205-2: which rule fired and which level was breached, in words, and that this is a rule of the bot
+     * rather than a Claude verdict (the alert's confidence 1.0 is not Claude's).
+     */
+    private static String explain(ExitSignal signal, boolean positionChecked) {
+        String price = plain(signal.triggerPrice());
+        String level = plain(signal.level());
+        String what = switch (signal.type()) {
+            case EXIT_STOP -> "Stop-loss: the price " + price + " is at or below the stop " + level + ".";
+            case EXIT_TRAIL -> "Trailing take-profit: the price " + price + " fell to or below the trailing level "
+                    + level + " after activation.";
+            case EXIT_TP -> "Take-profit: the price " + price + " is at or above " + level + ".";
+        };
+        return what + " A rule of the bot, not a Claude verdict; "
+                + (positionChecked ? "a SELL prompt follows." : "position not checked, no SELL prompt.");
+    }
+
+    private static String plain(BigDecimal v) {
+        return v == null ? "?" : v.stripTrailingZeros().toPlainString();
     }
 }
