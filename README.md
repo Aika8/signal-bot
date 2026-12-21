@@ -98,6 +98,53 @@ Enforced in code (`application/.../risk`), not in the prompt:
 A verdict that violates a limit is logged as REJECTED and the Telegram message
 says why.
 
+### How to read a signal message
+
+What the verdict message in Telegram (`TelegramNotifier`) says, line by line:
+
+- **First line.** `ACTION SYMBOL xQTY @ PRICE`, e.g. `BUY AAPL x5 @ 190.25`. `PRICE` is Claude's suggested entry,
+  in the instrument's currency (USD on the live path), not the market price the size was computed from; ` @ …` is
+  left out when Claude gave no entry, and ` xQTY` when the quantity is zero (HOLD, exit alert). For a BUY the
+  quantity is the one code sized (D-003), not Claude's. A refused verdict instead starts with
+  `REJECTED — ACTION SYMBOL not taken: <reason>`, and the `ACTION SYMBOL …` line follows it.
+- **`confidence: 0.7`** — Claude's own 0–1 estimate, shown for context only; no sizing rule or risk limit reads it.
+- **Rationale** — one short sentence written by Claude. A HOLD adds a last line `HOLD`.
+- **Exit alerts** come from the exit guard, a rule of the bot, not from Claude: `SELL SYMBOL @ PRICE`, a
+  `confidence: 1.0` that is not Claude's, a sentence naming the rule and the level, and
+  `SELL SYMBOL now — <CODE> hit at <price>` (plus `, limit <price>` for a trailing exit). The codes:
+  `EXIT_STOP` — the price is at or below the stop; `EXIT_TRAIL` — after activation at entry + 2R the price fell
+  below the trailing level (D-004); `EXIT_TP` — the price reached a fixed take-profit (still in the code, but no
+  fixed take-profit is armed any more, D-004, so it does not fire today). A SELL prompt follows unless the alert
+  says otherwise.
+- **`⚠️ SYMBOL — …`** is an alert, not a verdict. `⚠️ SYMBOL — NO VERDICT: <reason>` means no trade came out of this
+  trigger: the context could not be built (a source failed), Claude failed, or Claude's verdict could not be
+  handled afterwards; nothing was submitted. A `⚠️ … no SELL prompt follows: …` after an exit alert means the
+  guard is removed and the position, if held, has to be sold by hand.
+
+REJECTED reasons today (`LiveDecisionHandler`, `PositionSizer`, `RiskLimitEvaluator`) and what to check:
+
+| Reason (start of the text) | What to check |
+|---|---|
+| `a BUY/SELL of X is already PENDING (execution n)` | The earlier prompt for the same symbol and action is still waiting; answer that one. |
+| `a protective exit of X is PENDING (execution n)` | A stop or trailing exit is waiting; deal with the exit first. |
+| `nothing held to sell` | Claude proposed a SELL of a symbol not in the portfolio. |
+| `the live path trades US/USD only; X is held as …` | The holding is on another venue or currency; the live path does not trade it. |
+| `SELL quantity … is below one share` | Claude's quantity floors to zero whole shares. |
+| `no reference price (…)` / `no market price (no market data feed)` / `no entry price` | The market data feed (Alpaca) is off or gave no last price. |
+| `earnings on <date>, within N trading days` | D-006 earnings blackout; the BUY waits until after the report. |
+| `earnings calendar unavailable (…)` | Finnhub earnings calendar failed; see the log. |
+| `no ATR: …` | Price history is off, failed, or has fewer daily bars than ATR(14) needs. |
+| `no usable stop: the stop would be at or below zero` | The computed stop is at or below zero: the ATR is large relative to the price. |
+| `no portfolio value to size from: …` | Total portfolio value is missing or zero; check the portfolio source. |
+| `risk budget too small for this stop distance: …` | 1R minus fees does not cover one share's risk; the numbers follow in the text. |
+| `Claude's quantity is below one share: …` | Claude asked for less than one share. |
+| `concentration cap leaves less than one share: …` | The symbol is already near the 30% cap. |
+| `available cash buys less than one share: …` | Free cash (minus PENDING BUYs) is below one share's cost. |
+| `Daily loss stop hit: …` | Realised P&L of the Almaty day is −3% or worse; new BUYs resume at 00:00 Almaty. |
+| `Max 2 executed trades per day reached (…)` | Today's filled and PENDING trades already reach the limit. |
+| `Minimum holding period of 24h not met …` | A gain-taking SELL before 24h; the text gives the time it is allowed from. |
+| `Max 5 open positions reached (…)` | Close a position or wait. |
+
 ### Stop and position size (risk in R)
 
 Claude does not choose the size; code does, from the stop
