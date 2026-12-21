@@ -75,6 +75,9 @@ public class LiveDecisionHandler {
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
     /** Calendar days of earnings asked for; {@code TradingDays} never looks further ahead. */
     static final int EARNINGS_LOOKAHEAD_DAYS = 14;
+    /** Appended to an earnings-blackout rejection reason (AUTO-20261205-7). */
+    static final String BLACKOUT_EXPLANATION = ": earnings blackout (D-006) — no new BUY of this symbol"
+            + " until after the report (US date); a SELL is not affected";
     /** @deprecated use {@link AtrWindow#BARS}; kept because existing tests read it. */
     @Deprecated
     static final int ATR_BARS = AtrWindow.BARS;
@@ -370,7 +373,10 @@ public class LiveDecisionHandler {
             LOG.warn("Earnings calendar failed for {}: {}", symbol, e.getMessage());
             return Optional.of("earnings calendar unavailable (" + describe(e) + ")");
         }
-        return EarningsBlackout.blocks(today, events, blackoutTradingDays);
+        // AUTO-20261205-7: say it is the bot's rule, what it blocks and until when; a calendar failure above keeps
+        // its own reason (nothing is known about a report then).
+        return EarningsBlackout.blocks(today, events, blackoutTradingDays)
+                .map(reason -> reason + BLACKOUT_EXPLANATION);
     }
 
     /**

@@ -1339,3 +1339,8 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   position store wired, the stored rows are trusted as before (existing add-on tests and wiring without it). Not taken:
   delete the stale row on sight (a write outside the fill's job); refuse the BUY (the stale row is not the operator's
   risk). Undo: make `guardsOfHeld` return `guardStore.findAllGuards()` always.
+- AUTO-20261205-7: should the blackout explanation also follow "earnings calendar unavailable (…)"? Chosen: no —
+  only an actual blackout hit gets ": earnings blackout (D-006) — no new BUY of this symbol until after the report
+  (US date); a SELL is not affected" (`LiveDecisionHandler.BLACKOUT_EXPLANATION`); with a failed calendar no report
+  date is known, so "until after the report" would mislead. Not taken: append it to both (one line simpler). Undo:
+  move the `.map(...)` from `earningsBlackout` to `blackout.get()` in `handleBuy`.
