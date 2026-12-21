@@ -31,8 +31,9 @@ import java.util.Optional;
 
 /**
  * Simulated execution. The ONLY execution path in the service: no real order is
- * ever placed. Cash, fees and tax settle in KZT via the configured FX rate;
- * instrument prices stay in the instrument currency. Fees come from {@link FeeModel}.
+ * ever placed. Cash and fees settle in KZT via the configured FX rate; tax is
+ * accrued in the tax ledger and not deducted from cash. Instrument prices stay in
+ * the instrument currency. Fees come from {@link FeeModel}.
  */
 @Service
 public class PaperWalletImpl implements PaperWallet {
