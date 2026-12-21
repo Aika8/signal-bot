@@ -150,7 +150,8 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
                         "Source: " + portfolio.source() + "\n" + formatter.format(accountQuery.snapshot())
                                 + portfolioSourceNote());
                 case "/pnl" -> sender.send(this, chatId, pnlSourcePrefix()
-                        + formatter.formatPnl(accountQuery.snapshot(), dailyPnl.realizedOn(LocalDate.now(ALMATY)))
+                        + formatter.formatPnl(accountQuery.snapshot(), dailyPnl.realizedOn(LocalDate.now(ALMATY)),
+                                dailyPnl.taxAccruedTotal())
                         + pnlSourceNote());
                 case "/journal" -> {
                     if (journal != null) {

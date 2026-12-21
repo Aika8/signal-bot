@@ -46,6 +46,15 @@ public class PaperStateFormatter {
     }
 
     public String formatPnl(AccountSnapshot snapshot, BigDecimal realizedToday) {
+        return formatPnl(snapshot, realizedToday, null);
+    }
+
+    /**
+     * As {@link #formatPnl(AccountSnapshot, BigDecimal)}, plus the tax accrued over all time (tax_ledger). Cash is
+     * credited the full proceeds, so the line says the tax is not taken from cash. {@code null}: no line
+     * (AUTO-20261204-3).
+     */
+    public String formatPnl(AccountSnapshot snapshot, BigDecimal realizedToday, BigDecimal taxAccrued) {
         StringBuilder sb = new StringBuilder();
         sb.append("Paper P&L\n");
         sb.append("Total: ").append(money(snapshot.portfolio().totalValueKzt())).append(" KZT\n");
@@ -53,6 +62,9 @@ public class PaperStateFormatter {
         // (PaperWalletImpl, SignalBotTelegramBot). The label says so; the booking is unchanged (AUTO-20261201-14).
         sb.append("Realized today: ").append(money(realizedToday)).append(" KZT")
                 .append(" (Almaty day; before fees and tax)\n");
+        if (taxAccrued != null) {
+            sb.append("Tax accrued (all time, not taken from cash): ").append(money(taxAccrued)).append(" KZT\n");
+        }
         sb.append("Open positions: ").append(snapshot.portfolio().positions().size());
         return sb.toString();
     }

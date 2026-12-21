@@ -25,4 +25,11 @@ public class DailyPnlStore {
                 .query(BigDecimal.class)
                 .single();
     }
+
+    /** All tax ever accrued on gaining SELLs (tax_ledger, V1); accrued only, never taken from cash. */
+    public BigDecimal taxAccruedTotal() {
+        return db.sql("SELECT COALESCE(SUM(tax_amount), 0) FROM tax_ledger")
+                .query(BigDecimal.class)
+                .single();
+    }
 }
