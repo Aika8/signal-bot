@@ -199,7 +199,7 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
                 if (result.outcome() != ExecutionResult.Outcome.NO_PRICE) {
                     awaitingPrice.remove(chatId, executionId);
                 }
-                sender.send(this, chatId, result.message());
+                sender.send(this, chatId, result.operatorMessage());
                 return;
             }
             BigDecimal price;
@@ -216,7 +216,7 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
             ExecutionResult result = executionService.fill(executionId, price);
             // AUTO-20261210-19: the question is dropped only once the fill returned, so a failed fill can be retried.
             awaitingPrice.remove(chatId, executionId);
-            sender.send(this, chatId, result.message());
+            sender.send(this, chatId, result.operatorMessage());
         } catch (RuntimeException e) {
             replyInternalError(chatId, "fill", e);
         }

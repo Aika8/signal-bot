@@ -369,20 +369,20 @@ public class ExecutionService {
                     BigDecimal addOnRisk = row.sizing() == null ? null : row.sizing().riskKzt();
                     Optional<StoredGuard> held = heldTrailing(row.symbol(), heldGuards);
                     if (held.isPresent()) {
-                        return keepHeldTrailing(row, stop, held.get(), addOnRisk);
+                        return keepHeldTrailing(row, stop, held.get(), addOnRisk, f);
                     }
                     TrailingLevels levels = trailingFor(row, fillPrice, stop);
                     guardStore.upsert(row.symbol(), stop, row.takeProfit());
                     guardStore.saveTrailing(row.symbol(), levels, addOnRisk);
-                    return new Applied(stop, levels, false, null);
+                    return new Applied(stop, levels, false, null, f);
                 }
                 if (stillHeld(row.symbol())) {
                     LOG.info("SELL {} (execution {}) filled {} of the position; shares remain, keeping their stop "
                             + "and exit guard", row.symbol(), row.id(), f.quantity());
-                    return new Applied(null, null, true, null);
+                    return new Applied(null, null, true, null, f);
                 }
                 guardStore.delete(row.symbol());
-                return new Applied(null, null, false, null);
+                return new Applied(null, null, false, null, f);
             });
         } catch (RuntimeException e) {
             return failed(row, e);
@@ -402,7 +402,8 @@ public class ExecutionService {
         } else if (!applied.guardKept()) {
             exitGuard.disarm(row.symbol());
         }
-        return new ExecutionResult(row.id(), Outcome.FILLED, ExecutionState.FILLED, fillPrice, null);
+        return new ExecutionResult(row.id(), Outcome.FILLED, ExecutionState.FILLED, fillPrice, null, null,
+                applied.fill(), row.quantity());
     }
 
     /**
@@ -488,9 +489,11 @@ public class ExecutionService {
     /**
      * What a committed fill armed: a BUY's stop and trailing levels (both {@code null} for a SELL);
      * {@code guardKept} when a partial SELL left the guard as it was; {@code keptState} the held position's trailing
-     * state an add-on BUY kept ({@code null} when the trailing exit was armed fresh, or for a SELL).
+     * state an add-on BUY kept ({@code null} when the trailing exit was armed fresh, or for a SELL); {@code fill} what
+     * the paper wallet booked, reported to the operator (AUTO-20261204-1).
      */
-    private record Applied(BigDecimal stop, TrailingLevels trailing, boolean guardKept, TrailingState keptState) {
+    private record Applied(BigDecimal stop, TrailingLevels trailing, boolean guardKept, TrailingState keptState,
+                           PaperFill fill) {
     }
 
     /**
@@ -509,7 +512,8 @@ public class ExecutionService {
      * move, and only up ({@link StopNeverLowered}). The guard's {@code risk_kzt} becomes the sum of the held and the
      * add-on's 1R ({@code null} when either is unknown).
      */
-    private Applied keepHeldTrailing(ExecutionRow row, BigDecimal stop, StoredGuard held, BigDecimal addOnRisk) {
+    private Applied keepHeldTrailing(ExecutionRow row, BigDecimal stop, StoredGuard held, BigDecimal addOnRisk,
+                                     PaperFill fill) {
         TrailingLevels levels = held.trailing();
         TrailingState state = heldState(row.symbol(), held);
         BigDecimal risk = held.riskKzt() == null || addOnRisk == null ? null : held.riskKzt().add(addOnRisk);
@@ -521,7 +525,7 @@ public class ExecutionService {
         LOG.info("BUY {} (execution {}): add-on keeps the held trailing take-profit (activation {}, activated {}, "
                 + "best {}) instead of re-arming it from the fill", row.symbol(), row.id(), levels.activation(),
                 state.activated(), state.best());
-        return new Applied(stop, levels, false, state);
+        return new Applied(stop, levels, false, state, fill);
     }
 
     /**

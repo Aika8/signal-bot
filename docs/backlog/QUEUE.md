@@ -8355,3 +8355,16 @@ Before showing a kept stop in the BUY prompt, check that the symbol is held (the
 Why: `adapters/src/test/java/io/github/signalbot/NoOrderAdapterTest.java:29` — `ORDER_METHOD_DECLARATION` needs the method name to start with place/submit/send/cancel/replace, so a prefixed name (`doPlaceOrder`) passes the D-011 guard; found by AUTO-20261203-10, reviewer, 2026-12-20
 
 Let the verb appear anywhere in the declared method name (e.g. `\w*(?i:(?:place|submit|send|cancel|replace)\w*order)\w*` as the name), keep the preceding type-token requirement so calls like `executor.submit(` stay unflagged, and add self-test cases. Do not edit the existing assertions.
+
+### AUTO-20261221-1 — Show the round-trip fees in a BUY risk rejection that only fees cause
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionFeeRiskRejectionTextTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing tests unchanged; when the 1R budget covers one share before fees but not after the estimated round-trip fees, the REJECTED text names the fee amount (whole KZT) next to the budget and the risk of one share; the new test fails without the change
+- source: issue#562#1
+- added: 2026-12-21
+
+Why: `LiveDecisionHandler.java:409-412` (after AUTO-20261204-2) — `BuySizing` pass 2 can reject with RISK because the round-trip fees are taken out of the 1R budget, but the detail shows only "1R budget X KZT … one share risks Y KZT" with X > Y, so the operator reads a budget that looks big enough; found by AUTO-20261204-2, reviewer, 2026-12-21
+
+When the RISK detail's budget is at least the risk of one share, append the estimated round-trip fees (as `BuySizing` computes them through `FeeModel`, without a second fee implementation — e.g. expose them from the sizing call path or recompute via the same `FeeFunction`) to the text, e.g. `, round-trip fees ~<n> KZT`. Do not change the sizing rule.
