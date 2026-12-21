@@ -322,7 +322,8 @@ public class LiveDecisionHandler {
         Portfolio portfolio = ctx.portfolio();
         BigDecimal total = portfolio == null ? null : portfolio.totalValueKzt();
         if (total == null || total.signum() <= 0) {
-            reject(verdict, "no portfolio value to size from");
+            reject(verdict, "no portfolio value to size from: total value is missing or zero, so 1R (1% of total)"
+                    + " cannot be computed");
             return;
         }
         SizeDecision size = size(symbol, verdict, ctx, entry, stop.stop(), total, pending);
