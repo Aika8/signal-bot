@@ -8404,3 +8404,16 @@ What to do:
    request prints the ref price with `ExecutionPromptFormatter.price` (now package-private); not taken: options 2 and 3
    above; undo: revert `(решено без Aika, summary 2026-12-20)`.
 The push prompt's own first line (tech debt `2026-12-20-AUTO-20261201-17-1`) is not part of this task.
+
+### AUTO-20261221-3 — Say why a BUY has no entry price when the feed's last is not positive
+- status: todo
+- size: S
+- paths: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java`, `adapters/src/test/java/io/github/signalbot/trigger/LiveDecisionNonPositiveLastTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.trigger.LiveDecision*'`
+- expect: green, existing LiveDecision tests unchanged; a BUY whose snapshot `last` is 0 notifies a summary starting with `REJECTED: no entry price: ` followed by an explanation that the market feed returned a non-positive price; nothing is submitted; the new test fails before the change
+- source: issue#569#1
+- added: 2026-12-21
+
+Why: `adapters/src/main/java/io/github/signalbot/trigger/LiveDecisionHandler.java:277` — after AUTO-20261205-10 this branch is reached only when the feed's `last` is ≤ 0, but it still says only `no entry price`, so the operator can't tell that the feed sent a bad price; found by AUTO-20261205-5, reviewer, 2026-12-21
+
+Keep `no entry price` as the prefix and add, after `: `, that the market feed returned a zero or negative last price. Change only that literal. Build the handler as `LiveDecisionMissingInputTest` does, with a `PriceSnapshot` whose `last` is 0.
