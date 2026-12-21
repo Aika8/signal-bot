@@ -489,3 +489,4 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 
 ## 2026-12-21
 - accepted: AUTO-20261221-1 ← issue#562#1 «Show the round-trip fees in a BUY risk rejection that only fees cause»
+- accepted: AUTO-20261221-2 ← docs/backlog/proposals/2026-12-21-summary.md#1 «Name the trade and the currency in the fill-price request, with the ref price in the prompt's display format»
