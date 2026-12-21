@@ -1,6 +1,10 @@
 package io.github.signalbot.execution;
 
+import io.github.signalbot.domain.model.Action;
+import io.github.signalbot.domain.model.PaperFill;
+
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /**
  * What actually happened to an execution after a fill/skip request. Callers
@@ -8,14 +12,23 @@ import java.math.BigDecimal;
  *
  * @param state the execution's state after the request, or null if not found
  * @param note  an operator-facing sentence appended to the SKIPPED message (AUTO-20261214-1), or null
+ * @param paperFill     what the paper wallet booked for a FILLED result (AUTO-20261204-1), or null
+ * @param askedQuantity the quantity the execution asked for, or null; shown when the booked quantity differs
  */
 public record ExecutionResult(long executionId, Outcome outcome, ExecutionState state,
-                              BigDecimal fillPrice, String detail, String note) {
+                              BigDecimal fillPrice, String detail, String note,
+                              PaperFill paperFill, BigDecimal askedQuantity) {
 
     /** A result without a note, as before AUTO-20261214-1. */
     public ExecutionResult(long executionId, Outcome outcome, ExecutionState state, BigDecimal fillPrice,
                            String detail) {
-        this(executionId, outcome, state, fillPrice, detail, null);
+        this(executionId, outcome, state, fillPrice, detail, null, null, null);
+    }
+
+    /** A result without a booked paper fill, as before AUTO-20261204-1. */
+    public ExecutionResult(long executionId, Outcome outcome, ExecutionState state, BigDecimal fillPrice,
+                           String detail, String note) {
+        this(executionId, outcome, state, fillPrice, detail, note, null, null);
     }
 
     public enum Outcome {
@@ -43,5 +56,42 @@ public record ExecutionResult(long executionId, Outcome outcome, ExecutionState 
             case FAILED -> "Fill failed: " + detail + ". Execution " + executionId
                     + " marked FAILED; paper wallet unchanged.";
         };
+    }
+
+    /**
+     * {@link #message()}, and for a FILLED result with a booked {@link PaperFill} the lines saying what the paper
+     * wallet booked: side, symbol, quantity (and the asked quantity when it differs), fee and, for a SELL, the
+     * realized gain and the accrued tax (AUTO-20261204-1).
+     */
+    public String operatorMessage() {
+        if (outcome != Outcome.FILLED || paperFill == null) {
+            return message();
+        }
+        BigDecimal booked = paperFill.quantity();
+        StringBuilder text = new StringBuilder(message())
+                .append("\nBooked: ").append(paperFill.action()).append(' ').append(paperFill.symbol())
+                .append(" x").append(plainQuantity(booked));
+        if (askedQuantity != null && booked != null && askedQuantity.compareTo(booked) != 0) {
+            text.append(" (asked ").append(plainQuantity(askedQuantity)).append(')');
+        }
+        text.append(", fee ").append(kzt(paperFill.feeBreakdown().totalKzt())).append(" KZT.");
+        if (paperFill.action() == Action.SELL) {
+            text.append("\nRealized ").append(kzt(paperFill.realizedGain())).append(" KZT before fees; ");
+            BigDecimal tax = paperFill.tax();
+            if (tax != null && tax.signum() > 0) {
+                text.append("tax ").append(kzt(tax)).append(" KZT accrued, not taken from cash.");
+            } else {
+                text.append("no tax.");
+            }
+        }
+        return text.toString();
+    }
+
+    private static String plainQuantity(BigDecimal quantity) {
+        return quantity.stripTrailingZeros().toPlainString();
+    }
+
+    private static String kzt(BigDecimal amount) {
+        return (amount == null ? BigDecimal.ZERO : amount).setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 }

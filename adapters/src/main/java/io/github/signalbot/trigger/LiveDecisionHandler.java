@@ -327,7 +327,9 @@ public class LiveDecisionHandler {
         }
         SizeDecision size = size(symbol, verdict, ctx, entry, stop.stop(), total, pending);
         if (size.rejected()) {
-            reject(verdict, size.rejection());
+            // AUTO-20261204-2: the old reason stays the prefix; the numbers behind it follow.
+            reject(verdict, size.rejection() + ": "
+                    + sizeRejectionDetail(size, symbol, verdict, ctx, entry, stop.stop(), total, pending));
             return;
         }
         BigDecimal quantity = BigDecimal.valueOf(size.quantity());
@@ -381,6 +383,45 @@ public class LiveDecisionHandler {
         FeeFunction fees = (qty, notionalKzt) -> feeModel.compute(LIVE_VENUE, qty, notionalKzt).totalKzt();
         return buySizing.size(total, entry, stop, fx.rateOf(LIVE_CCY), verdict.quantity(), heldKzt,
                 limits.maxSingleSymbolPct(), spendableKzt(ctx.cash(), pending), fees);
+    }
+
+    /**
+     * AUTO-20261204-2: the inputs behind a size rejection, for the operator. Display only — the size itself is decided
+     * by {@link BuySizing}; this repeats none of its arithmetic beyond the products it is shown.
+     */
+    private String sizeRejectionDetail(SizeDecision size, String symbol, Verdict verdict, DecisionContext ctx,
+                                       BigDecimal entry, BigDecimal stop, BigDecimal total,
+                                       List<ExecutionRow> pending) {
+        BigDecimal rate = fx.rateOf(LIVE_CCY);
+        return switch (size.limitedBy()) {
+            case SizeDecision.CASH -> "free cash " + kzt(spendableKzt(ctx.cash(), pending)) + " KZT, one share costs "
+                    + kzt(entry.multiply(rate)) + " KZT";
+            case SizeDecision.CONCENTRATION -> {
+                Position held = findPosition(ctx.portfolio(), symbol);
+                BigDecimal heldKzt = held == null || held.marketValueKzt() == null
+                        ? BigDecimal.ZERO : held.marketValueKzt();
+                yield "cap " + kzt(total.multiply(limits.maxSingleSymbolPct())) + " KZT ("
+                        + percent(limits.maxSingleSymbolPct()) + "% of total), already held " + kzt(heldKzt) + " KZT";
+            }
+            case SizeDecision.CLAUDE -> "Claude asked for "
+                    + (verdict.quantity() == null ? "?" : price(verdict.quantity())) + " shares";
+            default -> "1R budget " + kzt(total.multiply(limits.riskPerTradePct())) + " KZT ("
+                    + percent(limits.riskPerTradePct()) + "% of " + kzt(total) + " KZT), one share risks "
+                    + kzt(size.riskPerShareKzt()) + " KZT (entry " + price(entry) + " \u2212 stop " + price(stop)
+                    + ", \u00d7 " + price(rate) + ")";
+        };
+    }
+
+    private static String kzt(BigDecimal amount) {
+        return amount.setScale(0, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private static String price(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
+    }
+
+    private static String percent(BigDecimal fraction) {
+        return fraction.multiply(BigDecimal.valueOf(100)).stripTrailingZeros().toPlainString();
     }
 
     /**

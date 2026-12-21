@@ -486,3 +486,7 @@ Written by `scripts/backlog/backlog.py intake` (GitHub Actions, daily): which pr
 - accepted: AUTO-20261220-15 ← docs/backlog/tech-debt/2026-12-20-AUTO-20261220-12-1.md#1 «Show no kept stop in the BUY prompt when the stored guard row has no held position»
 - accepted: AUTO-20261220-16 ← issue#556#1 «Flag order-method declarations whose name only contains the order verb»
 - left for Aika: issue#557#1 «The "symbol is held" check exists twice: BUY prompt and fill can drift apart»: description empty or longer than ~1500 tokens
+
+## 2026-12-21
+- accepted: AUTO-20261221-1 ← issue#562#1 «Show the round-trip fees in a BUY risk rejection that only fees cause»
+- accepted: AUTO-20261221-2 ← docs/backlog/proposals/2026-12-21-summary.md#1 «Name the trade and the currency in the fill-price request, with the ref price in the prompt's display format»
