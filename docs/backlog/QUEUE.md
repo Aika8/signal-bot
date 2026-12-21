@@ -8342,3 +8342,16 @@ Why: `adapters/src/main/java/io/github/signalbot/telegram/TelegramExecutionGatew
 
 Before showing a kept stop in the BUY prompt, check that the symbol is held (the position store, as
 `ExecutionService.guardsOfHeld` does); when it is not, show no kept stop. Pin it with a new test.
+
+### AUTO-20261220-16 — Flag order-method declarations whose name only contains the order verb
+- status: todo
+- size: S
+- paths: `adapters/src/test/java/io/github/signalbot/NoOrderAdapterTest.java`
+- verify: `./gradlew :adapters:test --tests 'io.github.signalbot.NoOrderAdapterTest'`
+- expect: green; a new self-test (new test method or file) shows the matcher flags `void doPlaceOrder(` and `boolean trySubmitOrder(` and still does not flag `reservedByOpenBuyOrders` or `ExecutionService.submit(`
+- source: issue#556#1
+- added: 2026-12-20
+
+Why: `adapters/src/test/java/io/github/signalbot/NoOrderAdapterTest.java:29` — `ORDER_METHOD_DECLARATION` needs the method name to start with place/submit/send/cancel/replace, so a prefixed name (`doPlaceOrder`) passes the D-011 guard; found by AUTO-20261203-10, reviewer, 2026-12-20
+
+Let the verb appear anywhere in the declared method name (e.g. `\w*(?i:(?:place|submit|send|cancel|replace)\w*order)\w*` as the name), keep the preceding type-token requirement so calls like `executor.submit(` stay unflagged, and add self-test cases. Do not edit the existing assertions.
