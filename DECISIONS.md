@@ -1339,3 +1339,9 @@ Decisions the cloud agents took without Aika, one bullet each (task id, question
   position store wired, the stored rows are trusted as before (existing add-on tests and wiring without it). Not taken:
   delete the stale row on sight (a write outside the fill's job); refuse the BUY (the stale row is not the operator's
   risk). Undo: make `guardsOfHeld` return `guardStore.findAllGuards()` always.
+- AUTO-20261205-5: the "no entry price" text. AUTO-20261205-10 landed first: a BUY without a snapshot `last` is now
+  rejected as `no market price (no market data feed)` before the entry-price branch, which is reached only when the
+  feed's `last` is zero or negative. As the task allows, that wording is kept and only the portfolio text is extended
+  (`no portfolio value to size from: total value is missing or zero, so 1R (1% of total) cannot be computed`); the
+  task's "no last price … Claude gave no entry" text would be wrong for the remaining branch. Not taken: rewrite
+  `no entry price` anyway (misleading). Undo: none needed; extend the text in `handleBuy` if wanted.
