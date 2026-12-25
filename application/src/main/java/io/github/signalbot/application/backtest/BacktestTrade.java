@@ -30,7 +30,8 @@ import java.util.Objects;
  * @param r             {@code RMultiple.of(netResult, oneR)}
  * @param cashInLieu    true when a split left less than half a share and the position was paid out on
  *                      {@code exitDay} at its raw close × the fractional shares, no sell fee
- *                      ({@code sharesAtExit} 0; Backlog run, AUTO-20261215-9)
+ *                      ({@code sharesAtExit} 0; Backlog run, AUTO-20261215-9), or when its series ended and
+ *                      it was paid out at the last close ({@code sharesAtExit} = the shares held; D-012)
  */
 public record BacktestTrade(String symbol, LocalDate decisionDay, LocalDate entryDay, LocalDate exitDay,
                             ExitType exitType, long sharesAtEntry, long sharesAtExit,
