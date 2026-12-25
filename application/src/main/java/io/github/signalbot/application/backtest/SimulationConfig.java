@@ -27,9 +27,15 @@ import java.util.TreeMap;
  *                    {@code RiskLimitEvaluator} checks every entry against
  * @param earnings    per symbol, its earnings dates for the blackout of D-006; {@code null} means no earnings data,
  *                    so the blackout is not applied (the result says so); a symbol missing from the map has none
+ * @param exitLimitPct {@code null}: an exit sells at the market (D-010 §3); otherwise it is a stop-limit order whose
+ *                    limit is this fraction below the level that fired, in {@code [0, 1)} (D-012,
+ *                    {@link BarFills#limitExit})
+ * @param monthlyCost what the account pays the broker each calendar month (a subscription), {@code >= 0}; taken from
+ *                    the cash on the month's first trading day, not part of any trade's R (D-012)
  */
 public record SimulationConfig(BigDecimal startEquity, boolean trailing, int slippageBps, FeeFunction fees,
-                               RiskLimits limits, Map<String, List<EarningsEvent>> earnings) {
+                               RiskLimits limits, Map<String, List<EarningsEvent>> earnings,
+                               BigDecimal exitLimitPct, BigDecimal monthlyCost) {
 
     /**
      * The earnings blackout of D-006 in trading days, today included. Starting value (D-005): the same 2 as the
@@ -50,12 +56,24 @@ public record SimulationConfig(BigDecimal startEquity, boolean trailing, int sli
             throw new IllegalArgumentException("slippage must be " + BarFills.SLIPPAGE_BPS
                     + " bps, the exits' slippage (BarFills), was " + slippageBps);
         }
+        if (exitLimitPct != null && (exitLimitPct.signum() < 0 || exitLimitPct.compareTo(BigDecimal.ONE) >= 0)) {
+            throw new IllegalArgumentException("exitLimitPct must be in [0, 1), was " + exitLimitPct);
+        }
+        if (monthlyCost == null || monthlyCost.signum() < 0) {
+            throw new IllegalArgumentException("monthlyCost must be >= 0, was " + monthlyCost);
+        }
         if (earnings != null) {
             Map<String, List<EarningsEvent>> copy = new TreeMap<>();
             earnings.forEach((symbol, events) -> copy.put(Objects.requireNonNull(symbol, "earnings symbol"),
                     List.copyOf(Objects.requireNonNull(events, "earnings of " + symbol))));
             earnings = Map.copyOf(copy);
         }
+    }
+
+    /** Market exits and no monthly cost: the settings of D-010. */
+    public SimulationConfig(BigDecimal startEquity, boolean trailing, int slippageBps, FeeFunction fees,
+                            RiskLimits limits, Map<String, List<EarningsEvent>> earnings) {
+        this(startEquity, trailing, slippageBps, fees, limits, earnings, null, BigDecimal.ZERO);
     }
 
     /** The settings of BT-011: no earnings data. */
@@ -82,6 +100,8 @@ public record SimulationConfig(BigDecimal startEquity, boolean trailing, int sli
         private int slippageBps = BarFills.SLIPPAGE_BPS;
         private RiskLimits limits = RiskLimits.defaults();
         private Map<String, List<EarningsEvent>> earnings;
+        private BigDecimal exitLimitPct;
+        private BigDecimal monthlyCost = BigDecimal.ZERO;
 
         private Builder(BigDecimal startEquity, FeeFunction fees) {
             this.startEquity = startEquity;
@@ -109,8 +129,21 @@ public record SimulationConfig(BigDecimal startEquity, boolean trailing, int sli
             return this;
         }
 
+        /** @param exitLimitPct the stop-limit order's distance below the level; {@code null} = sell at the market */
+        public Builder exitLimitPct(BigDecimal exitLimitPct) {
+            this.exitLimitPct = exitLimitPct;
+            return this;
+        }
+
+        /** @param monthlyCost the broker subscription in the account's currency, per calendar month */
+        public Builder monthlyCost(BigDecimal monthlyCost) {
+            this.monthlyCost = monthlyCost;
+            return this;
+        }
+
         public SimulationConfig build() {
-            return new SimulationConfig(startEquity, trailing, slippageBps, fees, limits, earnings);
+            return new SimulationConfig(startEquity, trailing, slippageBps, fees, limits, earnings, exitLimitPct,
+                    monthlyCost);
         }
     }
 }

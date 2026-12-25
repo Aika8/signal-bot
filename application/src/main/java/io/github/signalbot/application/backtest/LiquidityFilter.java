@@ -38,13 +38,18 @@ public final class LiquidityFilter {
      *         fewer than {@link #ADV_SESSIONS} sessions before D
      */
     public static boolean passes(PointInTimeBars.BarView raw) {
+        return passes(raw, MIN_RAW_CLOSE_USD, MIN_ADV_USD);
+    }
+
+    /** {@link #passes(PointInTimeBars.BarView)} with other thresholds, for a backtest on a wider market. */
+    public static boolean passes(PointInTimeBars.BarView raw, BigDecimal minRawClose, BigDecimal minAdvUsd) {
         Objects.requireNonNull(raw, "raw");
         LocalDate day = raw.asOf();
         List<DailyBar> bars = raw.bars();
         if (bars.isEmpty() || !bars.get(bars.size() - 1).date().equals(day)) {
             return false; // no bar on D: not in the universe that day (D-010 §5)
         }
-        if (bars.get(bars.size() - 1).close().compareTo(MIN_RAW_CLOSE_USD) < 0) {
+        if (bars.get(bars.size() - 1).close().compareTo(minRawClose) < 0) {
             return false;
         }
         int before = bars.size() - 1; // bars strictly before D
@@ -56,6 +61,6 @@ public final class LiquidityFilter {
             dollarVolume = dollarVolume.add(bar.close().multiply(BigDecimal.valueOf(bar.volume())));
         }
         // average ≥ minimum ⇔ sum ≥ minimum × sessions; exact, no division
-        return dollarVolume.compareTo(MIN_ADV_USD.multiply(BigDecimal.valueOf(ADV_SESSIONS))) >= 0;
+        return dollarVolume.compareTo(minAdvUsd.multiply(BigDecimal.valueOf(ADV_SESSIONS))) >= 0;
     }
 }

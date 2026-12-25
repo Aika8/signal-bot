@@ -41,6 +41,24 @@ public final class BarFills {
         }
     }
 
+    /**
+     * What an exit sold through a stop-limit order came to (D-012).
+     *
+     * @param type  the guard's exit type
+     * @param price the fill price after slippage in adjusted prices, or empty when the order fired and was not filled
+     *              that day (the price had gapped below its limit and did not come back)
+     */
+    public record LimitExit(ExitType type, Optional<BigDecimal> price) {
+        public LimitExit {
+            Objects.requireNonNull(type, "type");
+            Objects.requireNonNull(price, "price");
+        }
+    }
+
+    /** The first exit signal of a bar and where it fired. */
+    private record Fired(ExitSignal signal, boolean atOpen) {
+    }
+
     private BarFills() {
     }
 
@@ -53,28 +71,59 @@ public final class BarFills {
      * @param entryBar {@code true} on the bar whose open was the entry: only the low is checked, only for a stop
      */
     public static Optional<Fill> exit(ExitGuard guard, String symbol, DailyBar bar, boolean entryBar) {
+        return fired(guard, symbol, bar, entryBar)
+                .map(f -> new Fill(f.signal().type(), sell(f.atOpen() ? bar.open() : f.signal().level())));
+    }
+
+    /**
+     * {@link #exit} when the exit is a stop-limit order: once the level is reached a sell order with the limit
+     * {@code level × (1 − limitPct)} is sent, good for that day (D-012).
+     * <ul>
+     *   <li>price at the trigger at or above the limit → filled as in {@link #exit}, never below the limit;</li>
+     *   <li>the open is below the limit (a gap) → the order rests: filled at the limit when the day's high goes above
+     *       it, otherwise not filled that day.</li>
+     * </ul>
+     *
+     * @param limitPct how far the limit is below the level, as a fraction of the level, in {@code [0, 1)}
+     */
+    public static Optional<LimitExit> limitExit(ExitGuard guard, String symbol, DailyBar bar, boolean entryBar,
+                                                BigDecimal limitPct) {
+        Objects.requireNonNull(limitPct, "limitPct");
+        return fired(guard, symbol, bar, entryBar).map(f -> {
+            BigDecimal limit = f.signal().level().multiply(BigDecimal.ONE.subtract(limitPct));
+            BigDecimal market = f.atOpen() ? bar.open() : f.signal().level();
+            if (market.compareTo(limit) >= 0) {
+                return new LimitExit(f.signal().type(), Optional.of(sell(market).max(limit)));
+            }
+            return new LimitExit(f.signal().type(),
+                    bar.high().compareTo(limit) > 0 ? Optional.of(limit) : Optional.empty());
+        });
+    }
+
+    /** @return {@code price} less the slippage of a sell */
+    static BigDecimal sell(BigDecimal price) {
+        return price.multiply(SELL_FACTOR);
+    }
+
+    private static Optional<Fired> fired(ExitGuard guard, String symbol, DailyBar bar, boolean entryBar) {
         Objects.requireNonNull(guard, "guard");
         Objects.requireNonNull(symbol, "symbol");
         Objects.requireNonNull(bar, "bar");
         if (entryBar) {
             return guard.onPrice(symbol, bar.low())
                     .filter(s -> s.type() == ExitType.EXIT_STOP)
-                    .map(s -> fill(s, s.level()));
+                    .map(s -> new Fired(s, false));
         }
         Optional<ExitSignal> atOpen = guard.onPrice(symbol, bar.open());
         if (atOpen.isPresent()) {
-            return Optional.of(fill(atOpen.get(), bar.open()));
+            return Optional.of(new Fired(atOpen.get(), true));
         }
         for (BigDecimal price : List.of(bar.low(), bar.high(), bar.close())) {
             Optional<ExitSignal> signal = guard.onPrice(symbol, price);
             if (signal.isPresent()) {
-                return Optional.of(fill(signal.get(), signal.get().level()));
+                return Optional.of(new Fired(signal.get(), false));
             }
         }
         return Optional.empty();
-    }
-
-    private static Fill fill(ExitSignal signal, BigDecimal price) {
-        return new Fill(signal.type(), price.multiply(SELL_FACTOR));
     }
 }
