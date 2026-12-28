@@ -630,10 +630,12 @@ class TrainTest(AutomergeTest):
         fake = FakeGH({**base, ("GET", "repos/o/r/pulls?"): prs, **routes}); b.gh = fake
         orig_load, b.load_tasks = b.load_tasks, lambda root=None: self.tasks
         orig_slug, b.repo_slug = b.repo_slug, lambda: "o/r"
+        # the repository's own pause must not decide the result: main keeps docs/backlog/PAUSE while the run is stopped
+        orig_pause, b.PAUSE = b.PAUSE, Path(tempfile.gettempdir()) / "signal-bot-tests" / "no-pause-here"
         try:
             b.automerge()
         finally:
-            b.load_tasks, b.repo_slug = orig_load, orig_slug
+            b.load_tasks, b.repo_slug, b.PAUSE = orig_load, orig_slug, orig_pause
         return fake.calls
 
     def red(self):
