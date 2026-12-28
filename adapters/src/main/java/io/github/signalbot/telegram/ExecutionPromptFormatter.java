@@ -15,10 +15,13 @@ import java.util.Locale;
  * <p>
  * The first line is the prompt as it always was. A BUY with sizing facts (D-002, D-003) adds the stop and its
  * source ({@code CLAUDE} / {@code ATR}, with Claude's original stop when the ATR stop replaced it), {@code ATR(14)},
- * 1R in tenge with the quantity, and the reminder that <b>Skipped</b> means "do not take the trade". A SELL or an
+ * 1R in tenge with the quantity, a line saying prices are in USD and what 1R means, and the reminder that <b>Skipped</b> means "do not take the trade". A SELL or an
  * exit has no sizing lines.
  */
 public final class ExecutionPromptFormatter {
+
+    /** Says which currency the prices are in and what 1R means; a BUY with sizing facts only, before Skipped. */
+    static final String GLOSS_LINE = "Prices in USD. 1R = what you lose if the stop is hit (fees not included)";
 
     private ExecutionPromptFormatter() {
     }
@@ -76,6 +79,7 @@ public final class ExecutionPromptFormatter {
                 sb.append(" (qty ").append(quantity.stripTrailingZeros().toPlainString()).append(')');
             }
         }
+        sb.append('\n').append(GLOSS_LINE);
         sb.append('\n').append("Skipped = do not take the trade");
         return sb.toString();
     }
