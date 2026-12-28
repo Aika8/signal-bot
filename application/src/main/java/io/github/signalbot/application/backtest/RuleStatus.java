@@ -15,14 +15,15 @@ import java.util.Objects;
  *
  * <ul>
  *   <li><b>VERIFIED</b> — at least {@link #MIN_TEST_TRADES} test trades, the lower bound of E's interval above 0,
- *       the train {@code |t|} of the mean R at least the Bonferroni bar for the variants logged for this rule
+ *       the train t of the mean R positive and at least the Bonferroni bar for the variants logged for this rule
  *       ({@link MultipleTesting#requiredAbsT} at {@link #ALPHA}), and test E above R0's median E;</li>
  *   <li><b>CANDIDATE</b> — the train bar is met and test E is above 0, but the interval includes 0 or there are
  *       fewer than {@link #MIN_TEST_TRADES} trades;</li>
  *   <li><b>NOISE</b> — anything else.</li>
  * </ul>
  *
- * <p>The thresholds are D-010's, not chosen here. A train sample without a t statistic (fewer than two trades, or
+ * <p>The thresholds are D-010's, not chosen here; the sign of the train t is D-012's: a rule that lost money on
+ * train with a large {@code |t|} has not met the bar. A train sample without a t statistic (fewer than two trades, or
  * all equal, see {@link SampleStats}) does not meet the bar. A run that meets everything except "E above R0's
  * median" is NOISE: D-010 gives CANDIDATE only for a wide interval or too few trades (and then regardless of R0).
  *
@@ -38,7 +39,7 @@ public record RuleStatus(Status status, String reason) {
 
     /** D-010 §8: "at least 30 trades" in the test period. */
     public static final int MIN_TEST_TRADES = 30;
-    /** D-010 §8 / SB-506: the family-wise level of the Bonferroni bar on the train |t|. */
+    /** D-010 §8 / SB-506: the family-wise level of the Bonferroni bar on the train t. */
     public static final double ALPHA = 0.05;
 
     public RuleStatus {
@@ -68,7 +69,7 @@ public record RuleStatus(Status status, String reason) {
         int n = test.expectancy().n();
         BigDecimal e = test.expectancy().expectancy();
 
-        boolean trainBar = train.t().isPresent() && Math.abs(train.t().getAsDouble()) >= bar;
+        boolean trainBar = train.t().isPresent() && train.t().getAsDouble() >= bar;
         boolean enoughTrades = n >= MIN_TEST_TRADES;
         boolean intervalAboveZero = test.expectancyInterval().map(i -> i.lo() > 0.0).orElse(false);
         boolean positiveE = e.signum() > 0;
@@ -76,7 +77,7 @@ public record RuleStatus(Status status, String reason) {
 
         List<String> failed = new ArrayList<>();
         if (!trainBar) {
-            failed.add("train |t| " + (train.t().isPresent() ? fmt(Math.abs(train.t().getAsDouble())) : "n/a")
+            failed.add("train t " + (train.t().isPresent() ? fmt(train.t().getAsDouble()) : "n/a")
                     + " < " + fmt(bar) + " for " + variants + " variant(s)");
         }
         if (!positiveE) {
@@ -94,8 +95,8 @@ public record RuleStatus(Status status, String reason) {
         }
 
         if (failed.isEmpty()) {
-            return new RuleStatus(Status.VERIFIED, n + " test trades, interval of E above 0, train |t| "
-                    + fmt(Math.abs(train.t().getAsDouble())) + " >= " + fmt(bar) + " for " + variants
+            return new RuleStatus(Status.VERIFIED, n + " test trades, interval of E above 0, train t "
+                    + fmt(train.t().getAsDouble()) + " >= " + fmt(bar) + " for " + variants
                     + " variant(s), test E " + e.toPlainString() + " > R0 median "
                     + r0MedianExpectancy.toPlainString());
         }

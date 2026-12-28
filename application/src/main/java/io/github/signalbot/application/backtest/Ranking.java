@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 
 /**
  * "Top N of a rule on a day" (D-010 §2): the one place the backtest, the screener and the live watchlist rank the
@@ -38,6 +39,19 @@ public final class Ranking {
     public static List<Candidate> top(EntryRule rule, Collection<String> members,
                                       Map<String, PointInTimeBars> adjusted, Map<String, PointInTimeBars> raw,
                                       LocalDate day, int n) {
+        return top(rule, members, adjusted, raw, day, n, LiquidityFilter::passes);
+    }
+
+    /**
+     * {@link #top(EntryRule, Collection, Map, Map, LocalDate, int)} with another liquidity test than
+     * {@link LiquidityFilter#passes}, so a backtest can ask how a rule does on a wider market.
+     *
+     * @param liquidity the test on a member's raw bars as of {@code day}; it cannot see a later bar
+     */
+    public static List<Candidate> top(EntryRule rule, Collection<String> members,
+                                      Map<String, PointInTimeBars> adjusted, Map<String, PointInTimeBars> raw,
+                                      LocalDate day, int n, Predicate<PointInTimeBars.BarView> liquidity) {
+        Objects.requireNonNull(liquidity, "liquidity");
         Objects.requireNonNull(rule, "rule");
         Objects.requireNonNull(members, "members");
         Objects.requireNonNull(adjusted, "adjusted");
@@ -54,7 +68,7 @@ public final class Ranking {
                 continue; // no raw series: no bar on D, not in the universe that day (D-010 §5)
             }
             PointInTimeBars.BarView rawView = rawBars.view(day);
-            if (!LiquidityFilter.passes(rawView)) {
+            if (!liquidity.test(rawView)) {
                 continue;
             }
             PointInTimeBars adjustedBars = adjusted.get(symbol);

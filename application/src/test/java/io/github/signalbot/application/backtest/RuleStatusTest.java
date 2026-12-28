@@ -44,7 +44,7 @@ class RuleStatusTest {
     @CsvSource(delimiter = ';', value = {
         // case;                                          train t; variants; n; E; lo; hi; R0 median; status
         "all four criteria met;                              2.5;  1; 30; 0.30;  0.05; 0.55; 0.10; VERIFIED",
-        "negative train t counts by its absolute value;     -2.5;  1; 30; 0.30;  0.05; 0.55; 0.10; VERIFIED",
+        "negative train t never meets the bar (D-012);      -2.5;  1; 30; 0.30;  0.05; 0.55; 0.10; NOISE",
         "many trades, well above everything;                 4.0; 10; 120; 0.40; 0.20; 0.60; 0.00; VERIFIED",
         "29 test trades;                                     2.5;  1; 29; 0.30;  0.05; 0.55; 0.10; CANDIDATE",
         "interval lower bound exactly 0;                     2.5;  1; 30; 0.30;  0.00; 0.60; 0.10; CANDIDATE",

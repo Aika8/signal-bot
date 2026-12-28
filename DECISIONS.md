@@ -8,6 +8,45 @@ findings.
 
 ---
 
+## D-012 — Backtest: positive train t, delisted holdings, stop-limit exits and a monthly cost (2026-12-25)
+
+Aika, after the first long run (2001–2026, about 6,600 US series): fix the engine; stops and take-profits must follow
+the logic of a real broker order; count a broker subscription. **Undo:** each point is separate; 3 and 4 are off by
+default.
+
+**1. The status needs a positive train t (amends D-010 §8).** §8 compared `|t|` with the bar, so a rule that *lost*
+money on train with certainty met it, and a small positive test E made it CANDIDATE. Seen in the long run: R3 on the
+paper seed, train E −0.86 R, test E +0.03 R → CANDIDATE. Now `t ≥ bar`. The bar stays the two-sided Bonferroni one
+(stricter, and no threshold moves). One row of `RuleStatusTest` stated the old rule and is changed with it.
+
+**2. A held position without a bar for 20 trading days in a row is closed** at its last close, without a sell fee, and
+marked `cashInLieu`. Before, a delisted or acquired stock held one of the five slots to the end of the run. Only past
+bars decide (D-010 §3), so a halt of 20 days or more is closed too. The last close is a guess (a buyout pays about
+that, a bankruptcy less); 20 is an assumption.
+
+**3. Exits can be stop-limit orders** (`SimulationConfig.exitLimitPct`, off by default). The trigger logic of D-002 and
+D-004 is that of common broker orders (last price reaches the stop; a trailing take-profit falls back from its best
+price by an offset). The fill is not: many brokers send a **limit** order once the level is reached, and after a gap
+below the limit it does not sell. The option fills at `level × (1 − pct)` or better; a day whose high does not go
+above the limit leaves the order unfilled, and the position is sold at the open of the next bar. One percentage serves
+the stop and the trailing exit. It is an execution setting to measure, not a strategy parameter (D-005 holds). The
+engine assumes the stop and the take-profit can rest on the same shares; not every broker allows that.
+
+**4. A monthly broker cost** (`SimulationConfig.monthlyCost`, 0 by default) is taken from the cash on the first
+trading day of each month. It lowers the equity, so later sizes too; it is in no trade's R. An account at or below
+zero opens nothing.
+
+**5. A backtest may use another liquidity test** than D-010 §5's (`Simulation`, `Ranking`, `Benchmarks.randomControl`
+take it): the rule and its R0 must get the same one.
+
+**Variants.** `RunLog` does not know 3–5. A run that sets one writes it into its rule parameters, so it counts as a
+variant of its own for the Bonferroni bar.
+
+**Not taken.** New fee defaults: `FeeModel` (per order + per share) already fits a real tariff through
+`FEE_PER_SHARE_USD` and `FEE_PER_ORDER_USD`; which one the paper wallet uses is Aika's choice.
+
+---
+
 ## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
 
 Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,
@@ -133,7 +172,7 @@ overrides it. Default split: train 2016-01-01…2021-12-31, test 2022-01-01…20
 rate, average win and loss in R, E in R with a 95 % bootstrap interval (fixed seed), maximum drawdown in R, fees as a
 share of the gross result, and the same for R0 (median of 20 seeds) and for buy-and-hold SPY (total return). Status,
 from the **test** period:
-- **VERIFIED** — at least 30 trades, the lower bound of E's interval > 0, the train |t| of the mean R at least the
+- **VERIFIED** — at least 30 trades, the lower bound of E's interval > 0, the train |t| (since D-012: t) of the mean R at least the
   Bonferroni bar for the variants logged for this rule (SB-506), and E > R0's median E;
 - **CANDIDATE** — the train bar is met and test E > 0, but the interval includes 0 or there are fewer than 30 trades;
 - **NOISE** — anything else.

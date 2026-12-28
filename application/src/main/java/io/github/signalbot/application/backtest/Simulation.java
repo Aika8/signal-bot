@@ -14,6 +14,7 @@ import io.github.signalbot.application.risk.SizeDecision;
 import io.github.signalbot.application.risk.StopDecision;
 import io.github.signalbot.application.risk.StopPolicy;
 import io.github.signalbot.application.trigger.ExitGuard;
+import io.github.signalbot.application.trigger.ExitType;
 import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.application.trigger.TrailingPolicy;
 import io.github.signalbot.domain.model.Action;
@@ -25,6 +26,7 @@ import io.github.signalbot.domain.port.MarketUniverse;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -34,6 +36,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 
 /**
  * The backtest engine's day loop for entries, sizing and stop exits (D-010 §2–§4). It calls the production rules and
@@ -51,10 +54,13 @@ import java.util.TreeSet;
  *       counted. The guard is armed in adjusted prices (stop only, or with {@link TrailingPolicy} when the config
  *       says so) and the entry bar's low is checked for the stop.</li>
  *   <li><b>Cash in lieu</b>: a held position whose {@code PriceScale.shares} of D is 0 (a big reverse split) is
- *       closed at D's raw close × {@code PriceScale.exactShares}, no sell fee ({@code BacktestTrade.cashInLieu}).</li>
+ *       closed at D's raw close × {@code PriceScale.exactShares}, no sell fee ({@code BacktestTrade.cashInLieu}). A
+ *       held position without a bar for {@link #ENDED_AFTER_SESSIONS} trading days in a row (delisted or acquired) is
+ *       closed the same way at its last close (D-012).</li>
  *   <li><b>Exits</b> of the positions entered before D: {@link BarFills#exit} on D's adjusted bar. Shares sold are
  *       {@code PriceScale.shares} of D, the price is the adjusted fill on D's raw scale, fees on raw shares and raw
- *       notional.</li>
+ *       notional. With {@code SimulationConfig.exitLimitPct} the exit is a stop-limit order, and one the day did not
+ *       fill sells at the open of the symbol's next bar (D-012).</li>
  *   <li><b>Marking</b>: equity = cash + Σ shares × raw close (of the last bar on or before D).</li>
  *   <li><b>Decision</b> (not on the last day): {@code Ranking.top} of the universe members of D; the first candidate
  *       not already held is entered on the next day, unless, as in the live BUY path, {@link EarningsBlackout}
@@ -110,6 +116,9 @@ public final class Simulation {
     public static final String BLACKOUT_APPLIED = "earnings blackout: applied ("
             + SimulationConfig.EARNINGS_BLACKOUT_TRADING_DAYS + " trading days)";
 
+    /** Trading days in a row without a bar after which a held symbol counts as delisted (D-012, assumption). */
+    public static final int ENDED_AFTER_SESSIONS = 20;
+
     private record Decision(String symbol, LocalDate day) {
     }
 
@@ -121,9 +130,16 @@ public final class Simulation {
     private final SimulationConfig config;
     private final BuySizing sizing;
     private final RiskLimitEvaluator limits;
+    private final Predicate<PointInTimeBars.BarView> liquidity;
 
     public Simulation(SimulationConfig config) {
+        this(config, LiquidityFilter::passes);
+    }
+
+    /** @param liquidity the liquidity test of the universe members instead of {@link LiquidityFilter#passes} */
+    public Simulation(SimulationConfig config, Predicate<PointInTimeBars.BarView> liquidity) {
         this.config = Objects.requireNonNull(config, "config");
+        this.liquidity = Objects.requireNonNull(liquidity, "liquidity");
         this.sizing = new BuySizing(new PositionSizer(config.limits()));
         this.limits = new RiskLimitEvaluator(config.limits());
     }
@@ -174,6 +190,12 @@ public final class Simulation {
         private final Map<String, PriceScale> scales = new TreeMap<>();
         private final Map<String, Position> open = new TreeMap<>();
         private final ExitGuard guard = new ExitGuard();
+        /** Fired stop-limit exits the day did not fill: sold at the open of the symbol's next bar. */
+        private final Map<String, ExitType> unfilledExits = new TreeMap<>();
+        /** Trading days in a row a held symbol has had no bar. */
+        private final Map<String, Integer> sessionsWithoutBar = new TreeMap<>();
+        /** The last calendar month the broker's monthly cost was taken for. */
+        private YearMonth paidMonth;
         private final List<BacktestTrade> trades = new ArrayList<>();
         private final List<Day> days = new ArrayList<>();
         private BigDecimal cash = config.startEquity();
@@ -207,15 +229,17 @@ public final class Simulation {
                 LocalDate day = calendar.get(i);
                 tradesToday = 0;
                 realizedGrossToday = BigDecimal.ZERO;
+                payMonthlyCost(day);
                 String enteredToday = pending == null ? null : enter(pending, day);
                 for (Position position : List.copyOf(open.values())) {
                     payOutIfBelowOneShare(position, day);
                 }
                 for (Position position : List.copyOf(open.values())) {
+                    payOutIfSeriesEnded(position, day);
+                }
+                for (Position position : List.copyOf(open.values())) {
                     if (!position.symbol().equals(enteredToday)) {
-                        barOn(adjusted, position.symbol(), day).flatMap(bar ->
-                                        BarFills.exit(guard, position.symbol(), bar, false))
-                                .ifPresent(fill -> close(position, day, fill));
+                        barOn(adjusted, position.symbol(), day).ifPresent(bar -> exit(position, day, bar, false));
                     }
                 }
                 mark(day);
@@ -268,7 +292,9 @@ public final class Simulation {
             Position position = new Position(symbol, decision.day(), day, size.quantity(), entry, stop, rawEntry,
                     rawStop, buyFee, size.riskKzt());
             open.put(symbol, position);
-            BarFills.exit(guard, symbol, bar.get(), true).ifPresent(fill -> close(position, day, fill));
+            unfilledExits.remove(symbol); // left by an earlier position in the symbol
+            sessionsWithoutBar.remove(symbol);
+            exit(position, day, bar.get(), true);
             return symbol;
         }
 
@@ -325,12 +351,41 @@ public final class Simulation {
             if (scale.shares(position.shares(), position.entryDay(), day) != 0) {
                 return;
             }
-            BigDecimal fraction = scale.exactShares(position.shares(), position.entryDay(), day);
-            BigDecimal rawExit = rawBar.get().close();
-            BigDecimal proceeds = rawExit.multiply(fraction);
+            payOut(position, day, scale.exactShares(position.shares(), position.entryDay(), day), 0,
+                    adjustedBar.get().close(), rawBar.get().close());
+        }
+
+        /**
+         * Closes a position whose symbol has had no bar for {@link #ENDED_AFTER_SESSIONS} trading days in a row
+         * (delisted or acquired) at its last close, no sell fee (D-012); otherwise it would hold one of the few
+         * position slots to the end of the run. Only bars up to {@code day} are read: a shorter gap waits for the next
+         * bar, and whether more bars come is not known.
+         */
+        private void payOutIfSeriesEnded(Position position, LocalDate day) {
+            String symbol = position.symbol();
+            if (barOn(adjusted, symbol, day).isPresent()) {
+                sessionsWithoutBar.remove(symbol);
+                return;
+            }
+            if (sessionsWithoutBar.merge(symbol, 1, Integer::sum) < ENDED_AFTER_SESSIONS) {
+                return;
+            }
+            List<DailyBar> adjustedSeen = adjusted.get(symbol).view(day).bars();
+            List<DailyBar> rawSeen = raw.get(symbol).view(day).bars();
+            DailyBar last = rawSeen.get(rawSeen.size() - 1);
+            long held = scale(symbol).shares(position.shares(), position.entryDay(), last.date());
+            payOut(position, day, BigDecimal.valueOf(held), held, adjustedSeen.get(adjustedSeen.size() - 1).close(),
+                    last.close());
+        }
+
+        /** Books a position closed without a sell order: {@code rawExit × shares}, no sell fee, no guard exit. */
+        private void payOut(Position position, LocalDate day, BigDecimal shares, long sharesAtExit, BigDecimal exit,
+                            BigDecimal rawExit) {
+            String symbol = position.symbol();
+            BigDecimal proceeds = rawExit.multiply(shares);
             BigDecimal realized = proceeds.subtract(position.rawEntry().multiply(BigDecimal.valueOf(position.shares())));
-            // the whole holding is paid out: sold and bought quantities are the same fraction, the whole buy fee counts
-            BigDecimal net = RMultiple.netResultKzt(realized, BigDecimal.ZERO, position.buyFee(), fraction, fraction);
+            // the whole holding is paid out: sold and bought quantities are the same, the whole buy fee counts
+            BigDecimal net = RMultiple.netResultKzt(realized, BigDecimal.ZERO, position.buyFee(), shares, shares);
             BigDecimal r = RMultiple.of(net, position.oneR())
                     .orElseThrow(() -> new IllegalStateException("no 1R for " + symbol));
             cash = cash.add(proceeds);
@@ -339,9 +394,35 @@ public final class Simulation {
             guard.disarm(symbol);
             open.remove(symbol);
             trades.add(new BacktestTrade(symbol, position.decisionDay(), position.entryDay(), day, null,
-                    position.shares(), 0, position.entry(), position.stop(), adjustedBar.get().close(),
+                    position.shares(), sharesAtExit, position.entry(), position.stop(), exit,
                     position.rawEntry(), position.rawStop(), rawExit, position.buyFee(), net, position.oneR(), r,
                     true));
+        }
+
+        /** The exit of a held position on its bar of {@code day}, at the market or as a stop-limit order (D-012). */
+        private void exit(Position position, LocalDate day, DailyBar bar, boolean entryBar) {
+            String symbol = position.symbol();
+            ExitType unfilled = unfilledExits.get(symbol);
+            if (unfilled != null) {
+                close(position, day, new BarFills.Fill(unfilled, BarFills.sell(bar.open())));
+                return;
+            }
+            if (config.exitLimitPct() == null) {
+                BarFills.exit(guard, symbol, bar, entryBar).ifPresent(fill -> close(position, day, fill));
+                return;
+            }
+            BarFills.limitExit(guard, symbol, bar, entryBar, config.exitLimitPct()).ifPresent(exit ->
+                    exit.price().ifPresentOrElse(price -> close(position, day, new BarFills.Fill(exit.type(), price)),
+                            () -> unfilledExits.put(symbol, exit.type())));
+        }
+
+        /** Takes the broker's monthly cost from the cash on the first trading day of each calendar month (D-012). */
+        private void payMonthlyCost(LocalDate day) {
+            YearMonth month = YearMonth.from(day);
+            if (!month.equals(paidMonth)) {
+                paidMonth = month;
+                cash = cash.subtract(config.monthlyCost());
+            }
         }
 
         private void mark(LocalDate day) {
@@ -357,7 +438,11 @@ public final class Simulation {
         }
 
         private Decision decide(LocalDate day) {
-            List<Candidate> top = Ranking.top(rule, universe.symbolsOn(day), adjusted, raw, day, open.size() + 1);
+            if (equity.signum() <= 0) {
+                return null; // nothing left to size against: the monthly cost ate the account
+            }
+            List<Candidate> top = Ranking.top(rule, universe.symbolsOn(day), adjusted, raw, day, open.size() + 1,
+                    liquidity);
             for (Candidate candidate : top) {
                 if (!open.containsKey(candidate.symbol())) {
                     return allowed(candidate.symbol(), day) ? new Decision(candidate.symbol(), day) : null;

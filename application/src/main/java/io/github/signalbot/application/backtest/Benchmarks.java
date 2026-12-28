@@ -1,5 +1,6 @@
 package io.github.signalbot.application.backtest;
 
+import io.github.signalbot.application.lab.PointInTimeBars;
 import io.github.signalbot.application.backtest.rules.RandomRule;
 import io.github.signalbot.domain.model.DailyBar;
 import io.github.signalbot.domain.port.MarketUniverse;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 /**
  * The two benchmarks every backtest report shows next to a rule (DECISIONS.md, D-010 §8).
@@ -87,7 +89,18 @@ public final class Benchmarks {
     public static RandomControl randomControl(SimulationConfig config, MarketUniverse universe,
                                               Map<String, List<DailyBar>> adjusted, Map<String, List<DailyBar>> raw,
                                               LocalDate start, LocalDate end) {
-        Simulation simulation = new Simulation(config);
+        return randomControl(config, universe, adjusted, raw, start, end, LiquidityFilter::passes);
+    }
+
+    /**
+     * {@link #randomControl(SimulationConfig, MarketUniverse, Map, Map, LocalDate, LocalDate)} on the universe of
+     * another liquidity test: R0 must draw from the same universe as the rule it is the control of.
+     */
+    public static RandomControl randomControl(SimulationConfig config, MarketUniverse universe,
+                                              Map<String, List<DailyBar>> adjusted, Map<String, List<DailyBar>> raw,
+                                              LocalDate start, LocalDate end,
+                                              Predicate<PointInTimeBars.BarView> liquidity) {
+        Simulation simulation = new Simulation(config, liquidity);
         List<BigDecimal> expectancies = new ArrayList<>();
         for (int seed = FIRST_SEED; seed <= LAST_SEED; seed++) {
             Simulation.Result result = simulation.run(new RandomRule(seed), universe, adjusted, raw, start, end);
