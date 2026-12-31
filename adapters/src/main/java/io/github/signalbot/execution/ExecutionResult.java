@@ -41,8 +41,16 @@ public record ExecutionResult(long executionId, Outcome outcome, ExecutionState 
         NOT_FOUND,
         /** "ok" fill but no last price is available; the execution is still PENDING. */
         NO_PRICE,
-        /** The paper wallet rejected the fill; the execution is now FAILED and the wallet is unchanged. */
+        /**
+         * The paper wallet rejected the fill and is unchanged; the execution is now FAILED, except a protective exit
+         * of shares still held, which stays PENDING (D-013, see {@link #exitKept()}).
+         */
         FAILED
+    }
+
+    /** Whether a failed fill left a protective exit PENDING because its shares are still held (D-013). */
+    public boolean exitKept() {
+        return outcome == Outcome.FAILED && state == ExecutionState.PENDING;
     }
 
     /** Operator-facing text for Telegram. */
@@ -53,8 +61,11 @@ public record ExecutionResult(long executionId, Outcome outcome, ExecutionState 
             case NOT_PENDING -> "Execution " + executionId + " is already " + state + "; nothing changed.";
             case NOT_FOUND -> "Execution " + executionId + " not found.";
             case NO_PRICE -> "No last price available; not filled. Reply with a price.";
-            case FAILED -> "Fill failed: " + detail + ". Execution " + executionId
-                    + " marked FAILED; paper wallet unchanged.";
+            case FAILED -> exitKept()
+                    ? "Fill failed: " + detail + ". The shares are still held, so exit " + executionId
+                            + " stays open: press Executed again."
+                    : "Fill failed: " + detail + ". Execution " + executionId
+                            + " marked FAILED; paper wallet unchanged.";
         };
     }
 

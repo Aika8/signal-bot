@@ -6,6 +6,7 @@ import io.github.signalbot.application.trigger.ExitType;
 import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.application.trigger.TrailingSnapshot;
 import io.github.signalbot.application.trigger.TrailingState;
+import io.github.signalbot.config.SchedulingConfig;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.model.Position;
@@ -233,7 +234,7 @@ public class ExitGuardHandler {
      * symbol armed again in memory, a row that is already gone, or a row a new fill wrote with other levels (also
      * in the moment between a fill's store write and its in-memory arm) is forgotten, not deleted.
      */
-    @Scheduled(fixedDelayString = "${signalbot.trigger.guard-snapshot-ms:30000}")
+    @Scheduled(fixedDelayString = "${signalbot.trigger.guard-snapshot-ms:30000}", scheduler = SchedulingConfig.EXITS)
     public void onTick() {
         retryFailedDeletes();
         retryUnsubmitted();
