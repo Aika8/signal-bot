@@ -8,6 +8,23 @@ findings.
 
 ---
 
+## D-015 — News calls Claude only while the US market is open; a HOLD is not pushed (2026-12-28)
+
+Aika: "Call Claude on news only while the US market is open. No messages for HOLD."
+
+- `NewsPoller` asks the market clock first. Closed: no feed call, no trigger, and the `since` mark moves on, so
+  overnight news does not fire at the open. Claude still sees headlines of the last 24 hours in the context of the first
+  trigger of the day; after a weekend the older ones are missing. Clock failing or absent: nothing is polled and the
+  mark stays (closed is the safe guess for a paid call; exits do not depend on it).
+- Only news is limited. The daily earnings check (T3) still runs at its own hour, at most once a day per symbol, and
+  price moves (T1) come only with trades.
+- `signalbot.telegram.hold-messages: false`: a HOLD verdict is written to the log and the `decisions` table, not to
+  Telegram. Rejections, failures and exits are pushed as before.
+
+**Undo:** drop the clock from `NewsPoller`; set `hold-messages: true`.
+
+---
+
 ## D-013 — An unconfirmed stop or trailing exit never expires in MANUAL (2026-12-28)
 
 Aika: "If a stop or target exit is not confirmed, repeat the alert and never let it expire silently."
