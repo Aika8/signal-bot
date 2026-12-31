@@ -52,14 +52,22 @@ public class TelegramNotifier implements Notifier {
 
     @Override
     public void alert(String symbol, String message) {
+        deliver(symbol, message);
+    }
+
+    /** One push; a missing chat id or a failed send is logged and answered with {@code false}. */
+    @Override
+    public boolean deliver(String symbol, String message) {
         if (props.chatId() == null || props.chatId().isBlank()) {
             LOG.warn("No Telegram chat id configured; cannot push alert for {}: {}", symbol, message);
-            return;
+            return false;
         }
         try {
             sender.send(bot, props.chatId(), "\u26a0\ufe0f " + symbol + " \u2014 " + message);
+            return true;
         } catch (Exception e) {
             LOG.warn("Failed to push alert for {}: {}", symbol, e.getMessage());
+            return false;
         }
     }
 
