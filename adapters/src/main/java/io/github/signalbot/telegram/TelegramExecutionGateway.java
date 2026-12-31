@@ -18,6 +18,7 @@ import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMa
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 
@@ -81,6 +82,22 @@ public class TelegramExecutionGateway implements ExecutionGateway {
         String text = ExecutionPromptFormatter.format(symbol, action, quantity, refPrice,
                 stop, row.map(ExecutionRow::sizing).orElse(null),
                 row.map(ExecutionRow::limitPrice).orElse(null), keptStop);
+        send(executionId, text);
+    }
+
+    /** The same question and buttons, with how long the exit has been waiting and the current price (D-013). */
+    @Override
+    public void remindExit(long executionId, String symbol, Action action, BigDecimal quantity, BigDecimal refPrice,
+                           BigDecimal lastPrice, Duration waiting) {
+        if (props.chatId() == null || props.chatId().isBlank()) {
+            LOG.warn("No Telegram chat id; cannot remind of exit {}", executionId);
+            return;
+        }
+        send(executionId, ExecutionPromptFormatter.exitReminder(symbol, action, quantity, refPrice, lastPrice,
+                waiting));
+    }
+
+    private void send(long executionId, String text) {
         InlineKeyboardButton executed = InlineKeyboardButton.builder()
                 .text("Executed").callbackData("exec:FILL:" + executionId).build();
         InlineKeyboardButton skipped = InlineKeyboardButton.builder()

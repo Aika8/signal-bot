@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.time.Duration;
 import java.util.Locale;
 
 /**
@@ -78,6 +79,21 @@ public final class ExecutionPromptFormatter {
         }
         sb.append('\n').append("Skipped = do not take the trade");
         return sb.toString();
+    }
+
+    /**
+     * The reminder of a protective exit nobody confirmed (D-013): how long it has waited, that the shares have no
+     * stop meanwhile, the current price, then the question of the first prompt. No suggested limit: it was computed
+     * from the price at the trigger and may be far from the market now.
+     *
+     * @param lastPrice the current price, or {@code null} when it cannot be read
+     */
+    public static String exitReminder(String symbol, Action action, BigDecimal quantity, BigDecimal refPrice,
+                                      BigDecimal lastPrice, Duration waiting) {
+        return "REMINDER: exit of " + symbol + " not confirmed for " + waiting.toMinutes() + " min. "
+                + "The shares are held without a stop until you answer.\n"
+                + "Last price " + (lastPrice == null ? "not available" : price(lastPrice)) + "\n"
+                + format(symbol, action, quantity, refPrice, null, null);
     }
 
     private static String stopLine(BigDecimal stop, SizingInfo sizing) {

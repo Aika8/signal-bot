@@ -175,7 +175,7 @@ Flyway, in `adapters/src/main/resources/db/migration`. An applied migration is n
 | V1 | Baseline: cash balances, paper positions and trades, tax ledger, daily P&L, decisions, daily reviews |
 | V2 | Seed: the paper wallet's starting KZT cash |
 | V3 | `position_guards`: stop / take-profit per held position |
-| V4 | `executions`: the manual confirmation flow (PENDING → FILLED / SKIPPED / EXPIRED) |
+| V4 | `executions`: the manual confirmation flow (PENDING → FILLED / SKIPPED / EXPIRED; a stop or trailing exit of held shares never expires in MANUAL, D-013) |
 | V5 | Fee breakdown on each execution |
 | V6 | `paper_trade.execution_id` with a unique index (idempotent fills) |
 | V7 | ATR sizing (stop source, Claude's stop, ATR, risk per share, 1R, Claude's quantity, suggested limit), trailing state on `position_guards`, `paper_trade.result_r` (result in R) |

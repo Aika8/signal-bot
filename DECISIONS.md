@@ -8,6 +8,28 @@ findings.
 
 ---
 
+## D-013 — An unconfirmed stop or trailing exit never expires in MANUAL (2026-12-28)
+
+Aika: "If a stop or target exit is not confirmed, repeat the alert and never let it expire silently."
+
+**Before.** An exit that fires deletes its guard and submits a PENDING SELL. In MANUAL that SELL became EXPIRED after
+`execution.timeout` (30 min) with only a log line, and the shares stayed without a stop.
+
+**Decision.**
+- In MANUAL a PENDING `EXIT` of shares still held never expires. It is prompted again, with the same buttons, the
+  waiting time and the current price, every `signalbot.execution.exit-reminder` (10 min) while the US market is open;
+  outside US hours the reminder waits for the open. A missing or failing market clock counts as open.
+- It expires as before only when the shares are no longer held. VERDICT BUYs and SELLs still expire at the timeout.
+- A fired exit whose SELL could not be submitted (portfolio or database down at that moment) is retried on every guard
+  tick, and the operator is alerted again every 10 minutes while it fails. This is kept in memory: after a restart in
+  that state only the nightly "Held without a stop" line shows it.
+- **Skipped** stays the operator's explicit way to keep the shares without a stop.
+
+Exits never call Claude, so no Claude budget can stop them. AUTO is unchanged. **Undo:** remove the
+`heldOrUnknown` branch in `ExecutionService.sweep` and `retryUnsubmitted` in `ExitGuardHandler`.
+
+---
+
 ## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
 
 Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,
