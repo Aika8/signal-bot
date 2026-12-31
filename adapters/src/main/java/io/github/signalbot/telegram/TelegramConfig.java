@@ -6,8 +6,10 @@ import io.github.signalbot.config.TelegramProperties;
 import io.github.signalbot.execution.ExecutionService;
 import io.github.signalbot.persistence.DailyPnlStore;
 import io.github.signalbot.persistence.JournalStore;
+import io.github.signalbot.scan.ScanLauncher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,10 +28,12 @@ public class TelegramConfig {
     public SignalBotTelegramBot signalBotTelegramBot(TelegramProperties props, AccountQueryService accountQuery,
                                                      PaperStateFormatter formatter, TelegramSender sender,
                                                      DailyPnlStore dailyPnl, ExecutionService executionService,
-                                                     PortfolioProperties portfolio, JournalStore journalStore)
+                                                     PortfolioProperties portfolio, JournalStore journalStore,
+                                                     ObjectProvider<ScanLauncher> scanLauncher)
             throws TelegramApiException {
         SignalBotTelegramBot bot = new SignalBotTelegramBot(props.token(), props.username(), accountQuery, formatter,
                 sender, dailyPnl, executionService, portfolio, new JournalCommand(journalStore), props.chatId());
+        bot.enableScan(new ScanCommand(scanLauncher.getIfAvailable()));
         new TelegramBotsApi(DefaultBotSession.class).registerBot(bot);
         LOG.info("Telegram bot '{}' registered (long polling).", props.username());
         return bot;

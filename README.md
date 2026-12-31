@@ -182,6 +182,20 @@ the next earnings date from Finnhub, then prints a table — price, average dail
 the same `Atr` as the live path), next earnings, PASS/FAIL — sorted by ATR%. The PASS rule is in `ScreenMetrics`;
 the price cap is `screen.max-price`. It makes live calls, so it needs the Alpaca and Finnhub keys.
 
+## Market scan (`/scan`)
+
+With `SCAN_ENABLED=true` the worker scans every US-listed common stock once a week (Saturday 10:00 Almaty) and whenever
+the operator sends `/scan`, and answers with how many stocks stopped at each step and a shortlist by sector: turnover
+≥ 300M USD a day, price ≥ 10 USD, ATR 2–4 %, one share fits 1R of the current wallet, top 3 by turnover in each of 11
+sectors ([D-017](DECISIONS.md#d-017--a-weekly-scan-of-the-whole-market-gives-a-shortlist-2026-12-28)).
+
+It is a proposal only: the watchlist, the triggers and the paper wallet do not change. The first run is the slowest: it
+asks Finnhub for every company profile at about 40 a minute; they are then cached for 90 days. Every run and candidate
+is kept in `scan_run` and `scan_candidate`. Thresholds: `signalbot.scan.*` in `application.yml`.
+
+If a message says "unknown sector: …", add that label to the `Sector` enum. If a foreign company's depositary receipt
+gets through, add it to `ListingClassifier`.
+
 ## Database migrations
 
 Flyway, in `adapters/src/main/resources/db/migration`. An applied migration is never edited; a change is a new
@@ -198,6 +212,7 @@ Flyway, in `adapters/src/main/resources/db/migration`. An applied migration is n
 | V7 | ATR sizing (stop source, Claude's stop, ATR, risk per share, 1R, Claude's quantity, suggested limit), trailing state on `position_guards`, `paper_trade.result_r` (result in R) |
 | V9 | `claude_calls`: every Claude attempt with its reserved and real cost; `claude_budgets`: the lock and state of each cap |
 | V10 | `fx_rates`: the official rate per currency and day; `paper_trade.fx_rate`, `fx_date`, `fx_source`: the rate a trade was booked with |
+| V11 | `scan_run`, `scan_candidate`, `company_profile`: the market scan's log and its company cache |
 
 ## Decisions
 
@@ -213,6 +228,8 @@ How a verdict becomes a trade is decided in [`DECISIONS.md`](DECISIONS.md):
   BUY within 2 trading days of the company's earnings; **active only once task SB-020 is merged**
 - [D-016](DECISIONS.md#d-016--the-usdkzt-rate-comes-from-the-national-bank-and-the-default-fee-is-the-brokers-tariff-2026-12-28) —
   the official USD/KZT rate, and the broker's fee as the default
+- [D-017](DECISIONS.md#d-017--a-weekly-scan-of-the-whole-market-gives-a-shortlist-2026-12-28) — weekly market scan and
+  its shortlist
 
 ## Increments
 
@@ -236,9 +253,10 @@ Everything is gated by flags in `.env` (copy from `.env.example`). Defaults are
 | `CLAUDE_ENABLED=true` + `ANTHROPIC_API_KEY` | Enables the Claude decision engine (`claude-opus-5-5`) and the nightly written review |
 | `ALPACA_ENABLED=true` + `ALPACA_API_KEY` / `ALPACA_API_SECRET` | Live US price stream + snapshots + market clock |
 | `FINNHUB_ENABLED=true` + `FINNHUB_TOKEN` | Company-news and earnings-calendar polling |
-| `TELEGRAM_ENABLED=true` + `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram bot (`/portfolio`, `/pnl`) and verdict/review push |
+| `TELEGRAM_ENABLED=true` + `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram bot (`/portfolio`, `/pnl`, `/scan`) and verdict/review push |
 | `FX_SOURCE=nbk` | Official USD/KZT and EUR/KZT rates once a day instead of the constants |
 | `EXECUTION_MODE=AUTO` | Fills apply to the **paper** wallet automatically after `auto-fill-delay`, instead of waiting for a Telegram Executed/Skipped confirmation |
+| `SCAN_ENABLED=true` | Weekly market scan and the `/scan` command (D-017); needs `ALPACA_ENABLED=true` and `FINNHUB_ENABLED=true`, or startup fails |
 | `AUTONOMOUS=true` | Autonomous paper mode (D-011): the one switch for the unattended loop — see below |
 
 ### What Claude may cost (D-014)
