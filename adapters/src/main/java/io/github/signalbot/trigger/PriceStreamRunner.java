@@ -94,6 +94,9 @@ public class PriceStreamRunner implements ApplicationRunner {
             return;
         }
         check();
+        if (subscription == null && failures == 0) {
+            LOG.warn("The watchlist is empty: nothing is watched. Send /scan and approve a list, or set WATCHLIST.");
+        }
     }
 
     /** Opening a connection can take long; the scheduler thread also checks the stops, so it never waits here. */
