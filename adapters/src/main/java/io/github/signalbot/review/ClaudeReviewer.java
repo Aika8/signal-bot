@@ -1,6 +1,7 @@
 package io.github.signalbot.review;
 
 import io.github.signalbot.decision.ClaudeClient;
+import io.github.signalbot.decision.ClaudeRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -22,6 +23,6 @@ public class ClaudeReviewer {
     }
 
     public String review(String daySummary) {
-        return claude.complete(SYSTEM, daySummary);
+        return claude.complete(ClaudeRequest.review(SYSTEM, daySummary));
     }
 }

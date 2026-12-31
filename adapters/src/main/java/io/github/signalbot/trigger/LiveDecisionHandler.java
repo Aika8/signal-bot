@@ -27,6 +27,7 @@ import io.github.signalbot.domain.model.Venue;
 import io.github.signalbot.domain.model.Verdict;
 import io.github.signalbot.domain.port.DecisionEngine;
 import io.github.signalbot.domain.port.DecisionFailedException;
+import io.github.signalbot.domain.port.DecisionSkippedException;
 import io.github.signalbot.domain.port.EarningsCalendar;
 import io.github.signalbot.domain.port.Notifier;
 import io.github.signalbot.domain.port.PriceHistory;
@@ -173,6 +174,10 @@ public class LiveDecisionHandler {
         }
         try {
             verdict = engine.decide(ctx);
+        } catch (DecisionSkippedException e) {
+            // D-014: the budget is used up and the operator was told once; no alert per trigger.
+            LOG.info("No verdict asked for {}: {}", symbol, e.getMessage());
+            return;
         } catch (DecisionFailedException e) {
             fail(symbol, "decision failed (" + describe(e) + ")", e);
             return;
