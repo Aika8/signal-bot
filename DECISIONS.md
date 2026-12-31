@@ -8,6 +8,60 @@ findings.
 
 ---
 
+## D-017 — A weekly scan of the whole market gives a shortlist (2026-12-28)
+
+Aika: replace the default 5-stock watchlist with a scan, reusing the existing screener. This step delivers the
+shortlist and its log only: nothing is traded, no Claude is called and the watchlist does not change (a later step
+reviews the shortlist, asks Aika and switches the list).
+
+**Decision.** Once a week (Saturday 10:00 Almaty, after Friday's close) and on `/scan`, code goes through every US-listed
+common stock (no OTC) and keeps those that meet, in this order, all bounds included:
+
+1. common stock by the Nasdaq symbol file;
+2. at least 30 daily bars, the newest of the last completed session;
+3. price ≥ 10 USD;
+4. average turnover (close × volume, 20 sessions) ≥ 300 million USD a day;
+5. ATR(14) 2–4 % of the price;
+6. one share fits 1R: the live sizing (`StopPolicy` 2 × ATR stop, `BuySizing`, fees, 30 % cap) at the wallet's current
+   total value buys at least one share; the whole wallet counts as free cash;
+7. the sector is known; one listing per company (the one with the larger turnover);
+8. the top 3 by turnover in each of the 11 sectors: about 30, at most 33.
+
+Recent price growth is not looked at anywhere. The thresholds (`signalbot.scan.*`) say what to look at; they are not
+strategy starting values (D-005), and risk, stop and size stay those of the live path.
+
+**What it changes in D-010.** Only the live shortlist: `price <= 250` is replaced by "one share fits 1R", and
+`ADV >= 5M shares` by turnover in USD, which does not favour cheap shares. The backtest's rule R3, its universe and the
+one-off `screen` CLI stay as they are.
+
+**Common stock.** Alpaca's list does not say what a symbol is; Nasdaq Trader's public `nasdaqtraded.txt` flags ETFs and
+test issues, and the security name tells the rest (warrants, rights, units, preferreds, notes, closed-end funds
+including BDCs labelled so, depositary receipts, when-issued lines). Depositary receipts are not common stock and are
+counted separately. The file calls many NYSE receipts "Common Stock" (Novo Nordisk, BP, Toyota) or nothing (TSMC): the
+ones found by hand are listed in `ListingClassifier`; one missing there would pass. New York registry shares (ASML)
+count as common stock.
+
+**Complete data or no shortlist (D-001).** The scan fails with a reason, and makes no shortlist, when a source fails, the
+symbol file is cut or too small, fewer than 90 % of the symbols come back with bars or 80 % with the last session's bar,
+or SPY's newest bar is not of the last session in Alpaca's calendar (so holidays are not mistaken for gaps).
+
+**Sectors** come from Finnhub `/stock/profile2`, only for the stocks that passed the price filters, cached for 90 days.
+Its `finnhubIndustry` is an industry label; `Sector` maps it to 11 sectors. An unmapped label is rejected as "unknown
+sector: …" and named in the message, so the table can be extended. **Not checked live:** the free plan's access to
+`profile2` (a refusal fails the scan and says so) and the exact label spellings.
+
+**Log.** `scan_run` keeps the inputs, thresholds, counts per stage and SPY's close; `scan_candidate` every stock that
+passed price and turnover (and those without usable bars) with its numbers and the reason it stopped. That is what a
+later check "did the scan help" needs; the thousands below price or turnover are only counted.
+
+**It must not disturb the exits.** Spring has one scheduler thread, shared with the exit guard's safety net, so the scan
+runs on a thread of its own, one at a time. It has its own rate limiters (40 of Finnhub's 60 calls a minute, 120 of
+Alpaca's 200) and never uses the live circuit breakers, so a failing scan cannot open them.
+
+**Undo:** `SCAN_ENABLED=false` (the default) switches off the job and `/scan`; the tables can stay.
+
+---
+
 ## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
 
 Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,
