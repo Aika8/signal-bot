@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0">
+    <channel>
+        <generator>Alternate RSS Builder</generator>
+        <title>Official exchange rates of National Bank of Republic Kazakhstan</title>
+        <link>www.nationalbank.kz</link>
+        <description>Official exchange rates of National Bank of Republic Kazakhstan</description>
+        <language>ru</language>
+        <copyright>www.nationalbank.kz</copyright>
+                            <item>
+                    <title>AMD</title>
+                    <pubDate>28.12.2026</pubDate>
+                    <description>12.95</description>
+                    <quant>10</quant>
+                    <index></index>
+                    <change>0.00</change>
+                    <link></link>
+                </item>
+                            <item>
+                    <title>VND</title>
+                    <pubDate>28.12.2026</pubDate>
+                    <description>17.64</description>
+                    <quant>1000</quant>
+                    <index></index>
+                    <change>0.00</change>
+                    <link></link>
+                </item>
+                            <item>
+                    <title>USD</title>
+                    <pubDate>28.12.2026</pubDate>
+                    <description>456.73</description>
+                    <quant>1</quant>
+                    <index></index>
+                    <change>0.00</change>
+                    <link></link>
+                </item>
+                            <item>
+                    <title>EUR</title>
+                    <pubDate>28.12.2026</pubDate>
+                    <description>488.52</description>
+                    <quant>1</quant>
+                    <index></index>
+                    <change>0.00</change>
+                    <link></link>
+                </item>
+    </channel>
+</rss>

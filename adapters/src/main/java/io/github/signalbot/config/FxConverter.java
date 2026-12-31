@@ -33,7 +33,8 @@ public class FxConverter {
     public FxConverter(FxProperties fx, FxSourceProperties settings, ObjectProvider<FxRateSource> source) {
         this(fixed(fx), source.getIfAvailable());
         if (settings.source() != FxSourceProperties.Source.FIXED && this.source == null) {
-            throw new IllegalStateException("signalbot.fx.source=" + settings.source() + " but no such source is wired");
+            throw new IllegalStateException("signalbot.fx.source=" + settings.source()
+                    + ", but no such source is wired");
         }
     }
 
