@@ -182,7 +182,7 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         }
     }
 
-    /** A message from another thread (the scan's): split to Telegram's size; a failed part is logged and stops the rest. */
+    /** A message from another thread (the scan's), split to Telegram's size; a failed part is logged and ends it. */
     private void sendLater(String chatId, String text) {
         try {
             for (String part : TelegramText.split(text)) {

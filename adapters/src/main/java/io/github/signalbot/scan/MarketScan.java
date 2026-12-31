@@ -147,7 +147,8 @@ public class MarketScan {
             }
         }
         if (common.size() < props.minCommonStocks()) {
-            throw new SourceFailureException("listings", "only " + common.size() + " common stocks in both Alpaca's list"
+            throw new SourceFailureException("listings",
+                    "only " + common.size() + " common stocks in both Alpaca's list"
                     + " and the Nasdaq symbol file, at least " + props.minCommonStocks() + " expected");
         }
 

@@ -26,6 +26,8 @@ public final class ListingClassifier {
             "RDY", "RIO", "SID", "SKM", "SQM", "TEO", "TGS", "TKC", "TLK", "TM", "TSM", "UMC", "WIT");
 
     private static final Pattern WHEN_ISSUED = pattern("\\bwhen[- ]issued\\b");
+    /** "Units, each consisting of one share and one warrant": checked before the warrant rule, which it meets too. */
+    private static final Pattern BUNDLE = pattern("\\bunits?\\b.*\\bconsist");
     private static final Pattern WARRANT = pattern("\\bwarrants?\\b");
     private static final Pattern AMERICAN_RECEIPT =
             pattern("\\bamerican deposit[ao]ry\\b|\\bAD[SR]s?\\b(?!-)|\\bdeposit[ao]ry receipts?\\b");
@@ -41,7 +43,8 @@ public final class ListingClassifier {
             + "|\\b(municipal|income|dividend|bond|premium|term)\\b.*\\btrust\\b"
             + "|\\b(gold|silver|platinum|palladium|bitcoin|ether|ethereum|commodity)\\b.*\\btrust\\b");
     /** … and real estate companies that are trusts by name too ("Alpine Income Property Trust"), but not funds. */
-    private static final Pattern REAL_ESTATE = pattern("\\brealty\\b|\\bpropert(y|ies)\\b|\\breal estate\\b|\\breit\\b");
+    private static final Pattern REAL_ESTATE =
+            pattern("\\brealty\\b|\\bpropert(y|ies)\\b|\\breal estate\\b|\\breit\\b");
 
     /** A name that ends as a share class … */
     private static final Pattern ENDS_AS_SHARES = pattern(
@@ -77,6 +80,9 @@ public final class ListingClassifier {
         String name = security.name();
         if (WHEN_ISSUED.matcher(name).find()) {
             return ListingClass.WHEN_ISSUED;
+        }
+        if (BUNDLE.matcher(name).find() && !AMERICAN_RECEIPT.matcher(name).find()) {
+            return ListingClass.UNIT;
         }
         if (WARRANT.matcher(name).find()) {
             return ListingClass.WARRANT;

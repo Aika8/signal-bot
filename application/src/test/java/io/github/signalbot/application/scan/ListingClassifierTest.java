@@ -34,6 +34,8 @@ class ListingClassifierTest {
             "NVO|Novo Nordisk A/S Common Stock|DEPOSITARY_RECEIPT",
             "ARCC|Ares Capital Corporation - Closed End Fund|FUND",
             "BST|BlackRock Science and Technology Trust Common Shares of Beneficial Interest|FUND",
+            "KOF|Coca Cola Femsa S.A.B. de C.V.  American Depositary Shares, each representing 10 Units (each Unit"
+                    + " consists of 3 Series B Shares and 5 Series L Shares)|DEPOSITARY_RECEIPT",
             "ADSE|ADS-TEC ENERGY PLC - Ordinary Shares|COMMON_STOCK",
             "NRO|Neuberger Real Estate Securities Income Fund Inc. Common Stock|FUND",
             "SWZ|Total Return Securities Fund Common Stock|FUND",

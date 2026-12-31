@@ -61,7 +61,7 @@ public enum Sector {
         return label;
     }
 
-    /** The sector of a Finnhub industry label (case and outer spaces ignored); empty when the table has no such label. */
+    /** The sector of a Finnhub industry label (case and outer spaces ignored); empty when the table has none. */
     public static Optional<Sector> ofIndustry(String industry) {
         return industry == null ? Optional.empty() : Optional.ofNullable(BY_INDUSTRY.get(key(industry)));
     }
