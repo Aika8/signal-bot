@@ -1,6 +1,7 @@
 package io.github.signalbot.telegram;
 
 import io.github.signalbot.config.TelegramProperties;
+import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Verdict;
 import io.github.signalbot.domain.port.Notifier;
 import org.slf4j.Logger;
@@ -31,6 +32,11 @@ public class TelegramNotifier implements Notifier {
 
     @Override
     public void send(Verdict verdict, String contextSummary) {
+        if (verdict.action() == Action.HOLD && !props.holdMessages()) {
+            LOG.info("HOLD {} not pushed (signalbot.telegram.hold-messages=false): {}", verdict.symbol(),
+                    verdict.rationale());
+            return;
+        }
         if (props.chatId() == null || props.chatId().isBlank()) {
             LOG.warn("No Telegram chat id configured; cannot push verdict for {}", verdict.symbol());
             return;
