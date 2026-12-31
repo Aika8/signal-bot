@@ -129,7 +129,8 @@ public class ClaudeBudget {
         }
         throw new ClaudeBudgetExceededException("Claude budget " + bucket + " " + key + ": "
                 + ClaudeBudgetAlerts.usd(outcome.spent().total()) + " spent or reserved of "
-                + ClaudeBudgetAlerts.usd(outcome.limitUsd()) + ", this call could cost up to " + ClaudeBudgetAlerts.usd(worst)
+                + ClaudeBudgetAlerts.usd(outcome.limitUsd()) + ", this call could cost up to "
+                + ClaudeBudgetAlerts.usd(worst)
                 + (outcome.closed() ? "" : " (calls still in flight hold the rest)"), outcome.closed());
     }
 

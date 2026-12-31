@@ -65,7 +65,8 @@ class ClaudeBudgetPropertiesTest {
 
     @Test
     void aReserveOfZeroIsAllowed() {
-        runner.withPropertyValues(PREFIX + "held-reserve-usd=0").run(context -> assertNull(context.getStartupFailure()));
+        runner.withPropertyValues(PREFIX + "held-reserve-usd=0")
+                .run(context -> assertNull(context.getStartupFailure()));
     }
 
     @Test
