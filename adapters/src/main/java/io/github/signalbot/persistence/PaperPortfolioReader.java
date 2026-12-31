@@ -2,12 +2,14 @@ package io.github.signalbot.persistence;
 
 import io.github.signalbot.config.FxConverter;
 import io.github.signalbot.domain.model.Ccy;
+import io.github.signalbot.domain.model.FxOrigin;
 import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.model.Position;
 import io.github.signalbot.domain.model.PriceSnapshot;
 import io.github.signalbot.domain.port.MarketDataFeed;
 import io.github.signalbot.domain.port.PortfolioReader;
 import io.github.signalbot.domain.port.SourceFailureException;
+import io.github.signalbot.fx.FxSnapshot;
 import io.github.signalbot.persistence.PositionStore.PaperPositionRow;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,6 +23,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Builds a {@link Portfolio} from the paper positions and cash. Read-only.
@@ -52,6 +55,9 @@ public class PaperPortfolioReader implements PortfolioReader {
 
     @Override
     public Portfolio read() {
+        // One reading for the whole valuation: a daily rate may arrive while prices are being fetched (D-016).
+        Optional<FxSnapshot> dated = this.fx.datedSnapshot();
+        FxConverter fx = dated.map(FxConverter::new).orElse(this.fx);
         MarketDataFeed feed = feedProvider.getIfAvailable();
         List<Position> result = new ArrayList<>();
         BigDecimal positionsKzt = BigDecimal.ZERO;
@@ -76,7 +82,8 @@ public class PaperPortfolioReader implements PortfolioReader {
 
         Map<Ccy, BigDecimal> fxRates = Map.of(
                 Ccy.KZT, BigDecimal.ONE, Ccy.USD, fx.rateOf(Ccy.USD), Ccy.EUR, fx.rateOf(Ccy.EUR));
-        return new Portfolio(result, totalKzt, fxRates, Instant.now());
+        return new Portfolio(result, totalKzt, fxRates, Instant.now(),
+                dated.map(s -> new FxOrigin(s.source(), s.date())).orElse(null));
     }
 
     private BigDecimal lastPrice(MarketDataFeed feed, PaperPositionRow row) {

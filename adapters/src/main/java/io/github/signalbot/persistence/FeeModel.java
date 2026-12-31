@@ -25,6 +25,11 @@ public class FeeModel {
         this.props = props;
     }
 
+    /** The same fees converted with {@code rates}: a booking's fee uses the booking's own snapshot (D-016). */
+    FeeModel at(FxConverter rates) {
+        return new FeeModel(rates, props);
+    }
+
     public FeeBreakdown compute(Venue venue, BigDecimal quantity, BigDecimal notionalKzt) {
         if (venue == Venue.US) {
             BigDecimal perShare = kzt(fx.toKzt(props.feePerShareUsd().multiply(quantity), Ccy.USD));

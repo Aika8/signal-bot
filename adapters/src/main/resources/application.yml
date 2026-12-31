@@ -15,10 +15,15 @@ signalbot:
   fx:
     usd-kzt: ${FX_USD_KZT:525.0}
     eur-kzt: ${FX_EUR_KZT:565.0}
+    # D-016: fixed = the two constants above; nbk = official rates of the National Bank of Kazakhstan, once a day.
+    source: ${FX_SOURCE:fixed}
+    max-age-days: 5                      # nbk: an older rate sizes no new BUY (calendar days, Almaty)
+    nbk-url: https://nationalbank.kz/rss/rates_all.xml
+    nbk-cron: "0 0,30 9,10,18,19 * * *"  # attempts (Almaty); after a good one the rest of that half-day is skipped
   paper:
     seed-kzt: ${PAPER_SEED_KZT:1000000}
     fee-rate: 0.001                      # non-US fallback: 0.1% of notional
-    fee-per-share-usd: ${FEE_PER_SHARE_USD:0.005}
+    fee-per-share-usd: ${FEE_PER_SHARE_USD:0.15}   # with the next line: the broker's public tariff, no subscription
     fee-per-order-usd: ${FEE_PER_ORDER_USD:1.00}
     tax-rate: 0.10
     fill-delay-seconds: 60
@@ -90,6 +95,9 @@ resilience4j:
       # A malformed Finnhub body (SourceFailureException from the mappers) is not transient: don't burn quota retrying it.
       finnhub:  { max-attempts: 3, wait-duration: 1s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
                   ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }
+      # Two attempts only: the read runs on the scheduler thread, and the job itself tries again 30 minutes later.
+      nbk:      { max-attempts: 2, wait-duration: 1s,
+                  ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }
       # D-014: a refusal by the budget and an answer already paid for are never asked again.
       claude:   { max-attempts: 2, wait-duration: 2s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
                   ignore-exceptions: [ io.github.signalbot.decision.ClaudeBudgetExceededException,
@@ -99,6 +107,7 @@ resilience4j:
       telegram: { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
       alpaca:   { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
       finnhub:  { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
+      nbk:      { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
       claude:   { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 60s,
                   ignore-exceptions: [ io.github.signalbot.decision.ClaudeBudgetExceededException,
                                        io.github.signalbot.decision.ClaudeAnswerException ] }

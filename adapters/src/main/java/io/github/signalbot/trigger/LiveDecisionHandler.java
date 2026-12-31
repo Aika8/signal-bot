@@ -289,6 +289,12 @@ public class LiveDecisionHandler {
                     + held.priceCurrency());
             return;
         }
+        Optional<String> staleFx = fx.staleReason();
+        if (staleFx.isPresent()) {
+            // D-016: only sizing a new BUY asks how old the rate is; exits and SELLs never do.
+            reject(verdict, staleFx.get());
+            return;
+        }
         Optional<String> blackout = earningsBlackout(symbol);
         if (blackout.isPresent()) {
             reject(verdict, blackout.get());
