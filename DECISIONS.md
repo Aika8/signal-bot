@@ -8,6 +8,38 @@ findings.
 
 ---
 
+## D-016 — The USD/KZT rate comes from the National Bank, and the default fee is the broker's tariff (2026-12-28)
+
+Aika approved the plan. Until now the rate was typed by hand (525 in the config, 456.73 official for 28.12.2026) and
+the default US fee was 0.005 USD per share, far below her broker's public price. Both feed the size of every BUY.
+
+**1. Rate.** With `signalbot.fx.source=nbk` the USD and EUR rates come from the National Bank of Kazakhstan
+(`rss/rates_all.xml`, no key) at startup, in the morning and at 18:00 Almaty, and are saved in `fx_rates` (V10). The
+default stays `fixed`. That feed states a day with every rate; the other one (`get_rates.cfm?fdate=…`) is asked for a
+day and shows one date for the page, which may be the asked one, so an old rate could look fresh. A rate for a day
+after today (Almaty) is ignored until the morning read of that day.
+
+**2. An old rate blocks only new BUYs.** Older than 5 calendar days by its own date = stale: sizing a BUY is REJECTED
+with the date, and a BUY already waiting for confirmation is not filled either. Exits, SELLs and their bookings always
+use the last good rate. No rate ever (empty table and failed read) = no verdicts (D-001); the constants never step in.
+
+**3. Every trade stores its rate** (`fx_rate`, `fx_date`, `fx_source`); notional, fee, realized gain and tax of one
+booking use that one rate. How realized P&L and tax are computed did not change, and that has a limit worth knowing:
+**realized P&L converts both the purchase and the sale at the SELL's rate**, so what the held amount gained or lost
+because the tenge moved is not in realized P&L, tax or R; it shows only in the total value. Buy and sell at 100 USD while
+the rate goes from 450 to 500: realized P&L is 0, yet cash is up 50 KZT per dollar held.
+
+**4. Fee.** `FEE_PER_SHARE_USD` defaults to 0.15 (was 0.005), `FEE_PER_ORDER_USD` stays 1.00: the public tariff without
+a subscription. `FeeModel` did not change. BUY sizing already subtracts the round-trip fees from 1R, so sizes shrink a
+little; that is the intended effect of an honest fee, not a strategy change. The backtest reads the same setting, so
+its new runs are dearer than old ones and not comparable with them.
+
+**Not taken:** falling back to the constants or a second source when NBK is down (two silently different rates);
+splitting realized P&L into price and currency parts (a separate decision). **Undo:** `FX_SOURCE=fixed` and
+`FEE_PER_SHARE_USD=0.005` in the environment; the table and columns can stay.
+
+---
+
 ## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
 
 Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,

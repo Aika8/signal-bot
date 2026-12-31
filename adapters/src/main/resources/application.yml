@@ -23,7 +23,7 @@ signalbot:
   paper:
     seed-kzt: ${PAPER_SEED_KZT:1000000}
     fee-rate: 0.001                      # non-US fallback: 0.1% of notional
-    fee-per-share-usd: ${FEE_PER_SHARE_USD:0.005}
+    fee-per-share-usd: ${FEE_PER_SHARE_USD:0.15}   # with the next line: the broker's public tariff, no subscription
     fee-per-order-usd: ${FEE_PER_ORDER_USD:1.00}
     tax-rate: 0.10
     fill-delay-seconds: 60
