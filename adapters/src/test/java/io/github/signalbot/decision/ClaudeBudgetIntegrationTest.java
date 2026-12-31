@@ -220,7 +220,7 @@ class ClaudeBudgetIntegrationTest {
         assertTrue(refused(budget, verdict(false)).closed());
 
         assertEquals(2, alerts.size(), "one for the part of symbols not held, one for the whole cap: " + alerts);
-        assertTrue(alerts.get(0).contains("$0.70 of $0.70") && alerts.get(0).contains("$0.30 is kept"),
+        assertTrue(alerts.get(0).contains("$0.70 a day") && alerts.get(0).contains("$0.70 of $1.00 spent"),
                 alerts.get(0));
         assertTrue(alerts.get(1).contains("$1.00 of $1.00")
                 && alerts.get(1).contains("until the next New York day")

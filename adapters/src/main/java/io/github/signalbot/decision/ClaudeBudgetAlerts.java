@@ -65,10 +65,10 @@ public class ClaudeBudgetAlerts {
                     + "This scan makes no more Claude calls. Signals, stops and trailing exits keep working.";
         }
         if (limit == Limit.SHARED) {
-            return "the part for symbols you do not hold is used up: " + usd(spentUsd) + " of " + usd(limitUsd)
-                    + " spent on " + key + " (New York)" + next + "Claude calls for them stop until the next New York "
-                    + "day; the last " + usd(capUsd.subtract(limitUsd)) + " is kept for symbols you hold. Stops and "
-                    + "trailing exits keep working.";
+            return "the part for symbols you do not hold (" + usd(limitUsd) + " a day) is used up: " + usd(spentUsd)
+                    + " of " + usd(capUsd) + " spent on " + key + " (New York)" + next + "Claude calls for them stop "
+                    + "until the next New York day; what is left of the " + usd(capUsd) + " is kept for symbols you "
+                    + "hold. Stops and trailing exits keep working.";
         }
         return "daily cap reached: " + usd(spentUsd) + " of " + usd(limitUsd) + " spent on " + key + " (New York)"
                 + next + "All Claude calls for signals stop until the next New York day. Stops and trailing exits "

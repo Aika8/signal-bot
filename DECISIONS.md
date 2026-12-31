@@ -8,6 +8,39 @@ findings.
 
 ---
 
+## D-014 — A hard cap on what Claude may cost (2026-12-28)
+
+Aika: at most 1 USD per day for signals, a separate 1 USD for each weekly scan; when a cap is reached, tell her in
+Telegram and stop calling Claude; stops and targets keep working.
+
+**Decision.** `ClaudeClient` is the only place that calls Claude, and every attempt (a retry too) first goes through
+`ClaudeBudget`:
+- **Reserve before the call.** Under a row lock in PostgreSQL the worst case of the call (prompt bytes + 1,000 tokens
+  as input, `max-tokens` as output) is added to everything spent or reserved for the budget. Over the limit → no HTTP
+  call. The spend cannot pass the cap with parallel callers, after a crash or with an unreadable database.
+- **Settle after it** with the answer's real token usage. A 4xx or 529 frees the reservation; a timeout, a broken
+  connection or another 5xx keeps it, because the call may have been billed.
+- **A budget day is a New York calendar date**, so one US session is one budget. A scan's budget is its own key.
+- **0.30 of the daily 1.00 is kept for held symbols.** Other symbols and the nightly review stop at 0.70.
+- **Closed means closed.** A reached limit stays closed until the next day (or until the cap is raised), and one
+  Telegram message says so. Later triggers are only an INFO log line, not "NO VERDICT". Calls still in flight reserve
+  far more than they cost, so when only they are in the way the day does not close: that one trigger fails as
+  "NO VERDICT".
+- The Anthropic SDK's own retries are off. `max-tokens` is 4000, because the thinking counts there too; an answer cut
+  off or declined is a named failure, paid for and not asked again.
+- **Dry run** counts each call it would have made (`DRY_RUN` rows in `claude_calls`) with an estimate: 3 characters
+  per token and 1,200 output tokens.
+
+**Why.** A check after the call can only report an overspend. Reserving the worst case first makes the cap true by
+construction; the price is that the last few cents of a day usually stay unspent.
+
+**Consequences.** Exits never touch Claude, so a spent budget does not affect them. Prices are configuration: an
+enabled model without a price stops the start, and a price change at Anthropic must be copied by hand. The cap covers
+this service only, not other users of the same API key. **Undo:** raise `CLAUDE_SIGNALS_PER_DAY_USD` /
+`CLAUDE_SCAN_USD`; to remove the cap, drop `ClaudeBudget` from `ClaudeClient` (the V9 tables may stay).
+
+---
+
 ## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
 
 Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,
