@@ -9,7 +9,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param enabled   whether the Claude decision engine is active
  * @param model     model id (default claude-opus-5-5)
- * @param maxTokens response token cap for a verdict
+ * @param maxTokens output token cap of one answer, thinking included
  */
 @ConfigurationProperties(prefix = "signalbot.claude")
 public record ClaudeProperties(boolean enabled, String model, long maxTokens) {
