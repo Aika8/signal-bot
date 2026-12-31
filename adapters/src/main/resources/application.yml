@@ -31,7 +31,15 @@ signalbot:
   claude:
     enabled: ${CLAUDE_ENABLED:false}       # increment 4: off = stay in dry-run
     model: claude-opus-5-5
-    max-tokens: 2000
+    max-tokens: 4000                       # output of one answer: the always-on thinking counts here too
+    budget:                                # D-014: hard caps in USD, enforced in code before every call
+      signals-per-day-usd: ${CLAUDE_SIGNALS_PER_DAY_USD:1.00}   # verdicts + nightly review, per New York day
+      scan-usd: ${CLAUDE_SCAN_USD:1.00}                         # one weekly scan
+      held-reserve-usd: ${CLAUDE_HELD_RESERVE_USD:0.30}         # part of the day kept for symbols you hold
+      dry-run-chars-per-token: 3.0         # dry-run estimate only: prompt characters per token
+      dry-run-output-tokens: 1200          # dry-run estimate only: thinking + JSON of one verdict
+      prices:                              # USD per million tokens; an enabled model without a price stops the start
+        claude-opus-5-5: { input: 4.00, output: 20.00, cache-write: 5.00, cache-read: 0.20 }
   watchlist:
     # Config-only, max 10 US symbols.
     symbols: ${WATCHLIST:AAPL,MSFT,NVDA,AMZN,GOOGL}
@@ -60,9 +68,10 @@ signalbot:
     guard-snapshot-ms: 30000             # REST exit-guard safety net (ms)
   execution:
     mode: ${EXECUTION_MODE:MANUAL}       # MANUAL (confirm each) or AUTO (auto-fill, unattended testing)
-    timeout: ${EXECUTION_TIMEOUT:PT30M}  # PENDING older than this becomes EXPIRED
+    timeout: ${EXECUTION_TIMEOUT:PT30M}  # PENDING older than this becomes EXPIRED (not an exit in MANUAL)
     auto-fill-delay: PT60S               # AUTO: delay before auto-fill at last price
     sweep-ms: 15000                      # how often the execution sweeper runs
+    exit-reminder: PT10M                 # MANUAL: an unconfirmed stop/trailing exit is prompted again, never expires
   autonomous:
     # D-011: one switch for the unattended paper loop (triggers -> Claude -> AUTO paper fill -> R journal).
     # ON requires CLAUDE_ENABLED=true, DRY_RUN=false and EXECUTION_MODE=AUTO, or startup fails. Never a broker.
@@ -81,13 +90,18 @@ resilience4j:
       # A malformed Finnhub body (SourceFailureException from the mappers) is not transient: don't burn quota retrying it.
       finnhub:  { max-attempts: 3, wait-duration: 1s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
                   ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }
-      claude:   { max-attempts: 2, wait-duration: 2s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2 }
+      # D-014: a refusal by the budget and an answer already paid for are never asked again.
+      claude:   { max-attempts: 2, wait-duration: 2s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
+                  ignore-exceptions: [ io.github.signalbot.decision.ClaudeBudgetExceededException,
+                                       io.github.signalbot.decision.ClaudeAnswerException ] }
   circuitbreaker:
     instances:
       telegram: { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
       alpaca:   { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
       finnhub:  { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
-      claude:   { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 60s }
+      claude:   { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 60s,
+                  ignore-exceptions: [ io.github.signalbot.decision.ClaudeBudgetExceededException,
+                                       io.github.signalbot.decision.ClaudeAnswerException ] }
   ratelimiter:
     instances:
       finnhub:  { limit-for-period: 60, limit-refresh-period: 60s, timeout-duration: 5s }

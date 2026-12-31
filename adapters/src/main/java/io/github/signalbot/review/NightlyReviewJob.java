@@ -5,6 +5,7 @@ import io.github.signalbot.application.review.Expectancy;
 import io.github.signalbot.config.PortfolioProperties;
 import io.github.signalbot.config.PortfolioSource;
 import io.github.signalbot.config.TelegramProperties;
+import io.github.signalbot.decision.ClaudeSpend;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.port.PortfolioReader;
@@ -69,6 +70,7 @@ public class NightlyReviewJob {
     private final ObjectMapper objectMapper;
     private final PositionGuardStore guardStore;
     private final PortfolioSource source;
+    private final ClaudeSpend claudeSpend;
 
     /** Without a guard store: the review says {@code Held without a stop: not checked}. */
     public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
@@ -89,13 +91,23 @@ public class NightlyReviewJob {
                 objectMapper, guardStore, null);
     }
 
+    /** Without the Claude spend: the review has no "Claude calls" line. */
+    public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
+                            ExecutionStore executionStore, DailyReviewStore reviewStore,
+                            ObjectProvider<ClaudeReviewer> reviewer, ObjectProvider<SignalBotTelegramBot> bot,
+                            TelegramSender sender, TelegramProperties telegram, ObjectMapper objectMapper,
+                            PositionGuardStore guardStore, PortfolioProperties portfolio) {
+        this(portfolioReader, dailyPnl, tradeQuery, executionStore, reviewStore, reviewer, bot, sender, telegram,
+                objectMapper, guardStore, portfolio, null);
+    }
+
     /** {@code portfolio} {@code null} (or a {@code null} source) means {@code PAPER}. */
     @Autowired
     public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
                             ExecutionStore executionStore, DailyReviewStore reviewStore,
                             ObjectProvider<ClaudeReviewer> reviewer, ObjectProvider<SignalBotTelegramBot> bot,
                             TelegramSender sender, TelegramProperties telegram, ObjectMapper objectMapper,
-                            PositionGuardStore guardStore, PortfolioProperties portfolio) {
+                            PositionGuardStore guardStore, PortfolioProperties portfolio, ClaudeSpend claudeSpend) {
         this.portfolioReader = portfolioReader;
         this.dailyPnl = dailyPnl;
         this.tradeQuery = tradeQuery;
@@ -108,6 +120,7 @@ public class NightlyReviewJob {
         this.objectMapper = objectMapper;
         this.guardStore = guardStore;
         this.source = portfolio == null || portfolio.source() == null ? PortfolioSource.PAPER : portfolio.source();
+        this.claudeSpend = claudeSpend;
     }
 
     /** Reviews the Almaty day that has just ended (scheduled shortly after midnight Almaty). */
@@ -130,7 +143,7 @@ public class NightlyReviewJob {
         String summary;
         try {
             Portfolio portfolio = portfolioReader.read();
-            computed = heldWithoutStop(portfolio) + tradesInR();
+            computed = heldWithoutStop(portfolio) + claudeCalls(dayStart, dayEnd) + tradesInR();
             summary = buildSummary(today, dayStart, dayEnd, portfolio) + computed;
         } catch (RuntimeException e) {
             LOG.error("Nightly review for {} could not be built; nothing stored", today, e);
@@ -175,6 +188,19 @@ public class NightlyReviewJob {
         sb.append("Trades (").append(trades.size()).append("):\n");
         trades.forEach(t -> sb.append("  - ").append(t).append('\n'));
         return sb.toString();
+    }
+
+    /** D-014: the day's Claude calls and cost, one line; the review of this day itself is not in it yet. */
+    private String claudeCalls(Instant dayStart, Instant dayEnd) {
+        if (claudeSpend == null) {
+            return "";
+        }
+        try {
+            return claudeSpend.line(dayStart, dayEnd) + "\n";
+        } catch (RuntimeException e) {
+            LOG.warn("Nightly review could not read the Claude spend: {}", e.getMessage());
+            return "Claude calls: not available\n";
+        }
     }
 
     private String tradesInR() {

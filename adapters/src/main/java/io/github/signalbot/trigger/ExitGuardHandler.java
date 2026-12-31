@@ -19,11 +19,13 @@ import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -52,6 +54,15 @@ public class ExitGuardHandler {
      * guard, so a retry deletes only that guard's row and never a newer one. In memory only (see the tech-debt note).
      */
     private final Map<String, FiredGuard> failedDeletes = new ConcurrentHashMap<>();
+
+    /** How often the operator is told again that a fired exit still has no SELL. */
+    static final Duration UNSUBMITTED_ALERT = Duration.ofMinutes(10);
+    /** Symbol -> a fired exit whose SELL is not submitted yet (D-013). */
+    private final Map<String, Unsubmitted> unsubmitted = new ConcurrentHashMap<>();
+    private final Clock clock;
+
+    private record Unsubmitted(ExitSignal signal, Instant alertedAt) {
+    }
 
     /**
      * The levels a fired guard is recognised by in storage: its trailing levels (D-004) when it had them, else its
@@ -105,11 +116,19 @@ public class ExitGuardHandler {
 
     public ExitGuardHandler(PortfolioReader portfolioReader, ObjectProvider<Notifier> notifier,
                             ExitGuard exitGuard, PositionGuardStore guardStore, ExecutionService executionService) {
+        this(portfolioReader, notifier, exitGuard, guardStore, executionService, Clock.systemUTC());
+    }
+
+    @Autowired
+    public ExitGuardHandler(PortfolioReader portfolioReader, ObjectProvider<Notifier> notifier,
+                            ExitGuard exitGuard, PositionGuardStore guardStore, ExecutionService executionService,
+                            Clock clock) {
         this.portfolioReader = portfolioReader;
         this.notifier = notifier;
         this.exitGuard = exitGuard;
         this.guardStore = guardStore;
         this.executionService = executionService;
+        this.clock = clock;
     }
 
     public void handle(ExitSignal signal) {
@@ -140,6 +159,7 @@ public class ExitGuardHandler {
                     signal.type(), symbol, e);
             push(symbol, signal, " (position not checked)", false);
             alertNoPrompt(symbol, "the portfolio could not be read", e);
+            unsubmitted.put(symbol, new Unsubmitted(signal, Instant.now(clock)));
             return;
         }
         if (held == null) {
@@ -147,21 +167,56 @@ public class ExitGuardHandler {
             return;
         }
         push(symbol, signal, "", true);
-        Verdict sell = new Verdict(symbol, Action.SELL, held.quantity(), signal.triggerPrice(),
-                null, null, 1.0, signal.type() + " hit at " + signal.triggerPrice(),
-                Instant.now().plus(Duration.ofMinutes(15)));
         try {
-            if (signal.suggestedLimit() == null) {
-                executionService.submit(sell, ExecutionSource.EXIT, signal.triggerPrice());
-            } else {
-                // EXIT_TRAIL (D-004): ref = breakout price, suggested limit = breakout − spread, stored with the row.
-                executionService.submit(sell, ExecutionSource.EXIT, signal.triggerPrice(), null,
-                        signal.suggestedLimit());
-            }
+            submitSell(signal, held);
         } catch (RuntimeException e) {
             // AUTO-20261212-12: the "SELL now" alert is already out; tell the operator no prompt follows.
             alertNoPrompt(symbol, "the SELL could not be created", e);
+            unsubmitted.put(symbol, new Unsubmitted(signal, Instant.now(clock)));
             throw e;
+        }
+    }
+
+    private void submitSell(ExitSignal signal, Position held) {
+        Verdict sell = new Verdict(signal.symbol(), Action.SELL, held.quantity(), signal.triggerPrice(),
+                null, null, 1.0, signal.type() + " hit at " + signal.triggerPrice(),
+                Instant.now().plus(Duration.ofMinutes(15)));
+        if (signal.suggestedLimit() == null) {
+            executionService.submit(sell, ExecutionSource.EXIT, signal.triggerPrice());
+        } else {
+            // EXIT_TRAIL (D-004): ref = breakout price, suggested limit = breakout − spread, stored with the row.
+            executionService.submit(sell, ExecutionSource.EXIT, signal.triggerPrice(), null,
+                    signal.suggestedLimit());
+        }
+    }
+
+    /**
+     * D-013: retries, on the guard tick, the SELL of a fired exit that could not be submitted (the portfolio or the
+     * database failed at that moment). Its guard is gone, so without this the exit would be lost after one alert.
+     * Dropped when the shares are no longer held, a newer guard is armed, or an exit of the symbol is already PENDING.
+     * While it keeps failing the operator is alerted again every {@link #UNSUBMITTED_ALERT}. In memory only.
+     */
+    synchronized void retryUnsubmitted() {
+        for (Map.Entry<String, Unsubmitted> entry : Map.copyOf(unsubmitted).entrySet()) {
+            String symbol = entry.getKey();
+            Unsubmitted exit = entry.getValue();
+            try {
+                Position held = findPosition(symbol);
+                boolean pending = executionService.pending().stream()
+                        .anyMatch(r -> r.source() == ExecutionSource.EXIT && symbol.equals(r.symbol()));
+                if (held != null && !pending && !exitGuard.armedSymbols().contains(symbol)) {
+                    submitSell(exit.signal(), held);
+                    LOG.info("Exit {} for {}: the SELL is submitted on retry", exit.signal().type(), symbol);
+                }
+                unsubmitted.remove(symbol, exit);
+            } catch (RuntimeException e) {
+                LOG.error("Exit {} for {}: the SELL could still not be submitted", exit.signal().type(), symbol, e);
+                Instant now = Instant.now(clock);
+                if (!now.isBefore(exit.alertedAt().plus(UNSUBMITTED_ALERT))
+                        && unsubmitted.replace(symbol, exit, new Unsubmitted(exit.signal(), now))) {
+                    alertNoPrompt(symbol, "the SELL still could not be created, retrying", e);
+                }
+            }
         }
     }
 
@@ -181,6 +236,7 @@ public class ExitGuardHandler {
     @Scheduled(fixedDelayString = "${signalbot.trigger.guard-snapshot-ms:30000}")
     public void onTick() {
         retryFailedDeletes();
+        retryUnsubmitted();
     }
 
     /**

@@ -175,10 +175,11 @@ Flyway, in `adapters/src/main/resources/db/migration`. An applied migration is n
 | V1 | Baseline: cash balances, paper positions and trades, tax ledger, daily P&L, decisions, daily reviews |
 | V2 | Seed: the paper wallet's starting KZT cash |
 | V3 | `position_guards`: stop / take-profit per held position |
-| V4 | `executions`: the manual confirmation flow (PENDING → FILLED / SKIPPED / EXPIRED) |
+| V4 | `executions`: the manual confirmation flow (PENDING → FILLED / SKIPPED / EXPIRED; a stop or trailing exit of held shares never expires in MANUAL, D-013) |
 | V5 | Fee breakdown on each execution |
 | V6 | `paper_trade.execution_id` with a unique index (idempotent fills) |
 | V7 | ATR sizing (stop source, Claude's stop, ATR, risk per share, 1R, Claude's quantity, suggested limit), trailing state on `position_guards`, `paper_trade.result_r` (result in R) |
+| V9 | `claude_calls`: every Claude attempt with its reserved and real cost; `claude_budgets`: the lock and state of each cap |
 
 ## Decisions
 
@@ -189,6 +190,7 @@ How a verdict becomes a trade is decided in [`DECISIONS.md`](DECISIONS.md):
 - [D-003](DECISIONS.md#d-003--position-size-is-computed-by-code-from-the-stop-2026-11-14) — position size from the stop
 - [D-004](DECISIONS.md#d-004--trailing-take-profit-2026-11-14) — trailing take-profit
 - [D-005](DECISIONS.md#d-005--parameters-are-not-tuned-by-hand-pending) — starting values change only through a backtest
+- [D-014](DECISIONS.md#d-014--a-hard-cap-on-what-claude-may-cost-2026-12-28) — the hard cap on Claude spend
 - [D-006](DECISIONS.md#d-006--no-new-buy-just-before-the-companys-earnings-2026-11-26-decided-without-aika) — no new
   BUY within 2 trading days of the company's earnings; **active only once task SB-020 is merged**
 
@@ -217,6 +219,24 @@ Everything is gated by flags in `.env` (copy from `.env.example`). Defaults are
 | `TELEGRAM_ENABLED=true` + `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram bot (`/portfolio`, `/pnl`) and verdict/review push |
 | `EXECUTION_MODE=AUTO` | Fills apply to the **paper** wallet automatically after `auto-fill-delay`, instead of waiting for a Telegram Executed/Skipped confirmation |
 | `AUTONOMOUS=true` | Autonomous paper mode (D-011): the one switch for the unattended loop — see below |
+
+### What Claude may cost (D-014)
+
+A hard cap in USD, checked in code before every call:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CLAUDE_SIGNALS_PER_DAY_USD` | `1.00` | Verdicts and the nightly review, per New York calendar day |
+| `CLAUDE_HELD_RESERVE_USD` | `0.30` | The part of it kept for symbols you hold; `0` = no reserve |
+| `CLAUDE_SCAN_USD` | `1.00` | One weekly scan |
+
+When a cap is reached the bot says so once in Telegram and makes no more Claude calls until the next New York day.
+Stops and trailing exits do not use Claude and keep working. Model prices are in `application.yml`
+(`signalbot.claude.budget.prices`); check them when the model or Anthropic's price list changes.
+
+**A free trial day:** with `DRY_RUN=true` and `CLAUDE_ENABLED=false` every trigger that would have asked Claude is
+counted in `claude_calls` with an estimated cost, and the nightly review shows the total. With `CLAUDE_ENABLED=true`
+the nightly review itself still makes one paid call.
 
 ### Autonomous paper mode (D-011)
 
