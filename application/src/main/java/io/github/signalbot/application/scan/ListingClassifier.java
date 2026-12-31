@@ -28,16 +28,19 @@ public final class ListingClassifier {
     private static final Pattern WHEN_ISSUED = pattern("\\bwhen[- ]issued\\b");
     private static final Pattern WARRANT = pattern("\\bwarrants?\\b");
     private static final Pattern AMERICAN_RECEIPT =
-            pattern("\\bamerican deposit[ao]ry\\b|\\bAD[SR]s?\\b|\\bdeposit[ao]ry receipts?\\b");
+            pattern("\\bamerican deposit[ao]ry\\b|\\bAD[SR]s?\\b(?!-)|\\bdeposit[ao]ry receipts?\\b");
 
     private static final String FUND_SPONSORS = "blackrock|nuveen|eaton vance|pimco|invesco|franklin|voya"
             + "|western asset|dws|mfs|pgim|gamco|gabelli|abrdn|aberdeen|john hancock|calamos|cohen & steers|putnam"
             + "|barings|royce";
-    private static final Pattern FUND = pattern("\\bfunds?\\b|\\bclosed[- ]end\\b|\\bbusiness development company\\b"
-            + "|\\b(" + FUND_SPONSORS + ")\\b.*\\b(trust|beneficial interest)\\b"
+    private static final Pattern FUND =
+            pattern("\\bfunds?\\b|\\bclosed[- ]end\\b|\\bbusiness development company\\b");
+    /** Funds that are trusts by name … */
+    private static final Pattern FUND_TRUST = pattern(
+            "\\b(" + FUND_SPONSORS + ")\\b.*\\b(trust|beneficial (interest|ownership))\\b"
             + "|\\b(municipal|income|dividend|bond|premium|term)\\b.*\\btrust\\b"
             + "|\\b(gold|silver|platinum|palladium|bitcoin|ether|ethereum|commodity)\\b.*\\btrust\\b");
-    /** Real estate companies are often trusts by name ("Alpine Income Property Trust"); they are not funds. */
+    /** … and real estate companies that are trusts by name too ("Alpine Income Property Trust"), but not funds. */
     private static final Pattern REAL_ESTATE = pattern("\\brealty\\b|\\bpropert(y|ies)\\b|\\breal estate\\b|\\breit\\b");
 
     /** A name that ends as a share class … */
@@ -84,7 +87,8 @@ public final class ListingClassifier {
         if (security.symbol().indexOf('$') >= 0) {
             return ListingClass.PREFERRED;   // the file writes preferreds as BAC$B
         }
-        if (FUND.matcher(name).find() && !REAL_ESTATE.matcher(name).find()) {
+        if (FUND.matcher(name).find()
+                || FUND_TRUST.matcher(name).find() && !REAL_ESTATE.matcher(name).find()) {
             return ListingClass.FUND;
         }
         if (ENDS_AS_SHARES.matcher(name).find() && !DERIVED.matcher(name).find()) {

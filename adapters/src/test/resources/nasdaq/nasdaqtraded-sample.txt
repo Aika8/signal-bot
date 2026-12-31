@@ -1,0 +1,20 @@
+Nasdaq Traded|Symbol|Security Name|Listing Exchange|Market Category|ETF|Round Lot Size|Test Issue|Financial Status|CQS Symbol|NASDAQ Symbol|NextShares
+Y|A|Agilent Technologies, Inc. Common Stock|N| |N|100|N||A|A|N
+Y|AAPL|Apple Inc. - Common Stock|Q|Q|N|40|N|N||AAPL|N
+Y|AIIA.R|AI Infrastructure Acquisition Corp. Rights, each entitling the holder to receive one-fifth (1/5) of one Class A Ordinary Share|N| |N|100|N||AIIAr|AIIA^|N
+Y|ARCC|Ares Capital Corporation - Closed End Fund|Q|Q|N|100|N|N||ARCC|N
+Y|BABA|Alibaba Group Holding Limited American Depositary Shares each representing eight Ordinary share|N| |N|100|N||BABA|BABA|N
+Y|BAC$L|Bank of America Corporation Non Cumulative Perpetual Conv Pfd Ser L|N| |N|10|N||BACpL|BAC-L|N
+Y|BESS.W|Bimergen Energy Corporation Warrants, each share exercisable to purchase one share of Common Stock|A| |N|100|N||BESS.WS|BESS+|N
+Y|BRK.B|Berkshire Hathaway Inc. New Common Stock|N| |N|40|N||BRK.B|BRK.B|N
+Y|GLED.U|GalaxyEdge Acquisition Corporation Units, each consisting of one Ordinary Share and one Right entitling the holder to receive 1/4th of one ordinary share|N| |N|100|N||GLED.U|GLED=|N
+Y|GOOG|Alphabet Inc. - Class C Capital Stock|Q|Q|N|40|N|N||GOOG|N
+Y|GOOGL|Alphabet Inc. - Class A Common Stock|Q|Q|N|40|N|N||GOOGL|N
+Y|NVDA|NVIDIA Corporation - Common Stock|Q|Q|N|100|N|N||NVDA|N
+Y|PLTR|Palantir Technologies Inc. - Class A Common Stock|Q|Q|N|100|N|N||PLTR|N
+Y|SPY|State Street SPDR S&P 500 ETF Trust|P| |Y|40|N||SPY|SPY|N
+Y|TSM|Taiwan Semiconductor Manufacturing Company Ltd.|N| |N|40|N||TSM|TSM|N
+Y|V|Visa Inc.|N| |N|40|N||V|V|N
+Y|XOM|ExxonMobil Holdings Corporation Common Stock|N| |N|100|N||XOM|XOM|N
+Y|ZVZZT|NASDAQ TEST STOCK|Q|G|N|100|Y|N||ZVZZT|N
+File Creation Time: 1229202621:32|||||

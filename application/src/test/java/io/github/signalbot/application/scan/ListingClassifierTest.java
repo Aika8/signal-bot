@@ -34,6 +34,8 @@ class ListingClassifierTest {
             "NVO|Novo Nordisk A/S Common Stock|DEPOSITARY_RECEIPT",
             "ARCC|Ares Capital Corporation - Closed End Fund|FUND",
             "BST|BlackRock Science and Technology Trust Common Shares of Beneficial Interest|FUND",
+            "ADSE|ADS-TEC ENERGY PLC - Ordinary Shares|COMMON_STOCK",
+            "NRO|Neuberger Real Estate Securities Income Fund Inc. Common Stock|FUND",
             "SWZ|Total Return Securities Fund Common Stock|FUND",
             "BAR|GraniteShares Gold Trust Shares of Beneficial Interest|FUND",
             "BAC$L|Bank of America Corporation Non Cumulative Perpetual Conv Pfd Ser L|PREFERRED",

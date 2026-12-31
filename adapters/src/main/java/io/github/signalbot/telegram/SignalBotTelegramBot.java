@@ -22,8 +22,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Long-polling Telegram bot: {@code /portfolio}, {@code /pnl}, {@code /journal}, and the execution
- * confirmation flow (Executed/Skipped buttons, then a fill-price reply).
+ * Long-polling Telegram bot: {@code /portfolio}, {@code /pnl}, {@code /journal}, {@code /scan}, and the
+ * execution confirmation flow (Executed/Skipped buttons, then a fill-price reply).
  */
 public class SignalBotTelegramBot extends TelegramLongPollingBot {
 
@@ -39,6 +39,8 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     private final PortfolioProperties portfolio;
     /** Null when built without a journal: {@code /journal} is then ignored like any unknown text. */
     private final JournalCommand journal;
+    /** Null until {@link #enableScan}: {@code /scan} is then ignored like any unknown text. */
+    private volatile ScanCommand scan;
     /** The only chat the bot acts for ({@code signalbot.telegram.chat-id}); blank means none. Used only when guarded. */
     private final String allowedChatId;
     /** False only for the package-private test constructors (the private "unguarded" marker). */
@@ -91,6 +93,11 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         this.journal = journal;
         this.allowedChatId = allowedChatId;
         this.guarded = guarded;
+    }
+
+    /** Gives the bot the {@code /scan} command; called once, before the bot is registered. */
+    public void enableScan(ScanCommand scanCommand) {
+        this.scan = scanCommand;
     }
 
     @Override
@@ -157,6 +164,11 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
                         sender.send(this, chatId, journal.reply());
                     }
                 }
+                case ScanCommand.COMMAND -> {
+                    if (scan != null) {
+                        sender.send(this, chatId, scan.start(later -> sendLater(chatId, later)));
+                    }
+                }
                 default -> { /* ignore */ }
             }
         } catch (SourceFailureException e) {
@@ -167,6 +179,17 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
             LOG.error("{} failed with an internal error", text, e);
             sender.send(this, chatId, "\u26a0\ufe0f " + text + " unavailable: internal error ("
                     + e.getClass().getSimpleName() + "); see the log");
+        }
+    }
+
+    /** A message from another thread (the scan's): split to Telegram's size; a failed part is logged and stops the rest. */
+    private void sendLater(String chatId, String text) {
+        try {
+            for (String part : TelegramText.split(text)) {
+                sender.send(this, chatId, part);
+            }
+        } catch (Exception e) {
+            LOG.warn("Failed to send a scan message: {}", e.getMessage());
         }
     }
 
