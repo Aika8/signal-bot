@@ -62,6 +62,111 @@ Alpaca's 200) and never uses the live circuit breakers, so a failing scan cannot
 
 ---
 
+## D-016 — The USD/KZT rate comes from the National Bank, and the fee is the broker's tariff (2026-12-28)
+
+Aika approved the plan. Until now the rate was typed by hand (525 in the config, 456.73 official for 28.12.2026) and
+the default US fee was 0.005 USD per share, far below her broker's public price. Both feed the size of every BUY.
+
+**1. Rate.** With `signalbot.fx.source=nbk` the USD and EUR rates come from the National Bank of Kazakhstan
+(`rss/rates_all.xml`, no key) at startup, in the morning and at 18:00 Almaty, and are saved in `fx_rates` (V10). The
+default stays `fixed`. That feed states a day with every rate; the other one (`get_rates.cfm?fdate=…`) is asked for a
+day and shows one date for the page, which may be the asked one, so an old rate could look fresh. A rate for a day
+after today (Almaty) is ignored until the morning read of that day.
+
+**2. An old rate blocks only new BUYs.** Older than 5 calendar days by its own date = stale: sizing a BUY is REJECTED
+with the date, and a BUY already waiting for confirmation is not filled either. Exits, SELLs and their bookings always
+use the last good rate. No rate ever (empty table and failed read) = no verdicts (D-001); the constants never step in.
+
+**3. Every trade stores its rate** (`fx_rate`, `fx_date`, `fx_source`); notional, fee, realized gain and tax of one
+booking use that one rate. How realized P&L and tax are computed did not change, and that has a limit worth knowing:
+**realized P&L converts both the purchase and the sale at the SELL's rate**, so what the held amount gained or lost
+because the tenge moved is not in realized P&L, tax or R; it shows only in the total value. Buy and sell at 100 USD while
+the rate goes from 450 to 500: realized P&L is 0, yet cash is up 50 KZT per dollar held.
+
+**4. Fee.** The broker's public tariff without a subscription is 1.00 USD per order + 0.15 USD per share. It is set in
+the environment, `FEE_PER_SHARE_USD=0.15` (`.env.example` has it); the built-in default stays 0.005, because existing
+integration tests pin their numbers to it and are not edited. `FeeModel` did not change. BUY sizing already subtracts the round-trip fees from 1R, so sizes shrink a
+little; that is the intended effect of an honest fee, not a strategy change. The backtest reads the same setting, so
+runs with 0.15 are dearer than old ones and not comparable with them.
+
+**Not taken:** falling back to the constants or a second source when NBK is down (two silently different rates);
+splitting realized P&L into price and currency parts (a separate decision). **Undo:** `FX_SOURCE=fixed` and
+`FEE_PER_SHARE_USD=0.005` in the environment; the table and columns can stay.
+
+---
+
+## D-015 — News calls Claude only while the US market is open; a HOLD is not pushed (2026-12-28)
+
+Aika: "Call Claude on news only while the US market is open. No messages for HOLD."
+
+- `NewsPoller` asks the market clock first. Closed: no feed call, no trigger, and the `since` mark moves on, so
+  overnight news does not fire at the open. Claude still sees headlines of the last 24 hours in the context of the first
+  trigger of the day; after a weekend the older ones are missing. Clock failing or absent: nothing is polled and the
+  mark stays (closed is the safe guess for a paid call; exits do not depend on it).
+- Only news is limited. The daily earnings check (T3) still runs at its own hour, at most once a day per symbol, and
+  price moves (T1) come only with trades.
+- `signalbot.telegram.hold-messages: false`: a HOLD verdict is written to the log and the `decisions` table, not to
+  Telegram. Rejections, failures and exits are pushed as before.
+
+**Undo:** drop the clock from `NewsPoller`; set `hold-messages: true`.
+
+---
+
+## D-014 — A hard cap on what Claude may cost (2026-12-28)
+
+Aika: at most 1 USD per day for signals, a separate 1 USD for each weekly scan; when a cap is reached, tell her in
+Telegram and stop calling Claude; stops and targets keep working.
+
+**Decision.** `ClaudeClient` is the only place that calls Claude, and every attempt (a retry too) first goes through
+`ClaudeBudget`:
+- **Reserve before the call.** Under a row lock in PostgreSQL the worst case of the call (prompt bytes + 1,000 tokens
+  as input, `max-tokens` as output) is added to everything spent or reserved for the budget. Over the limit → no HTTP
+  call. The spend cannot pass the cap with parallel callers, after a crash or with an unreadable database.
+- **Settle after it** with the answer's real token usage. A 4xx or 529 frees the reservation; a timeout, a broken
+  connection or another 5xx keeps it, because the call may have been billed.
+- **A budget day is a New York calendar date**, so one US session is one budget. A scan's budget is its own key.
+- **0.30 of the daily 1.00 is kept for held symbols.** Other symbols and the nightly review stop at 0.70.
+- **Closed means closed.** A reached limit stays closed until the next day (or until the cap is raised), and one
+  Telegram message says so. Later triggers are only an INFO log line, not "NO VERDICT". Calls still in flight reserve
+  far more than they cost, so when only they are in the way the day does not close: that one trigger fails as
+  "NO VERDICT".
+- The Anthropic SDK's own retries are off. `max-tokens` is 4000, because the thinking counts there too; an answer cut
+  off or declined is a named failure, paid for and not asked again.
+- **Dry run** counts each call it would have made (`DRY_RUN` rows in `claude_calls`) with an estimate: 3 characters
+  per token and 1,200 output tokens.
+
+**Why.** A check after the call can only report an overspend. Reserving the worst case first makes the cap true by
+construction; the price is that the last few cents of a day usually stay unspent.
+
+**Consequences.** Exits never touch Claude, so a spent budget does not affect them. Prices are configuration: an
+enabled model without a price stops the start, and a price change at Anthropic must be copied by hand. The cap covers
+this service only, not other users of the same API key. **Undo:** raise `CLAUDE_SIGNALS_PER_DAY_USD` /
+`CLAUDE_SCAN_USD`; to remove the cap, drop `ClaudeBudget` from `ClaudeClient` (the V9 tables may stay).
+
+---
+
+## D-013 — An unconfirmed stop or trailing exit never expires in MANUAL (2026-12-28)
+
+Aika: "If a stop or target exit is not confirmed, repeat the alert and never let it expire silently."
+
+**Before.** An exit that fires deletes its guard and submits a PENDING SELL. In MANUAL that SELL became EXPIRED after
+`execution.timeout` (30 min) with only a log line, and the shares stayed without a stop.
+
+**Decision.**
+- In MANUAL a PENDING `EXIT` of shares still held never expires. It is prompted again, with the same buttons, the
+  waiting time and the current price, every `signalbot.execution.exit-reminder` (10 min) while the US market is open;
+  outside US hours the reminder waits for the open. A missing or failing market clock counts as open.
+- It expires as before only when the shares are no longer held. VERDICT BUYs and SELLs still expire at the timeout.
+- A fired exit whose SELL could not be submitted (portfolio or database down at that moment) is retried on every guard
+  tick, and the operator is alerted again every 10 minutes while it fails. This is kept in memory: after a restart in
+  that state only the nightly "Held without a stop" line shows it.
+- **Skipped** stays the operator's explicit way to keep the shares without a stop.
+
+Exits never call Claude, so no Claude budget can stop them. AUTO is unchanged. **Undo:** remove the
+`heldOrUnknown` branch in `ExecutionService.sweep` and `retryUnsubmitted` in `ExitGuardHandler`.
+
+---
+
 ## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
 
 Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,

@@ -1,6 +1,7 @@
 package io.github.signalbot.telegram;
 
 import io.github.signalbot.config.TelegramProperties;
+import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Verdict;
 import io.github.signalbot.domain.port.Notifier;
 import org.slf4j.Logger;
@@ -31,6 +32,11 @@ public class TelegramNotifier implements Notifier {
 
     @Override
     public void send(Verdict verdict, String contextSummary) {
+        if (verdict.action() == Action.HOLD && !props.holdMessages()) {
+            LOG.info("HOLD {} not pushed (signalbot.telegram.hold-messages=false): {}", verdict.symbol(),
+                    verdict.rationale());
+            return;
+        }
         if (props.chatId() == null || props.chatId().isBlank()) {
             LOG.warn("No Telegram chat id configured; cannot push verdict for {}", verdict.symbol());
             return;
@@ -52,14 +58,22 @@ public class TelegramNotifier implements Notifier {
 
     @Override
     public void alert(String symbol, String message) {
+        deliver(symbol, message);
+    }
+
+    /** One push; a missing chat id or a failed send is logged and answered with {@code false}. */
+    @Override
+    public boolean deliver(String symbol, String message) {
         if (props.chatId() == null || props.chatId().isBlank()) {
             LOG.warn("No Telegram chat id configured; cannot push alert for {}: {}", symbol, message);
-            return;
+            return false;
         }
         try {
             sender.send(bot, props.chatId(), "\u26a0\ufe0f " + symbol + " \u2014 " + message);
+            return true;
         } catch (Exception e) {
             LOG.warn("Failed to push alert for {}: {}", symbol, e.getMessage());
+            return false;
         }
     }
 

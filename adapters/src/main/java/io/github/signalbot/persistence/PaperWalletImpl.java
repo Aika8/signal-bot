@@ -12,6 +12,7 @@ import io.github.signalbot.domain.model.Venue;
 import io.github.signalbot.domain.model.Verdict;
 import io.github.signalbot.domain.port.MarketDataFeed;
 import io.github.signalbot.domain.port.PaperWallet;
+import io.github.signalbot.fx.FxSnapshot;
 import io.github.signalbot.persistence.LedgerStore.TradeRecord;
 import io.github.signalbot.persistence.PositionStore.PaperPositionRow;
 import io.github.signalbot.persistence.TradeQueryStore.OpeningBuy;
@@ -31,7 +32,8 @@ import java.util.Optional;
 
 /**
  * Simulated execution. The ONLY execution path in the service: no real order is
- * ever placed. Cash and fees settle in KZT via the configured FX rate; tax is
+ * ever placed. Cash and fees settle in KZT at the {@link FxConverter} rate, one
+ * snapshot for every amount of a booking and stored on its trade (D-016); tax is
  * accrued in the tax ledger and not deducted from cash. Instrument prices stay in
  * the instrument currency. Fees come from {@link FeeModel}.
  */
@@ -111,9 +113,15 @@ public class PaperWalletImpl implements PaperWallet {
 
     private PaperFill buy(Verdict v, BigDecimal fillPrice, Ccy ccy, Venue venue, Optional<PaperPositionRow> existing,
                           Long executionId) {
+        // A BUY sized on a fresh rate may be confirmed after midnight made it stale; SELLs never ask (D-016).
+        fx.staleReason().ifPresent(reason -> {
+            throw new IllegalStateException(reason);
+        });
+        FxSnapshot rates = fx.snapshot();
+        FxConverter booking = new FxConverter(rates);
         BigDecimal qty = v.quantity();
-        BigDecimal notionalKzt = kzt(fx.toKzt(fillPrice.multiply(qty), ccy));
-        FeeBreakdown fee = feeModel.compute(venue, qty, notionalKzt);
+        BigDecimal notionalKzt = kzt(booking.toKzt(fillPrice.multiply(qty), ccy));
+        FeeBreakdown fee = feeModel.at(booking).compute(venue, qty, notionalKzt);
         cash.adjust(Ccy.KZT, notionalKzt.add(fee.totalKzt()).negate());
 
         Instant now = Instant.now(clock);
@@ -124,7 +132,8 @@ public class PaperWalletImpl implements PaperWallet {
         positions.upsert(updated);
 
         ledger.insertTrade(new TradeRecord(v.symbol(), Action.BUY, qty, fillPrice,
-                fee.totalKzt(), notionalKzt, BigDecimal.ZERO, BigDecimal.ZERO, ccy, v.symbol(), now, executionId));
+                fee.totalKzt(), notionalKzt, BigDecimal.ZERO, BigDecimal.ZERO, ccy, v.symbol(), now, executionId)
+                .bookedAt(rates));
         return new PaperFill(v.symbol(), Action.BUY, qty, fillPrice, fee, BigDecimal.ZERO, BigDecimal.ZERO, now);
     }
 
@@ -133,9 +142,11 @@ public class PaperWalletImpl implements PaperWallet {
         PaperPositionRow pos = existing.orElseThrow(
                 () -> new IllegalStateException("No position to sell for " + v.symbol()));
         BigDecimal qty = v.quantity().min(pos.quantity());
-        BigDecimal notionalKzt = kzt(fx.toKzt(fillPrice.multiply(qty), ccy));
-        FeeBreakdown fee = feeModel.compute(venue, qty, notionalKzt);
-        BigDecimal realizedKzt = kzt(fx.toKzt(fillPrice.subtract(pos.avgEntryPrice()).multiply(qty), ccy));
+        FxSnapshot rates = fx.snapshot();
+        FxConverter booking = new FxConverter(rates);
+        BigDecimal notionalKzt = kzt(booking.toKzt(fillPrice.multiply(qty), ccy));
+        FeeBreakdown fee = feeModel.at(booking).compute(venue, qty, notionalKzt);
+        BigDecimal realizedKzt = kzt(booking.toKzt(fillPrice.subtract(pos.avgEntryPrice()).multiply(qty), ccy));
         BigDecimal taxKzt = realizedKzt.signum() > 0 ? kzt(realizedKzt.multiply(props.taxRate())) : BigDecimal.ZERO;
 
         cash.adjust(Ccy.KZT, notionalKzt.subtract(fee.totalKzt()));
@@ -152,7 +163,8 @@ public class PaperWalletImpl implements PaperWallet {
 
         Instant now = Instant.now(clock);
         long id = ledger.insertTrade(new TradeRecord(v.symbol(), Action.SELL, qty, fillPrice,
-                fee.totalKzt(), notionalKzt, realizedKzt, taxKzt, ccy, v.symbol(), now, executionId));
+                fee.totalKzt(), notionalKzt, realizedKzt, taxKzt, ccy, v.symbol(), now, executionId)
+                .bookedAt(rates));
         resultR.ifPresent(r -> trades.setResultR(executionId, r));
         if (taxKzt.signum() > 0) {
             ledger.accrueTax(id, realizedKzt, taxKzt);
