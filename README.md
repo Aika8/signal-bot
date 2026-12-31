@@ -129,8 +129,9 @@ realised loss larger than 1R. That is recorded, not clipped.
   at the rate in use (next section), not a live rate; every amount of one booking uses the same rate, and the trade
   stores it (`paper_trade.fx_rate`, `fx_date`, `fx_source`). A BUY takes notional + fee from cash; a SELL adds
   notional − fee.
-- **Fee** (`FeeModel`): for a US position `fee-per-share-usd × quantity + fee-per-order-usd` (defaults 0.15 USD
-  per share + 1.00 USD per order, the broker's public tariff without a subscription), converted to KZT at the same rate; for a non-US position
+- **Fee** (`FeeModel`): for a US position `fee-per-share-usd × quantity + fee-per-order-usd` (defaults 0.005 USD
+  per share + 1.00 USD per order; the broker's public tariff without a subscription is 0.15 + 1.00: set
+  `FEE_PER_SHARE_USD=0.15`, as `.env.example` does), converted to KZT at the same rate; for a non-US position
   `fee-rate` (0.1 %) of the KZT notional.
 - **Realized gain** on a SELL: `(fill price − average entry) × quantity`, converted at the SELL's rate for
   both legs, before fees: the currency gain or loss on the held amount is not in it, only in the total value. It is added to the Almaty day's realized P&L.
@@ -140,7 +141,7 @@ realised loss larger than 1R. That is recorded, not clipped.
 
 ### Where the USD/KZT and EUR/KZT rates come from
 
-`FX_SOURCE` ([D-016](DECISIONS.md#d-016--the-usdkzt-rate-comes-from-the-national-bank-and-the-default-fee-is-the-brokers-tariff-2026-12-28)):
+`FX_SOURCE` ([D-016](DECISIONS.md#d-016--the-usdkzt-rate-comes-from-the-national-bank-and-the-fee-is-the-brokers-tariff-2026-12-28)):
 
 - `fixed` (default): the constants `FX_USD_KZT` / `FX_EUR_KZT`. No network, never stale.
 - `nbk` (recommended for real runs): the official rates of the National Bank of Kazakhstan, no key. Read at startup,
@@ -209,8 +210,8 @@ How a verdict becomes a trade is decided in [`DECISIONS.md`](DECISIONS.md):
 - [D-005](DECISIONS.md#d-005--parameters-are-not-tuned-by-hand-pending) — starting values change only through a backtest
 - [D-006](DECISIONS.md#d-006--no-new-buy-just-before-the-companys-earnings-2026-11-26-decided-without-aika) — no new
   BUY within 2 trading days of the company's earnings; **active only once task SB-020 is merged**
-- [D-016](DECISIONS.md#d-016--the-usdkzt-rate-comes-from-the-national-bank-and-the-default-fee-is-the-brokers-tariff-2026-12-28) —
-  the official USD/KZT rate, and the broker's fee as the default
+- [D-016](DECISIONS.md#d-016--the-usdkzt-rate-comes-from-the-national-bank-and-the-fee-is-the-brokers-tariff-2026-12-28) —
+  the official USD/KZT rate, and the broker's fee
 
 ## Increments
 
@@ -235,6 +236,7 @@ Everything is gated by flags in `.env` (copy from `.env.example`). Defaults are
 | `ALPACA_ENABLED=true` + `ALPACA_API_KEY` / `ALPACA_API_SECRET` | Live US price stream + snapshots + market clock |
 | `FINNHUB_ENABLED=true` + `FINNHUB_TOKEN` | Company-news and earnings-calendar polling |
 | `TELEGRAM_ENABLED=true` + `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram bot (`/portfolio`, `/pnl`) and verdict/review push |
+| `FEE_PER_SHARE_USD=0.15` | The broker's public tariff (with the default 1.00 USD per order) instead of 0.005 USD per share |
 | `FX_SOURCE=nbk` | Official USD/KZT and EUR/KZT rates once a day instead of the constants |
 | `EXECUTION_MODE=AUTO` | Fills apply to the **paper** wallet automatically after `auto-fill-delay`, instead of waiting for a Telegram Executed/Skipped confirmation |
 | `AUTONOMOUS=true` | Autonomous paper mode (D-011): the one switch for the unattended loop — see below |

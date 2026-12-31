@@ -55,7 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * "Now" is Monday 28 December 2026, 18:00 in Almaty, the day of the fixture.
  */
 @Testcontainers(disabledWithoutDocker = true)
-@SpringBootTest(properties = "signalbot.fx.source=nbk")
+@SpringBootTest(properties = {"signalbot.fx.source=nbk", "signalbot.paper.fee-per-share-usd=0.15"})
 @Import({PaperWalletIntegrationTest.FakeFeedConfig.class, FxRatesIntegrationTest.FixedClock.class})
 class FxRatesIntegrationTest {
 
