@@ -67,9 +67,10 @@ signalbot:
     guard-snapshot-ms: 30000             # REST exit-guard safety net (ms)
   execution:
     mode: ${EXECUTION_MODE:MANUAL}       # MANUAL (confirm each) or AUTO (auto-fill, unattended testing)
-    timeout: ${EXECUTION_TIMEOUT:PT30M}  # PENDING older than this becomes EXPIRED
+    timeout: ${EXECUTION_TIMEOUT:PT30M}  # PENDING older than this becomes EXPIRED (not an exit in MANUAL)
     auto-fill-delay: PT60S               # AUTO: delay before auto-fill at last price
     sweep-ms: 15000                      # how often the execution sweeper runs
+    exit-reminder: PT10M                 # MANUAL: an unconfirmed stop/trailing exit is prompted again, never expires
   autonomous:
     # D-011: one switch for the unattended paper loop (triggers -> Claude -> AUTO paper fill -> R journal).
     # ON requires CLAUDE_ENABLED=true, DRY_RUN=false and EXECUTION_MODE=AUTO, or startup fails. Never a broker.

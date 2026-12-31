@@ -40,7 +40,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * Confirmation-gated execution. A verdict/exit becomes a PENDING row and a
@@ -80,6 +83,10 @@ public class ExecutionService {
     private final RiskLimitEvaluator riskEvaluator;
     /** The wall clock every "now" of this class is read from. */
     private final Clock clock;
+    /** While the US market is closed, how often a due exit reminder asks the clock again. */
+    private static final Duration CLOSED_RECHECK = Duration.ofMinutes(1);
+    /** Execution id -> when its next exit reminder is due (D-013). In memory: a restart may remind once too often. */
+    private final Map<Long, Instant> nextReminder = new ConcurrentHashMap<>();
 
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
@@ -255,7 +262,9 @@ public class ExecutionService {
     public void sweep() {
         Instant now = Instant.now(clock);
         Boolean usOpen = null; // asked at most once per sweep, and only for a BUY due for the AUTO fill
-        for (ExecutionRow row : store.findPending()) {
+        List<ExecutionRow> pendingRows = store.findPending();
+        nextReminder.keySet().retainAll(pendingRows.stream().map(ExecutionRow::id).collect(Collectors.toSet()));
+        for (ExecutionRow row : pendingRows) {
             Duration age = Duration.between(row.pushedAt(), now);
             boolean autoDue = props.mode() == ExecutionMode.AUTO && age.compareTo(props.autoFillDelay()) >= 0;
             if (autoDue && row.action() == Action.BUY) {
@@ -289,12 +298,65 @@ public class ExecutionService {
                 } else if (result.outcome() != Outcome.FILLED) {
                     LOG.info("AUTO fill of execution {}: {}", row.id(), result.message());
                 }
+            } else if (props.mode() == ExecutionMode.MANUAL && row.source() == ExecutionSource.EXIT
+                    && heldOrUnknown(row.symbol())) {
+                // D-013: the fired guard is gone, so this row is all that protects the shares. It never expires.
+                remindExit(row, age, now);
             } else if (age.compareTo(props.timeout()) >= 0 && store.markExpired(row.id(), now)) {
                 LOG.info("Execution {} EXPIRED ({} {} x{})", row.id(), row.action(), row.symbol(), row.quantity());
-                if (unguardedExit(row)) {
-                    LOG.warn("Exit {} expired: {}", row.id(), unguardedSentence(row.symbol()));
-                }
             }
+        }
+    }
+
+    /**
+     * Prompts again for an unconfirmed protective exit every {@code signalbot.execution.exit-reminder} while the US
+     * market is open (D-013). Outside US hours the operator could not sell, so the reminder waits for the open; a
+     * market clock that is missing or fails counts as open. A failed reminder is logged and tried at the next one.
+     */
+    private void remindExit(ExecutionRow row, Duration age, Instant now) {
+        Instant due = nextReminder.getOrDefault(row.id(), row.pushedAt().plus(props.exitReminder()));
+        if (now.isBefore(due)) {
+            return;
+        }
+        if (usMarketKnownClosed(now)) {
+            nextReminder.put(row.id(), now.plus(CLOSED_RECHECK));
+            return;
+        }
+        nextReminder.put(row.id(), now.plus(props.exitReminder()));
+        LOG.warn("Exit {} not confirmed after {} min: {}", row.id(), age.toMinutes(), unguardedSentence(row.symbol()));
+        try {
+            ExecutionGateway gw = gateway.getIfAvailable();
+            if (gw != null) {
+                PriceSnapshot snapshot = assembler.snapshot(row.symbol());
+                gw.remindExit(row.id(), row.symbol(), row.action(), row.quantity(), row.refPrice(),
+                        snapshot == null ? null : snapshot.last(), age);
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Reminder of exit {} for {} failed: {}", row.id(), row.symbol(), e.toString());
+        }
+    }
+
+    /** As {@link #stillHeld(String)}, but a failed read counts as held: an exit is never dropped on a guess. */
+    private boolean heldOrUnknown(String symbol) {
+        try {
+            return stillHeld(symbol);
+        } catch (RuntimeException e) {
+            LOG.warn("Cannot read the position of {} ({}); its exit stays PENDING", symbol, e.toString());
+            return true;
+        }
+    }
+
+    /** Whether the clock says the US market is closed; {@code false} without a clock or when it fails. */
+    private boolean usMarketKnownClosed(Instant now) {
+        MarketClock market = marketClock == null ? null : marketClock.getIfAvailable();
+        if (market == null) {
+            return false;
+        }
+        try {
+            return !market.isOpen(Venue.US, now);
+        } catch (RuntimeException e) {
+            LOG.warn("Market clock failed ({}); reminding of the unconfirmed exit anyway", e.toString());
+            return false;
         }
     }
 
