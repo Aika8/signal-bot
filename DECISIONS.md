@@ -8,6 +8,27 @@ findings.
 
 ---
 
+## D-019 — The reports show the result after every cost, next to SPY (2026-12-28)
+
+Aika: "Reports must show profit after fees, tax and Claude cost, next to SPY for the same period."
+
+**Decision.** A section computed by code in the daily and weekly reviews, and on demand with `/result`:
+- **Start.** One row, `result_baseline` (V13), written once at the first live run (Claude and Alpaca on, dry run off,
+  paper wallet): the wallet's value, SPY's close of the last completed session and the dollar rate.
+- **Bot** = value now − value at the start − tax accrued − Claude. Fees are out of the cash already, so they are shown
+  but not subtracted twice. Tax is only accrued in `tax_ledger`, so it is subtracted here. Claude counts from its very
+  first call, the choice of the first list included, at today's rate.
+- **SPY** = the same tenge in SPY from the same close, dividends reinvested (Alpaca's `adjustment=all`), at the official
+  rate then and now. Its change in USD is shown next to it, because most of the bot's money may sit in tenge and a move
+  of the dollar would otherwise look like skill or the lack of it. SPY carries no fee and no tax here.
+- A part that cannot be read makes the section "not available", never a number without that part (D-001).
+- **Did the scan help?** From the second scan on, one line compares the proposed, the rejected and the random stocks of
+  the earlier scans with SPY since the day each was listed (prices only, without dividends).
+
+**Undo:** remove `ResultReport` from the two review jobs and `TelegramConfig`; the table can stay.
+
+---
+
 ## D-018 — Claude reviews the shortlist once, and only the operator changes the watchlist (2026-12-28)
 
 Aika: one Claude review of the ~30 stocks with recent news and earnings, pick 10, at most 2 per sector, a one-line reason

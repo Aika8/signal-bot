@@ -216,6 +216,7 @@ Flyway, in `adapters/src/main/resources/db/migration`. An applied migration is n
 | V10 | `fx_rates`: the official rate per currency and day; `paper_trade.fx_rate`, `fx_date`, `fx_source`: the rate a trade was booked with |
 | V11 | `scan_run`, `scan_candidate`, `company_profile`: the market scan's log and its company cache |
 | V12 | `watchlist`: the approved watchlist with its history; `scan_pick`: stocks proposed, rejected and drawn as the control group after each scan |
+| V13 | `result_baseline`: where the comparison with SPY starts (one row) |
 
 ## Decisions
 
@@ -235,6 +236,8 @@ How a verdict becomes a trade is decided in [`DECISIONS.md`](DECISIONS.md):
   its shortlist
 - [D-018](DECISIONS.md#d-018--claude-reviews-the-shortlist-once-and-only-the-operator-changes-the-watchlist-2026-12-28) —
   Claude's review of the shortlist and the approved watchlist
+- [D-019](DECISIONS.md#d-019--the-reports-show-the-result-after-every-cost-next-to-spy-2026-12-28) — the result after fees, tax
+  and Claude, next to SPY
 
 ## Increments
 
@@ -258,7 +261,7 @@ Everything is gated by flags in `.env` (copy from `.env.example`). Defaults are
 | `CLAUDE_ENABLED=true` + `ANTHROPIC_API_KEY` | Enables the Claude decision engine (`claude-opus-5-5`) and the nightly written review |
 | `ALPACA_ENABLED=true` + `ALPACA_API_KEY` / `ALPACA_API_SECRET` | Live US price stream + snapshots + market clock |
 | `FINNHUB_ENABLED=true` + `FINNHUB_TOKEN` | Company-news and earnings-calendar polling |
-| `TELEGRAM_ENABLED=true` + `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram bot (`/portfolio`, `/pnl`, `/scan`, `/watchlist`) and verdict/review push |
+| `TELEGRAM_ENABLED=true` + `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` | Telegram bot (`/portfolio`, `/pnl`, `/scan`, `/watchlist`, `/result`) and verdict/review push |
 | `FEE_PER_SHARE_USD=0.15` | The broker's public tariff (with the default 1.00 USD per order) instead of 0.005 USD per share |
 | `FX_SOURCE=nbk` | Official USD/KZT and EUR/KZT rates once a day instead of the constants |
 | `EXECUTION_MODE=AUTO` | Fills apply to the **paper** wallet automatically after `auto-fill-delay`, instead of waiting for a Telegram Executed/Skipped confirmation |
