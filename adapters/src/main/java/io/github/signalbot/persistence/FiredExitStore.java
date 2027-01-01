@@ -35,6 +35,12 @@ public class FiredExitStore {
                 .update();
     }
 
+    /** Whether an exit of the symbol fired and has no SELL yet. */
+    public boolean waiting(String symbol) {
+        return db.sql("SELECT EXISTS (SELECT 1 FROM fired_exits WHERE symbol = :symbol)").param("symbol", symbol)
+                .query(Boolean.class).single();
+    }
+
     public void delete(String symbol) {
         db.sql("DELETE FROM fired_exits WHERE symbol = :symbol").param("symbol", symbol).update();
     }
