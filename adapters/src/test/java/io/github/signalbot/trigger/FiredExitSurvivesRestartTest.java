@@ -3,14 +3,17 @@ package io.github.signalbot.trigger;
 import io.github.signalbot.application.trigger.ExitGuard;
 import io.github.signalbot.application.trigger.ExitSignal;
 import io.github.signalbot.application.trigger.ExitType;
+import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Ccy;
 import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.model.Position;
 import io.github.signalbot.domain.model.Venue;
+import io.github.signalbot.domain.port.Notifier;
 import io.github.signalbot.domain.port.PortfolioReader;
 import io.github.signalbot.domain.port.SourceFailureException;
 import io.github.signalbot.execution.ExecutionService;
 import io.github.signalbot.execution.ExecutionSource;
+import io.github.signalbot.execution.ExecutionState;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.FiredExitStore;
 import io.github.signalbot.persistence.PositionGuardStore;
@@ -35,6 +38,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -197,5 +201,105 @@ class FiredExitSurvivesRestartTest {
         holds(false);
         start().handler.handle(new ExitSignal("XOM", ExitType.EXIT_STOP, BigDecimal.ONE, BigDecimal.TEN));
         assertThat(stored()).isZero();
+    }
+
+    @Test
+    void anAddOnBuyIsRefusedWhileTheFiredStopHasNoSell() {
+        long buy = executions.insertPending("KO", Action.BUY,
+                ExecutionSource.VERDICT, BigDecimal.ONE, new BigDecimal("85"), null, new BigDecimal("95"),
+                Instant.now());
+        when(portfolio.read()).thenThrow(new SourceFailureException("paper", "no price"));
+        Process process = start();
+        process.handler.handle(STOP);
+
+        assertThat(service.fill(buy, new BigDecimal("95")).state())
+                .isEqualTo(ExecutionState.FAILED);
+
+        assertThat(guards.findAllGuards()).isEmpty();
+        holds(true);
+        process.handler.onTick();
+        assertOneSell();
+    }
+
+    @Test
+    void aTickDuringTheAlertWritesTheExitBeforeItDeletesTheGuard() {
+        when(portfolio.read()).thenThrow(new SourceFailureException("paper", "no price"));
+        boolean[] down = {true};
+        FiredExitStore flaky = new FiredExitStore(db) {
+            @Override
+            public void save(ExitSignal signal, Instant firedAt) {
+                if (down[0]) {
+                    throw new DataAccessResourceFailureException("down");
+                }
+                super.save(signal, firedAt);
+            }
+        };
+        ExitGuardHandler[] handler = new ExitGuardHandler[1];
+        Notifier notifier = mock(Notifier.class);
+        doAnswer(call -> {
+            down[0] = false;
+            handler[0].onTick();
+            return null;
+        }).when(notifier).send(any(), any());
+        @SuppressWarnings("unchecked")
+        ObjectProvider<Notifier> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(notifier);
+        handler[0] = new ExitGuardHandler(portfolio, provider, new ExitGuard(), guards, service, Clock.systemUTC(),
+                flaky);
+
+        handler[0].handle(STOP);
+
+        assertThat(guards.findAllGuards()).isEmpty();
+        assertThat(stored()).isEqualTo(1);
+    }
+
+    @Test
+    void aGuardThatCouldNotBeDeletedDoesNotFireASecondSellAfterARestart() {
+        holds(true);
+        boolean[] down = {true};
+        PositionGuardStore cannotDelete = new PositionGuardStore(db) {
+            @Override
+            public void delete(String symbol) {
+                if (down[0]) {
+                    throw new DataAccessResourceFailureException("down");
+                }
+                super.delete(symbol);
+            }
+        };
+        Process first = new Process(cannotDelete, firedExits, service);
+        first.handler.handle(STOP);
+        assertOneSell();
+
+        assertThat(start().guard.armedSymbols()).isEmpty();
+        assertThat(stored()).isZero();
+
+        guards.upsert("KO", new BigDecimal("96"), null);
+        down[0] = false;
+        first.handler.onTick();
+        assertThat(guards.findAllGuards()).isEmpty();
+    }
+
+    @Test
+    void aRowThatCouldNotBeRemovedIsRemovedOnTheNextTick() {
+        holds(true);
+        boolean[] down = {true};
+        FiredExitStore flaky = new FiredExitStore(db) {
+            @Override
+            public void delete(String symbol) {
+                if (down[0]) {
+                    throw new DataAccessResourceFailureException("down");
+                }
+                super.delete(symbol);
+            }
+        };
+        Process process = new Process(guards, flaky, service);
+        process.handler.handle(STOP);
+        assertThat(firedExits.waiting("KO")).isTrue();
+
+        down[0] = false;
+        process.handler.onTick();
+
+        assertThat(firedExits.waiting("KO")).isFalse();
+        assertOneSell();
     }
 }
