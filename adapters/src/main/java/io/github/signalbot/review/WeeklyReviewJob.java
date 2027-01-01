@@ -4,6 +4,7 @@ import io.github.signalbot.application.review.RHistogram;
 import io.github.signalbot.application.review.WeeklyR;
 import io.github.signalbot.config.TelegramProperties;
 import io.github.signalbot.persistence.TradeQueryStore;
+import io.github.signalbot.result.ResultReport;
 import io.github.signalbot.telegram.SignalBotTelegramBot;
 import io.github.signalbot.telegram.TelegramSender;
 import io.github.signalbot.telegram.TelegramText;
@@ -47,6 +48,8 @@ public class WeeklyReviewJob {
     private final TelegramSender sender;
     private final TelegramProperties telegram;
     private final CronExpression schedule;
+    /** The result next to SPY (D-019); {@code null} = not wired, no such section. */
+    private final ResultReport resultReport;
 
     /** The default schedule, Sunday 20:00 Almaty. */
     static final String DEFAULT_CRON = "0 0 20 * * SUN";
@@ -56,15 +59,23 @@ public class WeeklyReviewJob {
         this(tradeQuery, bot, sender, telegram, DEFAULT_CRON);
     }
 
+    public WeeklyReviewJob(TradeQueryStore tradeQuery, ObjectProvider<SignalBotTelegramBot> bot,
+                           TelegramSender sender, TelegramProperties telegram,
+                           String cron) {
+        this(tradeQuery, bot, sender, telegram, cron, null);
+    }
+
     @Autowired
     public WeeklyReviewJob(TradeQueryStore tradeQuery, ObjectProvider<SignalBotTelegramBot> bot,
                            TelegramSender sender, TelegramProperties telegram,
-                           @Value("${signalbot.trigger.weekly-review-cron:" + DEFAULT_CRON + "}") String cron) {
+                           @Value("${signalbot.trigger.weekly-review-cron:" + DEFAULT_CRON + "}") String cron,
+                           ResultReport resultReport) {
         this.tradeQuery = tradeQuery;
         this.bot = bot;
         this.sender = sender;
         this.telegram = telegram;
         this.schedule = CronExpression.parse(cron);
+        this.resultReport = resultReport;
     }
 
     /** Reviews the week that ends today (scheduled Sunday 20:00 Almaty). */
@@ -116,6 +127,9 @@ public class WeeklyReviewJob {
         if (all.size() < ExpectancySection.MIN_TRADES_TO_JUDGE) {
             sb.append("too few trades to judge (").append(all.size()).append(" of ")
                     .append(ExpectancySection.MIN_TRADES_TO_JUDGE).append(")\n");
+        }
+        if (resultReport != null) {
+            sb.append(resultReport.section());
         }
         return sb.toString();
     }

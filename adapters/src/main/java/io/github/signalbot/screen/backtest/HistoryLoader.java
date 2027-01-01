@@ -3,13 +3,13 @@ package io.github.signalbot.screen.backtest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import io.github.resilience4j.retry.annotation.Retry;
 import io.github.signalbot.backtest.AlpacaAssetsMapper;
 import io.github.signalbot.backtest.HistoryStore;
 import io.github.signalbot.domain.model.DailyBar;
 import io.github.signalbot.domain.port.SourceFailureException;
 import io.github.signalbot.market.AlpacaBarsMapper;
 import io.github.signalbot.market.AlpacaBarsQuery;
+import io.github.signalbot.market.AlpacaMarketRequests;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -81,37 +81,15 @@ public class HistoryLoader {
         }
     }
 
-    /** The two Alpaca calls of the loader; a bean of its own so that {@code @Retry} applies to each request. */
+    /**
+     * The two Alpaca calls of the loader ({@link AlpacaMarketRequests}); a bean of its own so that {@code @Retry}
+     * applies to each request.
+     */
     @Component
-    public static class AlpacaRequests {
-
-        private final RestClient trading;
-        private final RestClient data;
+    public static class AlpacaRequests extends AlpacaMarketRequests {
 
         public AlpacaRequests(RestClient alpacaTradingRestClient, RestClient alpacaDataRestClient) {
-            this.trading = alpacaTradingRestClient;
-            this.data = alpacaDataRestClient;
-        }
-
-        /** {@code GET /v2/assets?status=active&asset_class=us_equity} on the trading API. */
-        @Retry(name = "alpaca")
-        public JsonNode assets() {
-            return trading.get()
-                    .uri(b -> b.path("/v2/assets")
-                            .queryParam("status", "active")
-                            .queryParam("asset_class", "us_equity")
-                            .build())
-                    .retrieve()
-                    .body(JsonNode.class);
-        }
-
-        /** One page of multi-symbol daily bars on the data API. */
-        @Retry(name = "alpaca")
-        public JsonNode bars(AlpacaBarsQuery.MultiSymbol query) {
-            return data.get()
-                    .uri(query::uri)
-                    .retrieve()
-                    .body(JsonNode.class);
+            super(alpacaTradingRestClient, alpacaDataRestClient);
         }
     }
 

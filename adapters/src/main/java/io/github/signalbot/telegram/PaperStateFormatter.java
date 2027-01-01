@@ -3,12 +3,13 @@ package io.github.signalbot.telegram;
 import io.github.signalbot.application.account.AccountSnapshot;
 import io.github.signalbot.domain.model.CashBalance;
 import io.github.signalbot.domain.model.Ccy;
+import io.github.signalbot.domain.model.FxOrigin;
+import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.model.Position;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.Map;
 
 /** Renders a paper-account snapshot as a Telegram message. Pure and testable. */
 @Component
@@ -20,7 +21,7 @@ public class PaperStateFormatter {
         StringBuilder sb = new StringBuilder();
         sb.append("Paper portfolio\n");
         sb.append("Total: ").append(money(snapshot.portfolio().totalValueKzt())).append(" KZT\n");
-        appendConfiguredFx(sb, snapshot.portfolio().fxRates());
+        appendFx(sb, snapshot.portfolio());
 
         if (snapshot.portfolio().positions().isEmpty()) {
             sb.append("\nNo open positions.\n");
@@ -58,13 +59,16 @@ public class PaperStateFormatter {
     }
 
     /**
-     * The USD rate every KZT value above was computed with. It is a fixed config value, not a live quote, so the
-     * line says "configured" (AUTO-20261201-15). No USD rate: no line.
+     * The USD rate every KZT value above was computed with. A fixed config value is not a live quote, so the line
+     * says "configured" (AUTO-20261201-15); an official rate names its source and its day (D-016). No USD rate: no
+     * line.
      */
-    private static void appendConfiguredFx(StringBuilder sb, Map<Ccy, BigDecimal> fxRates) {
-        BigDecimal usd = fxRates == null ? null : fxRates.get(Ccy.USD);
+    private static void appendFx(StringBuilder sb, Portfolio portfolio) {
+        BigDecimal usd = portfolio.fxRates().get(Ccy.USD);
+        FxOrigin origin = portfolio.fxOrigin();
         if (usd != null) {
-            sb.append("FX (configured): 1 USD = ").append(money(usd)).append(" KZT\n");
+            sb.append("FX (").append(origin == null ? "configured" : origin.source() + " " + origin.date())
+                    .append("): 1 USD = ").append(money(usd)).append(" KZT\n");
         }
     }
 
