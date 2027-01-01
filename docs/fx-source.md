@@ -4,7 +4,17 @@ Research note, no code. Written in a cloud run **without network access**: every
 service comes from the agent's own knowledge and is marked **not checked** unless it is verified from this
 repository. Check those facts once, by hand, before the implementation task starts.
 
-## Today
+> **Implemented on 2026-12-28 as D-016** (`DECISIONS.md`); the code and D-016 win where this note differs.
+> Checked on the live site that day: both `rss/rates_all.xml` and `rss/get_rates.cfm?fdate=DD.MM.YYYY` answer without
+> a key, 48 currencies, numbers with a decimal point, `quant` = units (10, 100, 1000 for some currencies), USD 456.73.
+> In `rates_all.xml` every item has its own `pubDate` (`DD.MM.YYYY`); `get_rates.cfm` has one `<date>` for the page
+> and none per item, so `rates_all.xml` is the one read. At 17:55 Almaty on a Monday it still showed that day's rate.
+> Still not checked: what it shows on weekends and holidays, and when tomorrow's rate appears.
+> Differences: good rates are also saved (`fx_rates`), so "no rate ever read" now needs an empty table as well; there
+> is a morning read too; the rate, its date and its source are stored on each `paper_trade`; a BUY confirmed after the
+> rate became stale is refused.
+
+## Before D-016
 
 - `adapters/src/main/resources/application.yml`: `signalbot.fx.usd-kzt: ${FX_USD_KZT:525.0}` and
   `signalbot.fx.eur-kzt: ${FX_EUR_KZT:565.0}`, bound to `FxProperties` (checked).
