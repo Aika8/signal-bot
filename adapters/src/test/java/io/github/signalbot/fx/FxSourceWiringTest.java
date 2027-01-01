@@ -5,6 +5,7 @@ import io.github.signalbot.config.FxConverter;
 import io.github.signalbot.config.FxProperties;
 import io.github.signalbot.config.FxSourceProperties;
 import io.github.signalbot.domain.model.Ccy;
+import io.github.signalbot.persistence.PositionStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,11 @@ class FxSourceWiringTest {
             FxRateStore store = mock(FxRateStore.class);
             when(store.newest(any(), any())).thenReturn(Optional.empty());
             return store;
+        }
+
+        @Bean
+        PositionStore positions() {
+            return mock(PositionStore.class);
         }
 
         @Bean

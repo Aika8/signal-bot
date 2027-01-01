@@ -152,7 +152,7 @@ public class PaperWalletImpl implements PaperWallet {
         cash.adjust(Ccy.KZT, notionalKzt.subtract(fee.totalKzt()));
         Optional<BigDecimal> resultR = executionId == null
                 ? Optional.empty()
-                : resultR(pos, qty, realizedKzt, fee.totalKzt());
+                : resultR(pos, qty, realizedKzt, fee.totalKzt(), rates.rateOf(ccy));
         BigDecimal remaining = pos.quantity().subtract(qty);
         if (remaining.signum() <= 0) {
             positions.delete(pos.secCode());
@@ -180,8 +180,10 @@ public class PaperWalletImpl implements PaperWallet {
      * left out of R statistics rather than given a partial 1R.
      */
     private Optional<BigDecimal> resultR(PaperPositionRow pos, BigDecimal soldQty, BigDecimal realizedKzt,
-                                         BigDecimal sellFeeKzt) {
-        List<OpeningBuy> buys = trades.openingBuys(pos.secCode(), pos.openedAt());
+                                         BigDecimal sellFeeKzt, BigDecimal rate) {
+        // 1R and the BUY fees at the SELL's rate, like the result: R must not move because the tenge did (D-016).
+        List<OpeningBuy> buys = trades.openingBuys(pos.secCode(), pos.openedAt()).stream()
+                .map(b -> b.at(rate)).toList();
         if (buys.isEmpty()) {
             return Optional.empty();
         }

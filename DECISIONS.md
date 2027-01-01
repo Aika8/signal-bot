@@ -22,11 +22,14 @@ after today (Almaty) is ignored until the morning read of that day.
 **2. An old rate blocks only new BUYs.** Older than 5 calendar days by its own date = stale: sizing a BUY is REJECTED
 with the date, and a BUY already waiting for confirmation is not filled either. Exits, SELLs and their bookings always
 use the last good rate. No rate ever (empty table and failed read) = no verdicts (D-001); the constants never step in.
+The bank is then asked every 5 minutes. If positions are held at such a first start, the service refuses to start: their
+stops could not sell without a rate. Once a rate was read, this cannot happen again.
 
 **3. Every trade stores its rate** (`fx_rate`, `fx_date`, `fx_source`); notional, fee, realized gain and tax of one
 booking use that one rate. How realized P&L and tax are computed did not change, and that has a limit worth knowing:
 **realized P&L converts both the purchase and the sale at the SELL's rate**, so what the held amount gained or lost
-because the tenge moved is not in realized P&L, tax or R; it shows only in the total value. Buy and sell at 100 USD while
+because the tenge moved is not in realized P&L, tax or R; it shows only in the total value. For the result in R, the 1R and the fees of the BUYs are converted to the SELL's rate
+too. Buy and sell at 100 USD while
 the rate goes from 450 to 500: realized P&L is 0, yet cash is up 50 KZT per dollar held.
 
 **4. Fee.** The broker's public tariff without a subscription is 1.00 USD per order + 0.15 USD per share. It is set in
