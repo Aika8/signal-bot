@@ -2,6 +2,7 @@ package io.github.signalbot.persistence;
 
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Ccy;
+import io.github.signalbot.fx.FxSnapshot;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -16,7 +17,24 @@ public class LedgerStore {
     public record TradeRecord(
             String secCode, Action action, BigDecimal quantity, BigDecimal fillPrice,
             BigDecimal feeKzt, BigDecimal notionalKzt, BigDecimal realizedGainKzt,
-            BigDecimal taxKzt, Ccy currency, String verdictSymbol, Instant filledAt, Long executionId) {
+            BigDecimal taxKzt, Ccy currency, String verdictSymbol, Instant filledAt, Long executionId,
+            BigDecimal fxRate, LocalDate fxDate, String fxSource) {
+
+        /** Without the rate the trade was booked with: its three columns stay NULL. */
+        public TradeRecord(String secCode, Action action, BigDecimal quantity, BigDecimal fillPrice,
+                           BigDecimal feeKzt, BigDecimal notionalKzt, BigDecimal realizedGainKzt,
+                           BigDecimal taxKzt, Ccy currency, String verdictSymbol, Instant filledAt,
+                           Long executionId) {
+            this(secCode, action, quantity, fillPrice, feeKzt, notionalKzt, realizedGainKzt, taxKzt, currency,
+                    verdictSymbol, filledAt, executionId, null, null, null);
+        }
+
+        /** The same trade with the rate every amount of it was converted at (D-016). */
+        TradeRecord bookedAt(FxSnapshot rates) {
+            return new TradeRecord(secCode, action, quantity, fillPrice, feeKzt, notionalKzt, realizedGainKzt,
+                    taxKzt, currency, verdictSymbol, filledAt, executionId, rates.rateOf(currency), rates.date(),
+                    rates.source());
+        }
     }
 
     private final JdbcClient db;
@@ -29,9 +47,11 @@ public class LedgerStore {
         return db.sql("""
                         INSERT INTO paper_trade
                             (sec_code, action, quantity, fill_price, fee, notional,
-                             realized_gain, tax, currency, verdict_symbol, filled_at, execution_id)
+                             realized_gain, tax, currency, verdict_symbol, filled_at, execution_id,
+                             fx_rate, fx_date, fx_source)
                         VALUES (:sec, :action, :qty, :price, :fee, :notional,
-                                :gain, :tax, :ccy, :verdict, :filledAt, :executionId)
+                                :gain, :tax, :ccy, :verdict, :filledAt, :executionId,
+                                :fxRate, :fxDate, :fxSource)
                         RETURNING id
                         """)
                 .param("sec", t.secCode())
@@ -46,6 +66,9 @@ public class LedgerStore {
                 .param("verdict", t.verdictSymbol())
                 .param("filledAt", java.sql.Timestamp.from(t.filledAt()))
                 .param("executionId", t.executionId(), java.sql.Types.BIGINT)
+                .param("fxRate", t.fxRate(), java.sql.Types.NUMERIC)
+                .param("fxDate", t.fxDate(), java.sql.Types.DATE)
+                .param("fxSource", t.fxSource(), java.sql.Types.VARCHAR)
                 .query(Long.class)
                 .single();
     }

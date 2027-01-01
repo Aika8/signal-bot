@@ -8,6 +8,233 @@ findings.
 
 ---
 
+## D-019 — The reports show the result after every cost, next to SPY (2026-12-28)
+
+Aika: "Reports must show profit after fees, tax and Claude cost, next to SPY for the same period."
+
+**Decision.** A section computed by code in the daily and weekly reviews, and on demand with `/result`:
+- **Start.** One row, `result_baseline` (V13), written once at the first live run (Claude and Alpaca on, dry run off,
+  paper wallet): the wallet's value, SPY's close of the last completed session (today's from 16:20 New York) and the
+  dollar rate, which must not be stale. Until the first trade a changed `PAPER_SEED_KZT` starts it anew. A start that
+  fails is tried every 10 minutes, shown in `/result` and alerted once.
+- **Bot** = value now − value at the start − tax accrued − Claude. Fees are out of the cash already, so they are shown
+  but not subtracted twice. Tax is only accrued in `tax_ledger`, so it is subtracted here. Claude counts from its very
+  first call, the choice of the first list included, at today's rate.
+- **SPY** = the same tenge in SPY from the same close, dividends reinvested (Alpaca's `adjustment=all`), at the official
+  rate then and now. Its change in USD is shown next to it, because most of the bot's money may sit in tenge and a move
+  of the dollar would otherwise look like skill or the lack of it. SPY carries no fee and no tax here.
+- A part that cannot be read makes the section "not available", never a number without that part (D-001).
+- **Did the scan help?** From the second scan on, one line compares the proposed, the rejected and the random stocks with
+  SPY since their scan (prices only, without dividends). The groups are compared inside each scan, then averaged over
+  the scans, so a stock rejected every week does not count every week. A stock that has since fallen out on price or
+  turnover has no price there, and a scan with a group
+  left without prices is left out; how many of each is shown.
+
+**Undo:** remove `ResultReport` from the two review jobs and `TelegramConfig`; the table can stay.
+
+---
+
+## D-018 — Claude reviews the shortlist once, and only the operator changes the watchlist (2026-12-28)
+
+Aika: one Claude review of the ~30 stocks with recent news and earnings, pick 10, at most 2 per sector, a one-line reason
+and the main risk for each, not ranked by recent price growth; she approves the list. Then a weekly scan: at most 2
+replacements, never a stock she holds, each approved by her, everything proposed and rejected is logged.
+
+**Decision.**
+- After every finished scan (`/scan` or Saturday 12:00 Almaty) `PickReview` reads up to 5 headlines of 7 days and the
+  earnings of ±30 days for each stock and asks Claude **one** question, paid from the scan's own cap (D-014).
+- The prompt has **no price change of any period**, so there is no recent growth to rank by; headlines that only report
+  a price move are to be ignored. Text from outside is marked as data (D-009).
+- `PickRules` checks the answer in code: only shortlisted stocks, exactly 10 (fewer only if the sectors do not allow it),
+  at most 2 per sector after the change, no held stock replaced. A broken answer is asked again once, then refused.
+- More than 3 stocks without news or earnings: Claude is not asked at all (D-001).
+- The answer waits in Telegram. The first list is approved as a whole, with a decline button per stock; a weekly change
+  is approved one by one. Each answer is checked again against the list and the positions **of that moment**. A new
+  review expires proposals that were never answered. `/watchlist` shows the list and asks again about what waits.
+- Stored in `scan_pick` (V12): PROPOSED with reason, risk and the operator's answer, REJECTED with a reason, and CONTROL:
+  10 stocks drawn at random from the same shortlist. If the picks do no better than those, the review adds nothing.
+- `WATCHLIST` in the environment, now empty by default, still overrides the approved list. Held symbols are always
+  watched.
+- The price stream is checked every minute, off the scheduler thread, and opened again when the list changed, the
+  connection was lost, or no price came for 5 minutes in market hours. Before, a lost connection stayed lost until a
+  restart. Five failures in a row, lost and silent streams included, are told once.
+- While `WATCHLIST` is set no review is paid for: its result would have no effect.
+- "Held" means held in the paper wallet. With `PORTFOLIO_SOURCE=file` or `private` those positions are not protected
+  from a replacement.
+
+**Not taken:** letting an unanswered proposal pass by itself; asking Claude to score or rank; replacing a stock because
+it fell. **Undo:** set `WATCHLIST`; `SCAN_ENABLED=false` stops both the scan and the review.
+
+---
+
+## D-017 — A weekly scan of the whole market gives a shortlist (2026-12-28)
+
+Aika: replace the default 5-stock watchlist with a scan, reusing the existing screener. This step delivers the
+shortlist and its log only: nothing is traded, no Claude is called and the watchlist does not change (a later step
+reviews the shortlist, asks Aika and switches the list).
+
+**Decision.** Once a week (Saturday 12:00 Almaty, after Friday's close) and on `/scan`, code goes through every US-listed
+common stock (no OTC) and keeps those that meet, in this order, all bounds included:
+
+1. common stock by the Nasdaq symbol file;
+2. at least 30 daily bars, the newest of the last completed session;
+3. price ≥ 10 USD;
+4. average turnover (close × volume, 20 sessions) ≥ 300 million USD a day;
+5. ATR(14) 2–4 % of the price;
+6. one share fits 1R: the live sizing (`StopPolicy` 2 × ATR stop, `BuySizing`, fees, 30 % cap) at the wallet's current
+   total value buys at least one share; the whole wallet counts as free cash;
+7. the sector is known; one listing per company (the one with the larger turnover);
+8. the top 3 by turnover in each of the 11 sectors: about 30, at most 33.
+
+Recent price growth is not looked at anywhere. The thresholds (`signalbot.scan.*`) say what to look at; they are not
+strategy starting values (D-005), and risk, stop and size stay those of the live path.
+
+**What it changes in D-010.** Only the live shortlist: `price <= 250` is replaced by "one share fits 1R", and
+`ADV >= 5M shares` by turnover in USD, which does not favour cheap shares. The backtest's rule R3, its universe and the
+one-off `screen` CLI stay as they are.
+
+**Common stock.** Alpaca's list does not say what a symbol is; Nasdaq Trader's public `nasdaqtraded.txt` flags ETFs and
+test issues, and the security name tells the rest (warrants, rights, units, preferreds, notes, closed-end funds
+including BDCs labelled so, depositary receipts, when-issued lines). Depositary receipts are not common stock and are
+counted separately. The file calls many NYSE receipts "Common Stock" (Novo Nordisk, BP, Toyota) or nothing (TSMC): the
+ones found by hand are listed in `ListingClassifier`; one missing there would pass. New York registry shares (ASML)
+count as common stock.
+
+**Complete data or no shortlist (D-001).** The scan fails with a reason, and makes no shortlist, when a source fails, the
+symbol file is cut or too small, fewer than 90 % of the symbols come back with bars or 80 % with the last session's bar,
+or SPY's newest bar is not of the last session in Alpaca's calendar (so holidays are not mistaken for gaps).
+
+**Sectors** come from Finnhub `/stock/profile2`, only for the stocks that passed the price filters, cached for 90 days.
+Its `finnhubIndustry` is an industry label; `Sector` maps it to 11 sectors. An unmapped label is rejected as "unknown
+sector: …" and named in the message, so the table can be extended. **Not checked live:** the free plan's access to
+`profile2` (a refusal fails the scan and says so) and the exact label spellings.
+
+**Log.** `scan_run` keeps the inputs, thresholds, counts per stage and SPY's close; `scan_candidate` every stock that
+passed price and turnover (and those without usable bars) with its numbers and the reason it stopped. That is what a
+later check "did the scan help" needs; the thousands below price or turnover are only counted.
+
+**It must not disturb the exits.** Spring has one scheduler thread, shared with the exit guard's safety net, so the scan
+runs on a thread of its own, one at a time. It has its own rate limiters (40 of Finnhub's 60 calls a minute, 120 of
+Alpaca's 200) and never uses the live circuit breakers, so a failing scan cannot open them.
+
+**Undo:** `SCAN_ENABLED=false` (the default) switches off the job and `/scan`; the tables can stay.
+
+---
+
+## D-016 — The USD/KZT rate comes from the National Bank, and the fee is the broker's tariff (2026-12-28)
+
+Aika approved the plan. Until now the rate was typed by hand (525 in the config, 456.73 official for 28.12.2026) and
+the default US fee was 0.005 USD per share, far below her broker's public price. Both feed the size of every BUY.
+
+**1. Rate.** With `signalbot.fx.source=nbk` the USD and EUR rates come from the National Bank of Kazakhstan
+(`rss/rates_all.xml`, no key) at startup, in the morning and at 18:00 Almaty, and are saved in `fx_rates` (V10). The
+default stays `fixed`. That feed states a day with every rate; the other one (`get_rates.cfm?fdate=…`) is asked for a
+day and shows one date for the page, which may be the asked one, so an old rate could look fresh. A rate for a day
+after today (Almaty) is ignored until the morning read of that day.
+
+**2. An old rate blocks only new BUYs.** Older than 5 calendar days by its own date = stale: sizing a BUY is REJECTED
+with the date, and a BUY already waiting for confirmation is not filled either. Exits, SELLs and their bookings always
+use the last good rate. No rate ever (empty table and failed read) = no verdicts (D-001); the constants never step in.
+The bank is then asked every 5 minutes. If positions are held at such a first start, the service refuses to start: their
+stops could not sell without a rate. Once a rate was read, this cannot happen again.
+
+**3. Every trade stores its rate** (`fx_rate`, `fx_date`, `fx_source`); notional, fee, realized gain and tax of one
+booking use that one rate. How realized P&L and tax are computed did not change, and that has a limit worth knowing:
+**realized P&L converts both the purchase and the sale at the SELL's rate**, so what the held amount gained or lost
+because the tenge moved is not in realized P&L, tax or R; it shows only in the total value. For the result in R, the 1R and the fees of the BUYs are converted to the SELL's rate
+too. Buy and sell at 100 USD while
+the rate goes from 450 to 500: realized P&L is 0, yet cash is up 50 KZT per dollar held.
+
+**4. Fee.** The broker's public tariff without a subscription is 1.00 USD per order + 0.15 USD per share. It is set in
+the environment, `FEE_PER_SHARE_USD=0.15` (`.env.example` has it); the built-in default stays 0.005, because existing
+integration tests pin their numbers to it and are not edited. `FeeModel` did not change. BUY sizing already subtracts the round-trip fees from 1R, so sizes shrink a
+little; that is the intended effect of an honest fee, not a strategy change. The backtest reads the same setting, so
+runs with 0.15 are dearer than old ones and not comparable with them.
+
+**Not taken:** falling back to the constants or a second source when NBK is down (two silently different rates);
+splitting realized P&L into price and currency parts (a separate decision). **Undo:** `FX_SOURCE=fixed` and
+`FEE_PER_SHARE_USD=0.005` in the environment; the table and columns can stay.
+
+---
+
+## D-015 — News calls Claude only while the US market is open; a HOLD is not pushed (2026-12-28)
+
+Aika: "Call Claude on news only while the US market is open. No messages for HOLD."
+
+- `NewsPoller` asks the market clock first. Closed: no feed call, no trigger, and the `since` mark moves on, so
+  overnight news does not fire at the open. Claude still sees headlines of the last 24 hours in the context of the first
+  trigger of the day; after a weekend the older ones are missing. Clock failing or absent: nothing is polled and the
+  mark stays (closed is the safe guess for a paid call; exits do not depend on it).
+- Only news is limited. The daily earnings check (T3) still runs at its own hour, at most once a day per symbol, and
+  price moves (T1) come only with trades.
+- `signalbot.telegram.hold-messages: false`: a HOLD verdict is written to the log and the `decisions` table, not to
+  Telegram. Rejections, failures and exits are pushed as before.
+
+**Undo:** drop the clock from `NewsPoller`; set `hold-messages: true`.
+
+---
+
+## D-014 — A hard cap on what Claude may cost (2026-12-28)
+
+Aika: at most 1 USD per day for signals, a separate 1 USD for each weekly scan; when a cap is reached, tell her in
+Telegram and stop calling Claude; stops and targets keep working.
+
+**Decision.** `ClaudeClient` is the only place that calls Claude, and every attempt (a retry too) first goes through
+`ClaudeBudget`:
+- **Reserve before the call.** Under a row lock in PostgreSQL the worst case of the call (prompt bytes + 1,000 tokens
+  as input, `max-tokens` as output) is added to everything spent or reserved for the budget. Over the limit → no HTTP
+  call. The spend cannot pass the cap with parallel callers, after a crash or with an unreadable database.
+- **Settle after it** with the answer's real token usage. A 4xx or 529 frees the reservation; a timeout, a broken
+  connection or another 5xx keeps it, because the call may have been billed.
+- **A budget day is a New York calendar date**, so one US session is one budget. A scan's budget is its own key.
+- **0.30 of the daily 1.00 is kept for held symbols.** Other symbols and the nightly review stop at 0.70.
+- **Closed means closed.** A reached limit stays closed until the next day (or until the cap is raised), and one
+  Telegram message says so. Later triggers are only an INFO log line, not "NO VERDICT". Calls still in flight reserve
+  far more than they cost, so when only they are in the way the day does not close: that one trigger fails as
+  "NO VERDICT".
+- The Anthropic SDK's own retries are off. `max-tokens` is 4000, because the thinking counts there too; an answer cut
+  off or declined is a named failure, paid for and not asked again.
+- **Dry run** counts each call it would have made (`DRY_RUN` rows in `claude_calls`) with an estimate: 3 characters
+  per token and 1,200 output tokens.
+
+**Why.** A check after the call can only report an overspend. Reserving the worst case first makes the cap true by
+construction; the price is that the last few cents of a day usually stay unspent.
+
+**Consequences.** Exits never touch Claude, so a spent budget does not affect them. Prices are configuration: an
+enabled model without a price stops the start, and a price change at Anthropic must be copied by hand. The cap covers
+this service only, not other users of the same API key. **Undo:** raise `CLAUDE_SIGNALS_PER_DAY_USD` /
+`CLAUDE_SCAN_USD`; to remove the cap, drop `ClaudeBudget` from `ClaudeClient` (the V9 tables may stay).
+
+---
+
+## D-013 — An unconfirmed stop or trailing exit never expires in MANUAL (2026-12-28)
+
+Aika: "If a stop or target exit is not confirmed, repeat the alert and never let it expire silently."
+
+**Before.** An exit that fires deletes its guard and submits a PENDING SELL. In MANUAL that SELL became EXPIRED after
+`execution.timeout` (30 min) with only a log line, and the shares stayed without a stop.
+
+**Decision.**
+- In MANUAL a PENDING `EXIT` of shares still held never expires. It is prompted again, with the same buttons, the
+  waiting time and the current price, every `signalbot.execution.exit-reminder` (10 min) while the US market is open;
+  outside US hours the reminder waits for the open. A missing or failing market clock counts as open.
+- It expires as before only when the shares are no longer held. VERDICT BUYs and SELLs still expire at the timeout.
+- A fired exit whose SELL could not be submitted (portfolio or database down at that moment) is retried on every guard
+  tick, and the operator is alerted again every 10 minutes while it fails. The exit is
+  written to `fired_exits` (V8) before its guard is deleted and removed once its SELL is submitted, so a restart in
+  between goes on with it. Until then a BUY of the same symbol is refused, as it is while an exit is PENDING: its fill
+  would arm the BUY's own, lower stop and the fired exit would be dropped.
+- An exit that could not be booked (a database error during the fill) stays PENDING while the shares are held, in
+  MANUAL and in AUTO, instead of becoming FAILED: AUTO tries again at the next sweep, and the operator is reminded.
+- The stop check by request, the retry of a fired exit and the sweep run on threads of their own
+  (`SchedulingConfig`), so a slow Claude or news call never delays them.
+- **Skipped** stays the operator's explicit way to keep the shares without a stop.
+
+Exits never call Claude, so no Claude budget can stop them. **Undo:** remove the
+`heldOrUnknown` branch in `ExecutionService.sweep` and `retryUnsubmitted` in `ExitGuardHandler`.
+
+---
+
 ## D-011 — Autonomous paper trading is one switch; real orders stay absent (2026-11-30)
 
 Aika (relayed by the strategy session): she wants, eventually, an autonomous trader — it monitors the market,

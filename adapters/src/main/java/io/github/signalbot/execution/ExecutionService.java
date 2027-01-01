@@ -21,6 +21,7 @@ import io.github.signalbot.execution.ExecutionResult.Outcome;
 import io.github.signalbot.persistence.DailyPnlStore;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
+import io.github.signalbot.persistence.FiredExitStore;
 import io.github.signalbot.persistence.PositionGuardStore;
 import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import io.github.signalbot.persistence.PositionStore;
@@ -40,7 +41,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * Confirmation-gated execution. A verdict/exit becomes a PENDING row and a
@@ -80,6 +84,12 @@ public class ExecutionService {
     private final RiskLimitEvaluator riskEvaluator;
     /** The wall clock every "now" of this class is read from. */
     private final Clock clock;
+    /** D-013: exits that fired and have no SELL yet; {@code null} = not checked. */
+    private final ObjectProvider<FiredExitStore> firedExits;
+    /** While the US market is closed, how often a due exit reminder asks the clock again. */
+    private static final Duration CLOSED_RECHECK = Duration.ofMinutes(1);
+    /** Execution id -> when its next exit reminder is due (D-013). In memory: a restart may remind once too often. */
+    private final Map<Long, Instant> nextReminder = new ConcurrentHashMap<>();
 
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
@@ -129,13 +139,25 @@ public class ExecutionService {
      * As the other constructors, plus the wall clock (the {@code Clock} bean of {@code ClockConfig}): every "now" of
      * this class (push, skip, sweep age, fill, failure stamps, last-price age) is read from it, so tests can fix it.
      */
-    @Autowired
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
                             TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
                             ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock,
                             ObjectProvider<DailyPnlStore> dailyPnl, ObjectProvider<PortfolioReader> portfolioReader,
                             RiskLimitEvaluator riskEvaluator, Clock clock) {
+        this(store, paperWallet, gateway, props, exitGuard, guardStore, triggerEvaluator, assembler, tx, positions,
+                marketClock, dailyPnl, portfolioReader, riskEvaluator, clock, null);
+    }
+
+    /** As the other constructors, plus the fired exits: no BUY while one of its symbol has no SELL (D-013). */
+    @Autowired
+    public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
+                            ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
+                            TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
+                            ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock,
+                            ObjectProvider<DailyPnlStore> dailyPnl, ObjectProvider<PortfolioReader> portfolioReader,
+                            RiskLimitEvaluator riskEvaluator, Clock clock, ObjectProvider<FiredExitStore> firedExits) {
+        this.firedExits = firedExits;
         this.store = store;
         this.paperWallet = paperWallet;
         this.gateway = gateway;
@@ -255,7 +277,9 @@ public class ExecutionService {
     public void sweep() {
         Instant now = Instant.now(clock);
         Boolean usOpen = null; // asked at most once per sweep, and only for a BUY due for the AUTO fill
-        for (ExecutionRow row : store.findPending()) {
+        List<ExecutionRow> pendingRows = store.findPending();
+        nextReminder.keySet().retainAll(pendingRows.stream().map(ExecutionRow::id).collect(Collectors.toSet()));
+        for (ExecutionRow row : pendingRows) {
             Duration age = Duration.between(row.pushedAt(), now);
             boolean autoDue = props.mode() == ExecutionMode.AUTO && age.compareTo(props.autoFillDelay()) >= 0;
             if (autoDue && row.action() == Action.BUY) {
@@ -288,13 +312,69 @@ public class ExecutionService {
                     }
                 } else if (result.outcome() != Outcome.FILLED) {
                     LOG.info("AUTO fill of execution {}: {}", row.id(), result.message());
+                    if (result.exitKept()) {
+                        remindExit(row, age, now);
+                    }
                 }
+            } else if (props.mode() == ExecutionMode.MANUAL && row.source() == ExecutionSource.EXIT
+                    && heldOrUnknown(row.symbol())) {
+                // D-013: the fired guard is gone, so this row is all that protects the shares. It never expires.
+                remindExit(row, age, now);
             } else if (age.compareTo(props.timeout()) >= 0 && store.markExpired(row.id(), now)) {
                 LOG.info("Execution {} EXPIRED ({} {} x{})", row.id(), row.action(), row.symbol(), row.quantity());
-                if (unguardedExit(row)) {
-                    LOG.warn("Exit {} expired: {}", row.id(), unguardedSentence(row.symbol()));
-                }
             }
+        }
+    }
+
+    /**
+     * Prompts again for an unconfirmed protective exit every {@code signalbot.execution.exit-reminder} while the US
+     * market is open (D-013). Outside US hours the operator could not sell, so the reminder waits for the open; a
+     * market clock that is missing or fails counts as open. A failed reminder is logged and tried at the next one.
+     */
+    private void remindExit(ExecutionRow row, Duration age, Instant now) {
+        Instant due = nextReminder.getOrDefault(row.id(), row.pushedAt().plus(props.exitReminder()));
+        if (now.isBefore(due)) {
+            return;
+        }
+        if (usMarketKnownClosed(now)) {
+            nextReminder.put(row.id(), now.plus(CLOSED_RECHECK));
+            return;
+        }
+        nextReminder.put(row.id(), now.plus(props.exitReminder()));
+        LOG.warn("Exit {} not confirmed after {} min: {}", row.id(), age.toMinutes(), unguardedSentence(row.symbol()));
+        try {
+            ExecutionGateway gw = gateway.getIfAvailable();
+            if (gw != null) {
+                PriceSnapshot snapshot = assembler.snapshot(row.symbol());
+                gw.remindExit(row.id(), row.symbol(), row.action(), row.quantity(), row.refPrice(),
+                        snapshot == null ? null : snapshot.last(), age);
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Reminder of exit {} for {} failed: {}", row.id(), row.symbol(), e.toString());
+        }
+    }
+
+    /** As {@link #stillHeld(String)}, but a failed read counts as held: an exit is never dropped on a guess. */
+    private boolean heldOrUnknown(String symbol) {
+        try {
+            return stillHeld(symbol);
+        } catch (RuntimeException e) {
+            LOG.warn("Cannot read the position of {} ({}); its exit stays PENDING", symbol, e.toString());
+            return true;
+        }
+    }
+
+    /** Whether the clock says the US market is closed; {@code false} without a clock or when it fails. */
+    private boolean usMarketKnownClosed(Instant now) {
+        MarketClock market = marketClock == null ? null : marketClock.getIfAvailable();
+        if (market == null) {
+            return false;
+        }
+        try {
+            return !market.isOpen(Venue.US, now);
+        } catch (RuntimeException e) {
+            LOG.warn("Market clock failed ({}); reminding of the unconfirmed exit anyway", e.toString());
+            return false;
         }
     }
 
@@ -338,6 +418,11 @@ public class ExecutionService {
             return fillAtOrBelowStop(row, fillPrice, now);
         }
         if (row.action() == Action.BUY) {
+            // Before the PENDING check: an exit leaves fired_exits only after its SELL is PENDING.
+            if (exitWithoutSell(row)) {
+                return refuseBuy(row, "a protective exit of " + row.symbol()
+                        + " fired and its SELL is being created", now);
+            }
             Optional<ExecutionRow> exit = pendingExitBeforeFill(row);
             if (exit.isPresent()) {
                 return fillWhileExitPending(row, exit.get(), now);
@@ -588,6 +673,24 @@ public class ExecutionService {
     }
 
     /**
+     * Whether an exit of the BUY's symbol fired and has no SELL yet (D-013). Filling the BUY would arm its own, lower
+     * stop for the whole position and the fired exit would be dropped for it.
+     */
+    private boolean exitWithoutSell(ExecutionRow row) {
+        FiredExitStore fired = firedExits == null ? null : firedExits.getIfAvailable();
+        if (fired == null) {
+            return false;
+        }
+        try {
+            return fired.waiting(row.symbol());
+        } catch (RuntimeException e) {
+            LOG.warn("BUY {} (execution {}): cannot read the fired exits before the fill ({}); not checking them",
+                    row.symbol(), row.id(), e.toString());
+            return false;
+        }
+    }
+
+    /**
      * The first PENDING protective exit (an {@link ExecutionSource#EXIT} SELL) of the BUY's symbol, read before the
      * fill; empty when there is none or the read fails (then the fill goes on as before). The fired exit already
      * deleted the stored guard, so {@link StopNeverLowered} would find no kept stop (AUTO-20261211-17).
@@ -685,6 +788,11 @@ public class ExecutionService {
                 ? e.getClass().getSimpleName() : e.getMessage();
         LOG.error("Paper apply failed for execution {} ({} {} x{}): {}", row.id(), row.action(), row.symbol(),
                 row.quantity(), reason, e);
+        if (row.source() == ExecutionSource.EXIT && heldOrUnknown(row.symbol())) {
+            // D-013: its guard is gone, so a FAILED exit would leave the shares without any protection. AUTO tries
+            // again at the next sweep, in MANUAL the operator is prompted again.
+            return new ExecutionResult(row.id(), Outcome.FAILED, ExecutionState.PENDING, null, reason);
+        }
         if (!store.markFailed(row.id(), reason, Instant.now(clock))) {
             return unchanged(row.id(), store.find(row.id()));
         }

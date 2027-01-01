@@ -16,6 +16,14 @@ public class ClaudeConfig {
 
     @Bean
     public AnthropicClient anthropicClient() {
-        return AnthropicOkHttpClient.fromEnv();
+        return withoutRetries(AnthropicOkHttpClient.builder().fromEnv());
+    }
+
+    /**
+     * The SDK repeats a failed request on its own (twice by default) out of sight of the budget. Off: the
+     * {@code claude} retry repeats the whole attempt, reservation included (D-014).
+     */
+    static AnthropicClient withoutRetries(AnthropicOkHttpClient.Builder builder) {
+        return builder.maxRetries(0).build();
     }
 }

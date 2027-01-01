@@ -15,10 +15,15 @@ signalbot:
   fx:
     usd-kzt: ${FX_USD_KZT:525.0}
     eur-kzt: ${FX_EUR_KZT:565.0}
+    # D-016: fixed = the two constants above; nbk = official rates of the National Bank of Kazakhstan, once a day.
+    source: ${FX_SOURCE:fixed}
+    max-age-days: 5                      # nbk: an older rate sizes no new BUY (calendar days, Almaty)
+    nbk-url: https://nationalbank.kz/rss/rates_all.xml
+    nbk-cron: "0 0,30 9,10,18,19 * * *"  # attempts (Almaty); after a good one the rest of that half-day is skipped
   paper:
     seed-kzt: ${PAPER_SEED_KZT:1000000}
     fee-rate: 0.001                      # non-US fallback: 0.1% of notional
-    fee-per-share-usd: ${FEE_PER_SHARE_USD:0.005}
+    fee-per-share-usd: ${FEE_PER_SHARE_USD:0.005}  # the broker's public tariff is 0.15: set it in .env (D-016)
     fee-per-order-usd: ${FEE_PER_ORDER_USD:1.00}
     tax-rate: 0.10
     fill-delay-seconds: 60
@@ -27,13 +32,22 @@ signalbot:
     token: ${TELEGRAM_BOT_TOKEN:}
     username: ${TELEGRAM_BOT_USERNAME:signal_bot}
     chat-id: ${TELEGRAM_CHAT_ID:}
+    hold-messages: false                 # a HOLD is logged and stored, not pushed (D-015)
   claude:
     enabled: ${CLAUDE_ENABLED:false}       # increment 4: off = stay in dry-run
     model: claude-opus-5-5
-    max-tokens: 2000
+    max-tokens: 4000                       # output of one answer: the always-on thinking counts here too
+    budget:                                # D-014: hard caps in USD, enforced in code before every call
+      signals-per-day-usd: ${CLAUDE_SIGNALS_PER_DAY_USD:1.00}   # verdicts + nightly review, per New York day
+      scan-usd: ${CLAUDE_SCAN_USD:1.00}                         # one weekly scan
+      held-reserve-usd: ${CLAUDE_HELD_RESERVE_USD:0.30}         # part of the day kept for symbols you hold
+      dry-run-chars-per-token: 3.0         # dry-run estimate only: prompt characters per token
+      dry-run-output-tokens: 1200          # dry-run estimate only: thinking + JSON of one verdict
+      prices:                              # USD per million tokens; an enabled model without a price stops the start
+        claude-opus-5-5: { input: 4.00, output: 20.00, cache-write: 5.00, cache-read: 0.20 }
   watchlist:
-    # Config-only, max 10 US symbols.
-    symbols: ${WATCHLIST:AAPL,MSFT,NVDA,AMZN,GOOGL}
+    # Empty = the list approved in Telegram after a market scan (D-018). Up to 10 US symbols here override it.
+    symbols: ${WATCHLIST:}
   portfolio:
     source: ${PORTFOLIO_SOURCE:paper}    # paper | file | private
     file: ${PORTFOLIO_FILE:portfolio.yml}
@@ -54,14 +68,15 @@ signalbot:
     price-window-minutes: 15             # T1: within 15 minutes
     debounce-minutes: 10                 # at most one dispatch per symbol per 10 min
     earnings-within-trading-days: 2      # T3: earnings within next 2 trading days
-    news-poll-cron: "0 */5 * * * *"      # every 5 minutes
+    news-poll-cron: "0 */5 * * * *"      # every 5 minutes, only while the US market is open (D-015)
     earnings-poll-cron: "0 0 6 * * *"    # daily at 06:00
     guard-snapshot-ms: 30000             # REST exit-guard safety net (ms)
   execution:
     mode: ${EXECUTION_MODE:MANUAL}       # MANUAL (confirm each) or AUTO (auto-fill, unattended testing)
-    timeout: ${EXECUTION_TIMEOUT:PT30M}  # PENDING older than this becomes EXPIRED
+    timeout: ${EXECUTION_TIMEOUT:PT30M}  # PENDING older than this becomes EXPIRED (not an exit in MANUAL)
     auto-fill-delay: PT60S               # AUTO: delay before auto-fill at last price
     sweep-ms: 15000                      # how often the execution sweeper runs
+    exit-reminder: PT10M                 # MANUAL: an unconfirmed stop/trailing exit is prompted again, never expires
   autonomous:
     # D-011: one switch for the unattended paper loop (triggers -> Claude -> AUTO paper fill -> R journal).
     # ON requires CLAUDE_ENABLED=true, DRY_RUN=false and EXECUTION_MODE=AUTO, or startup fails. Never a broker.
@@ -69,6 +84,22 @@ signalbot:
     track-record-cron: "0 0 */6 * * *"   # liveness + R track-record heartbeat (Almaty)
   risk:
     earnings-blackout-trading-days: 2    # starting value, D-006/D-005; 0 = off
+  scan:
+    # D-017: weekly scan of every US-listed common stock; gives a shortlist;
+    # D-018: then Claude reviews it once and the operator approves the proposals in Telegram.
+    enabled: ${SCAN_ENABLED:false}       # needs ALPACA_ENABLED=true and FINNHUB_ENABLED=true; also switches /scan
+    cron: "0 0 12 * * SAT"               # Almaty; Saturday in New York too (10:00 is its midnight in winter)
+    min-turnover-usd: 300000000          # average of close x volume over 20 sessions
+    min-price-usd: 10
+    min-atr-pct: 2                       # ATR(14) as % of the close, both ends included
+    max-atr-pct: 4
+    per-sector: 3                        # top by turnover in each of the 11 sectors
+    min-returned-share: 0.90             # fewer symbols with bars = partial data, the scan fails
+    min-fresh-share: 0.80                # the same for bars of the last session
+    min-listings: 8000                   # rows of the Nasdaq symbol file (13,295 on 2026-12-29)
+    min-common-stocks: 3000              # common stocks found in both sources (5,125 in the file that day)
+    profile-cache-days: 90               # company name and industry from Finnhub
+    symbol-file-url: https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt
 
 resilience4j:
   retry:
@@ -80,16 +111,30 @@ resilience4j:
       # A malformed Finnhub body (SourceFailureException from the mappers) is not transient: don't burn quota retrying it.
       finnhub:  { max-attempts: 3, wait-duration: 1s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
                   ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }
-      claude:   { max-attempts: 2, wait-duration: 2s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2 }
+      # Two attempts only: the read runs on the scheduler thread, and the job itself tries again 30 minutes later.
+      nbk:      { max-attempts: 2, wait-duration: 1s,
+                  ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }
+      # D-014: a refusal by the budget and an answer already paid for are never asked again.
+      claude:   { max-attempts: 2, wait-duration: 2s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
+                  ignore-exceptions: [ io.github.signalbot.decision.ClaudeBudgetExceededException,
+                                       io.github.signalbot.decision.ClaudeAnswerException ] }
+      nasdaq:   { max-attempts: 3, wait-duration: 2s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
+                  ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }
   circuitbreaker:
     instances:
       telegram: { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
       alpaca:   { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
       finnhub:  { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
-      claude:   { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 60s }
+      nbk:      { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
+      claude:   { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 60s,
+                  ignore-exceptions: [ io.github.signalbot.decision.ClaudeBudgetExceededException,
+                                       io.github.signalbot.decision.ClaudeAnswerException ] }
   ratelimiter:
     instances:
       finnhub:  { limit-for-period: 60, limit-refresh-period: 60s, timeout-duration: 5s }
+      # The market scan waits its turn (D-017): 40 of Finnhub's 60 calls a minute, 120 of Alpaca's 200.
+      finnhub-scan: { limit-for-period: 2, limit-refresh-period: 3s, timeout-duration: 60s }
+      alpaca-scan:  { limit-for-period: 2, limit-refresh-period: 1s, timeout-duration: 60s }
 
 # One-off screener (./gradlew screen). Not used by the worker runtime.
 screen:
