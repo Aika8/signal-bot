@@ -46,8 +46,8 @@ signalbot:
       prices:                              # USD per million tokens; an enabled model without a price stops the start
         claude-opus-5-5: { input: 4.00, output: 20.00, cache-write: 5.00, cache-read: 0.20 }
   watchlist:
-    # Config-only, max 10 US symbols.
-    symbols: ${WATCHLIST:AAPL,MSFT,NVDA,AMZN,GOOGL}
+    # Empty = the list approved in Telegram after a market scan (D-018). Up to 10 US symbols here override it.
+    symbols: ${WATCHLIST:}
   portfolio:
     source: ${PORTFOLIO_SOURCE:paper}    # paper | file | private
     file: ${PORTFOLIO_FILE:portfolio.yml}
@@ -84,6 +84,22 @@ signalbot:
     track-record-cron: "0 0 */6 * * *"   # liveness + R track-record heartbeat (Almaty)
   risk:
     earnings-blackout-trading-days: 2    # starting value, D-006/D-005; 0 = off
+  scan:
+    # D-017: weekly scan of every US-listed common stock; gives a shortlist;
+    # D-018: then Claude reviews it once and the operator approves the proposals in Telegram.
+    enabled: ${SCAN_ENABLED:false}       # needs ALPACA_ENABLED=true and FINNHUB_ENABLED=true; also switches /scan
+    cron: "0 0 12 * * SAT"               # Almaty; Saturday in New York too (10:00 is its midnight in winter)
+    min-turnover-usd: 300000000          # average of close x volume over 20 sessions
+    min-price-usd: 10
+    min-atr-pct: 2                       # ATR(14) as % of the close, both ends included
+    max-atr-pct: 4
+    per-sector: 3                        # top by turnover in each of the 11 sectors
+    min-returned-share: 0.90             # fewer symbols with bars = partial data, the scan fails
+    min-fresh-share: 0.80                # the same for bars of the last session
+    min-listings: 8000                   # rows of the Nasdaq symbol file (13,295 on 2026-12-29)
+    min-common-stocks: 3000              # common stocks found in both sources (5,125 in the file that day)
+    profile-cache-days: 90               # company name and industry from Finnhub
+    symbol-file-url: https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt
 
 resilience4j:
   retry:
@@ -102,6 +118,8 @@ resilience4j:
       claude:   { max-attempts: 2, wait-duration: 2s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
                   ignore-exceptions: [ io.github.signalbot.decision.ClaudeBudgetExceededException,
                                        io.github.signalbot.decision.ClaudeAnswerException ] }
+      nasdaq:   { max-attempts: 3, wait-duration: 2s,    enable-exponential-backoff: true, exponential-backoff-multiplier: 2,
+                  ignore-exceptions: [ io.github.signalbot.domain.port.SourceFailureException ] }
   circuitbreaker:
     instances:
       telegram: { sliding-window-size: 10, failure-rate-threshold: 50, wait-duration-in-open-state: 30s }
@@ -114,6 +132,9 @@ resilience4j:
   ratelimiter:
     instances:
       finnhub:  { limit-for-period: 60, limit-refresh-period: 60s, timeout-duration: 5s }
+      # The market scan waits its turn (D-017): 40 of Finnhub's 60 calls a minute, 120 of Alpaca's 200.
+      finnhub-scan: { limit-for-period: 2, limit-refresh-period: 3s, timeout-duration: 60s }
+      alpaca-scan:  { limit-for-period: 2, limit-refresh-period: 1s, timeout-duration: 60s }
 
 # One-off screener (./gradlew screen). Not used by the worker runtime.
 screen:

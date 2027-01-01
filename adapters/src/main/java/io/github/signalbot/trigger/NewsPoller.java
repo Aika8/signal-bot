@@ -1,7 +1,7 @@
 package io.github.signalbot.trigger;
 
 import io.github.signalbot.application.trigger.TriggerEvaluator;
-import io.github.signalbot.config.WatchlistProperties;
+import io.github.signalbot.config.Watchlist;
 import io.github.signalbot.domain.model.NewsItem;
 import io.github.signalbot.domain.model.Venue;
 import io.github.signalbot.domain.port.MarketClock;
@@ -34,7 +34,7 @@ public class NewsPoller {
     private static final Logger LOG = LoggerFactory.getLogger(NewsPoller.class);
 
     private final ObjectProvider<NewsFeed> newsFeed;
-    private final WatchlistProperties watchlist;
+    private final Watchlist watchlist;
     private final TriggerEvaluator evaluator;
     private final SignalDispatcher dispatcher;
     /** The US market clock; {@code null} = not wired, news is polled at any hour (as before D-015). */
@@ -42,13 +42,13 @@ public class NewsPoller {
     private volatile Instant since = Instant.now();
     private Set<String> previousKeys = new HashSet<>();
 
-    public NewsPoller(ObjectProvider<NewsFeed> newsFeed, WatchlistProperties watchlist,
+    public NewsPoller(ObjectProvider<NewsFeed> newsFeed, Watchlist watchlist,
                       TriggerEvaluator evaluator, SignalDispatcher dispatcher) {
         this(newsFeed, watchlist, evaluator, dispatcher, null);
     }
 
     @Autowired
-    public NewsPoller(ObjectProvider<NewsFeed> newsFeed, WatchlistProperties watchlist,
+    public NewsPoller(ObjectProvider<NewsFeed> newsFeed, Watchlist watchlist,
                       TriggerEvaluator evaluator, SignalDispatcher dispatcher,
                       ObjectProvider<MarketClock> marketClock) {
         this.newsFeed = newsFeed;

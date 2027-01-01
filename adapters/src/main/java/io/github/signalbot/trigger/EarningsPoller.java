@@ -4,7 +4,7 @@ import io.github.signalbot.application.calendar.TradingDays;
 import io.github.signalbot.application.trigger.TriggerEvaluator;
 import io.github.signalbot.config.RiskProperties;
 import io.github.signalbot.config.TriggerProperties;
-import io.github.signalbot.config.WatchlistProperties;
+import io.github.signalbot.config.Watchlist;
 import io.github.signalbot.domain.model.EarningsEvent;
 import io.github.signalbot.domain.model.Position;
 import io.github.signalbot.domain.port.EarningsCalendar;
@@ -40,7 +40,7 @@ public class EarningsPoller {
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
 
     private final ObjectProvider<EarningsCalendar> earningsCalendar;
-    private final WatchlistProperties watchlist;
+    private final Watchlist watchlist;
     private final TriggerProperties props;
     private final TriggerEvaluator evaluator;
     private final SignalDispatcher dispatcher;
@@ -49,7 +49,7 @@ public class EarningsPoller {
     private final Clock clock;
 
     /** Without the blackout (0), without a portfolio and on the system clock: every symbol in the window fires. */
-    public EarningsPoller(ObjectProvider<EarningsCalendar> earningsCalendar, WatchlistProperties watchlist,
+    public EarningsPoller(ObjectProvider<EarningsCalendar> earningsCalendar, Watchlist watchlist,
                           TriggerProperties props, TriggerEvaluator evaluator, SignalDispatcher dispatcher) {
         this(earningsCalendar, watchlist, props, evaluator, dispatcher, RiskProperties.blackoutOff(), null,
                 Clock.systemUTC());
@@ -61,7 +61,7 @@ public class EarningsPoller {
      * @param clock     "today", taken in {@code America/New_York}
      */
     @Autowired
-    public EarningsPoller(ObjectProvider<EarningsCalendar> earningsCalendar, WatchlistProperties watchlist,
+    public EarningsPoller(ObjectProvider<EarningsCalendar> earningsCalendar, Watchlist watchlist,
                           TriggerProperties props, TriggerEvaluator evaluator, SignalDispatcher dispatcher,
                           RiskProperties risk, ObjectProvider<PortfolioReader> portfolio, Clock clock) {
         this.earningsCalendar = earningsCalendar;
