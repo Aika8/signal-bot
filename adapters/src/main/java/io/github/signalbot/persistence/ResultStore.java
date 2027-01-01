@@ -2,12 +2,12 @@ package io.github.signalbot.persistence;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Optional;
 
 /** The start of the comparison with SPY, and the sums the result needs (D-019). */
@@ -19,14 +19,13 @@ public class ResultStore {
     }
 
     /**
-     * How the stocks of one group did against SPY since the scan that listed them.
+     * How the stocks a review proposed, those it rejected and the random ones did against SPY since their scan, in
+     * percentage points.
      *
-     * @param role         PROPOSED, REJECTED or CONTROL
-     * @param counted      stocks with a price in the latest scan
-     * @param missing      stocks without one
-     * @param againstSpy   mean of (stock's change − SPY's change), percentage points; {@code null} when none counted
+     * @param scans   scans counted, each with the same weight
+     * @param missing stocks of those scans without a price in the latest one
      */
-    public record GroupScore(String role, int counted, int missing, BigDecimal againstSpy) {
+    public record GroupScores(int scans, int missing, BigDecimal proposed, BigDecimal rejected, BigDecimal random) {
     }
 
     private final JdbcClient db;
@@ -52,6 +51,13 @@ public class ResultStore {
                 .update() == 1;
     }
 
+    /** Replaces the start; only for a wallet that has never traded. */
+    @Transactional
+    public void restart(Baseline b) {
+        db.sql("DELETE FROM result_baseline").update();
+        start(b);
+    }
+
     /** Whether anything was ever booked in the paper wallet. */
     public boolean anyTrade() {
         return db.sql("SELECT EXISTS (SELECT 1 FROM paper_trade)").query(Boolean.class).single();
@@ -63,29 +69,44 @@ public class ResultStore {
     }
 
     /**
-     * Each reviewed stock's price change from its scan to the latest finished scan, minus SPY's over the same time;
-     * dividends are left out on both sides. A stock split in between would distort its line.
+     * Each group's mean price change from its scan to the latest finished one, minus SPY's over the same time. The
+     * groups are compared inside one scan and then averaged over the scans: a stock that is rejected every week must
+     * not count every week, and a proposal from long ago must not meet a rejection of last week. Only scans with a
+     * price in all three groups count, the last one of a session. Dividends are left out on both sides; a stock split
+     * in between would distort its line. Empty when no scan counts yet.
      */
-    public List<GroupScore> groupScores() {
+    public Optional<GroupScores> groupScores() {
         return db.sql("""
                         WITH latest AS (
                             SELECT id, session_date, spy_close FROM scan_run WHERE status = 'DONE'
-                            ORDER BY session_date DESC, id DESC LIMIT 1)
-                        SELECT p.role,
-                               COUNT(now.close) AS counted,
-                               COUNT(*) - COUNT(now.close) AS missing,
-                               ROUND(AVG((now.close / was.close - latest.spy_close / r.spy_close) * 100), 2) AS score
-                        FROM scan_pick p
-                        JOIN scan_run r ON r.id = p.run_id
-                        JOIN scan_candidate was ON was.run_id = p.run_id AND was.symbol = p.symbol
-                        CROSS JOIN latest
-                        LEFT JOIN scan_candidate now ON now.run_id = latest.id AND now.symbol = p.symbol
-                        WHERE r.session_date < latest.session_date
-                        GROUP BY p.role
-                        ORDER BY CASE p.role WHEN 'PROPOSED' THEN 1 WHEN 'REJECTED' THEN 2 ELSE 3 END
+                            ORDER BY session_date DESC, id DESC LIMIT 1),
+                        reviewed AS (
+                            SELECT DISTINCT ON (r.session_date) r.id, r.spy_close FROM scan_run r CROSS JOIN latest
+                            WHERE r.status = 'DONE' AND r.session_date < latest.session_date
+                              AND EXISTS (SELECT 1 FROM scan_pick p WHERE p.run_id = r.id AND p.role = 'PROPOSED')
+                            ORDER BY r.session_date, r.id DESC),
+                        change AS (
+                            SELECT p.run_id, p.role,
+                                   (now.close / was.close - latest.spy_close / r.spy_close) * 100 AS points
+                            FROM scan_pick p
+                            JOIN reviewed r ON r.id = p.run_id
+                            JOIN scan_candidate was ON was.run_id = p.run_id AND was.symbol = p.symbol
+                            CROSS JOIN latest
+                            LEFT JOIN scan_candidate now ON now.run_id = latest.id AND now.symbol = p.symbol),
+                        per_scan AS (
+                            SELECT COUNT(*) FILTER (WHERE points IS NULL AND role <> 'CONTROL') AS missing,
+                                   AVG(points) FILTER (WHERE role = 'PROPOSED') AS proposed,
+                                   AVG(points) FILTER (WHERE role = 'REJECTED') AS rejected,
+                                   AVG(points) FILTER (WHERE role = 'CONTROL') AS random
+                            FROM change GROUP BY run_id)
+                        SELECT COUNT(*) AS scans, COALESCE(SUM(missing), 0) AS missing,
+                               ROUND(AVG(proposed), 2) AS proposed, ROUND(AVG(rejected), 2) AS rejected,
+                               ROUND(AVG(random), 2) AS random
+                        FROM per_scan
+                        WHERE proposed IS NOT NULL AND rejected IS NOT NULL AND random IS NOT NULL
                         """)
-                .query((rs, i) -> new GroupScore(rs.getString("role"), rs.getInt("counted"), rs.getInt("missing"),
-                        rs.getBigDecimal("score")))
-                .list();
+                .query((rs, i) -> new GroupScores(rs.getInt("scans"), rs.getInt("missing"),
+                        rs.getBigDecimal("proposed"), rs.getBigDecimal("rejected"), rs.getBigDecimal("random")))
+                .optional().filter(g -> g.scans() > 0);
     }
 }

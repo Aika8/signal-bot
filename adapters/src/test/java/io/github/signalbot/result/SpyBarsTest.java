@@ -8,6 +8,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,8 +38,17 @@ class SpyBarsTest {
                 .andRespond(withSuccess(bars(bar("2026-12-30", "688"), bar("2026-12-31", "690.5"),
                         bar("2027-01-04", "700")), MediaType.APPLICATION_JSON));
 
-        assertThat(spy.lastClose(LocalDate.parse("2027-01-04")))
+        assertThat(spy.lastClose(Instant.parse("2027-01-04T21:19:00Z")))
                 .isEqualTo(new SpyBars.Close(LocalDate.parse("2026-12-31"), new BigDecimal("690.5")));
+    }
+
+    @Test
+    void fromTwentyPastFourInNewYorkTodaysSessionCounts() {
+        server.expect(queryParam("adjustment", "raw"))
+                .andRespond(withSuccess(bars(bar("2026-12-31", "690.5"), bar("2027-01-04", "700")),
+                        MediaType.APPLICATION_JSON));
+
+        assertThat(spy.lastClose(Instant.parse("2027-01-04T21:20:00Z")).session()).isEqualTo("2027-01-04");
     }
 
     @Test

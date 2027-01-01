@@ -14,7 +14,9 @@ Aika: "Reports must show profit after fees, tax and Claude cost, next to SPY for
 
 **Decision.** A section computed by code in the daily and weekly reviews, and on demand with `/result`:
 - **Start.** One row, `result_baseline` (V13), written once at the first live run (Claude and Alpaca on, dry run off,
-  paper wallet): the wallet's value, SPY's close of the last completed session and the dollar rate.
+  paper wallet): the wallet's value, SPY's close of the last completed session (today's from 16:20 New York) and the
+  dollar rate, which must not be stale. Until the first trade a changed `PAPER_SEED_KZT` starts it anew. A start that
+  fails is tried every 10 minutes, shown in `/result` and alerted once.
 - **Bot** = value now − value at the start − tax accrued − Claude. Fees are out of the cash already, so they are shown
   but not subtracted twice. Tax is only accrued in `tax_ledger`, so it is subtracted here. Claude counts from its very
   first call, the choice of the first list included, at today's rate.
@@ -22,8 +24,10 @@ Aika: "Reports must show profit after fees, tax and Claude cost, next to SPY for
   rate then and now. Its change in USD is shown next to it, because most of the bot's money may sit in tenge and a move
   of the dollar would otherwise look like skill or the lack of it. SPY carries no fee and no tax here.
 - A part that cannot be read makes the section "not available", never a number without that part (D-001).
-- **Did the scan help?** From the second scan on, one line compares the proposed, the rejected and the random stocks of
-  the earlier scans with SPY since the day each was listed (prices only, without dividends).
+- **Did the scan help?** From the second scan on, one line compares the proposed, the rejected and the random stocks with
+  SPY since their scan (prices only, without dividends). The groups are compared inside each scan, then averaged over
+  the scans, so a stock rejected every week does not count every week. A stock that has since fallen out on price or
+  turnover has no price there; how many is shown.
 
 **Undo:** remove `ResultReport` from the two review jobs and `TelegramConfig`; the table can stay.
 

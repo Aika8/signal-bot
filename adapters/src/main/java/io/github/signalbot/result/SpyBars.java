@@ -13,7 +13,10 @@ import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.util.List;
 
 /** SPY's daily bars from Alpaca for the comparison (D-019). */
@@ -24,6 +27,7 @@ public class SpyBars {
     static final String SYMBOL = "SPY";
     /** Calendar days that surely hold one completed session. */
     private static final int LOOKBACK_DAYS = 10;
+    private static final LocalTime SETTLED = LocalTime.of(16, 20);
 
     /** A completed session and SPY's price at its close. */
     public record Close(LocalDate session, BigDecimal price) {
@@ -37,14 +41,20 @@ public class SpyBars {
         this.mapper = mapper;
     }
 
-    /** The close of the last session before {@code today} (New York), not adjusted for anything. */
+    /**
+     * The close of the last session over at {@code now}, not adjusted for anything. Today's counts from 16:20 New York:
+     * the close plus the 15 minutes the free data lags.
+     */
     @Retry(name = "alpaca")
     @CircuitBreaker(name = "alpaca")
-    public Close lastClose(LocalDate today) {
+    public Close lastClose(Instant now) {
+        ZonedDateTime newYork = now.atZone(AlpacaBarsQuery.NEW_YORK);
+        LocalDate today = newYork.toLocalDate();
+        boolean todayIsOver = !newYork.toLocalTime().isBefore(SETTLED);
         List<DailyBar> bars = bars(today.minusDays(LOOKBACK_DAYS), AlpacaBarsQuery.RAW_ADJUSTMENT).stream()
-                .filter(b -> b.date().isBefore(today)).toList();
+                .filter(b -> b.date().isBefore(today) || todayIsOver && b.date().equals(today)).toList();
         if (bars.isEmpty()) {
-            throw new SourceFailureException("alpaca", "no completed " + SYMBOL + " session before " + today);
+            throw new SourceFailureException("alpaca", "no completed " + SYMBOL + " session as of " + now);
         }
         DailyBar last = bars.get(bars.size() - 1);
         return new Close(last.date(), last.close());
