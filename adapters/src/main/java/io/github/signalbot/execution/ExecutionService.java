@@ -297,6 +297,9 @@ public class ExecutionService {
                     }
                 } else if (result.outcome() != Outcome.FILLED) {
                     LOG.info("AUTO fill of execution {}: {}", row.id(), result.message());
+                    if (result.exitKept()) {
+                        remindExit(row, age, now);
+                    }
                 }
             } else if (props.mode() == ExecutionMode.MANUAL && row.source() == ExecutionSource.EXIT
                     && heldOrUnknown(row.symbol())) {
@@ -747,6 +750,11 @@ public class ExecutionService {
                 ? e.getClass().getSimpleName() : e.getMessage();
         LOG.error("Paper apply failed for execution {} ({} {} x{}): {}", row.id(), row.action(), row.symbol(),
                 row.quantity(), reason, e);
+        if (row.source() == ExecutionSource.EXIT && heldOrUnknown(row.symbol())) {
+            // D-013: its guard is gone, so a FAILED exit would leave the shares without any protection. AUTO tries
+            // again at the next sweep, in MANUAL the operator is prompted again.
+            return new ExecutionResult(row.id(), Outcome.FAILED, ExecutionState.PENDING, null, reason);
+        }
         if (!store.markFailed(row.id(), reason, Instant.now(clock))) {
             return unchanged(row.id(), store.find(row.id()));
         }

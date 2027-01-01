@@ -107,11 +107,16 @@ Aika: "If a stop or target exit is not confirmed, repeat the alert and never let
   outside US hours the reminder waits for the open. A missing or failing market clock counts as open.
 - It expires as before only when the shares are no longer held. VERDICT BUYs and SELLs still expire at the timeout.
 - A fired exit whose SELL could not be submitted (portfolio or database down at that moment) is retried on every guard
-  tick, and the operator is alerted again every 10 minutes while it fails. This is kept in memory: after a restart in
-  that state only the nightly "Held without a stop" line shows it.
+  tick, and the operator is alerted again every 10 minutes while it fails. The exit is
+  written to `fired_exits` (V8) before its guard is deleted and removed once its SELL is submitted, so a restart in
+  between goes on with it.
+- An exit that could not be booked (a database error during the fill) stays PENDING while the shares are held, in
+  MANUAL and in AUTO, instead of becoming FAILED: AUTO tries again at the next sweep, and the operator is reminded.
+- The stop check by request, the retry of a fired exit and the sweep run on threads of their own
+  (`SchedulingConfig`), so a slow Claude or news call never delays them.
 - **Skipped** stays the operator's explicit way to keep the shares without a stop.
 
-Exits never call Claude, so no Claude budget can stop them. AUTO is unchanged. **Undo:** remove the
+Exits never call Claude, so no Claude budget can stop them. **Undo:** remove the
 `heldOrUnknown` branch in `ExecutionService.sweep` and `retryUnsubmitted` in `ExitGuardHandler`.
 
 ---
