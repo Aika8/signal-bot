@@ -20,9 +20,11 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
- * Long-polling Telegram bot: {@code /portfolio}, {@code /pnl}, {@code /journal}, {@code /scan}, and the
+ * Long-polling Telegram bot: {@code /portfolio}, {@code /pnl}, {@code /journal}, {@code /scan},
+ * {@code /watchlist}, {@code /result}, and the
  * execution confirmation flow (Executed/Skipped buttons, then a fill-price reply).
  */
 public class SignalBotTelegramBot extends TelegramLongPollingBot {
@@ -41,6 +43,10 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     private final JournalCommand journal;
     /** Null until {@link #enableScan}: {@code /scan} is then ignored like any unknown text. */
     private volatile ScanCommand scan;
+    /** Null until {@link #enableWatchlist}: {@code /watchlist} is then ignored like any unknown text. */
+    private volatile WatchlistChat watchlist;
+    /** Null until {@link #enableResult}: {@code /result} is then ignored like any unknown text. */
+    private volatile Supplier<String> result;
     /** The only chat the bot acts for ({@code signalbot.telegram.chat-id}); blank means none. Used only when guarded. */
     private final String allowedChatId;
     /** False only for the package-private test constructors (the private "unguarded" marker). */
@@ -98,6 +104,16 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
     /** Gives the bot the {@code /scan} command; called once, before the bot is registered. */
     public void enableScan(ScanCommand scanCommand) {
         this.scan = scanCommand;
+    }
+
+    /** Gives the bot {@code /watchlist} and the buttons of proposed stocks; called once, before it is registered. */
+    public void enableWatchlist(WatchlistChat watchlistChat) {
+        this.watchlist = watchlistChat;
+    }
+
+    /** Gives the bot {@code /result}, the result next to SPY; called once, before the bot is registered. */
+    public void enableResult(Supplier<String> resultSection) {
+        this.result = resultSection;
     }
 
     @Override
@@ -167,6 +183,16 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
                 case ScanCommand.COMMAND -> {
                     if (scan != null) {
                         sender.send(this, chatId, scan.start(later -> sendLater(chatId, later)));
+                    }
+                }
+                case WatchlistChat.COMMAND -> {
+                    if (watchlist != null) {
+                        sender.send(this, chatId, watchlist.status());
+                    }
+                }
+                case "/result" -> {
+                    if (result != null) {
+                        sender.send(this, chatId, result.get());
                     }
                 }
                 default -> { /* ignore */ }
@@ -259,6 +285,16 @@ public class SignalBotTelegramBot extends TelegramLongPollingBot {
         String chatId = query.getMessage().getChatId().toString();
         String data = query.getData();
         execute(AnswerCallbackQuery.builder().callbackQueryId(query.getId()).build());
+        if (data.startsWith(WatchlistChat.CALLBACK)) {
+            try {
+                if (watchlist != null) {
+                    sender.send(this, chatId, watchlist.answer(data));
+                }
+            } catch (RuntimeException e) {
+                replyInternalError(chatId, "watchlist", e);
+            }
+            return;
+        }
         String action = data.startsWith("exec:SKIP:") ? "skip" : "fill";
         try {
             long executionId = Long.parseLong(data.substring(data.lastIndexOf(':') + 1));

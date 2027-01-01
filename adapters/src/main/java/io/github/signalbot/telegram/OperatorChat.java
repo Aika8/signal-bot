@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 
 import java.util.List;
 
@@ -25,6 +26,11 @@ public class OperatorChat {
     }
 
     public void send(String text) {
+        send(text, null);
+    }
+
+    /** With buttons under the last part of the text; {@code null} = none. */
+    public void send(String text, InlineKeyboardMarkup buttons) {
         SignalBotTelegramBot activeBot = bot.getIfAvailable();
         if (activeBot == null || telegram.chatId() == null || telegram.chatId().isBlank()) {
             LOG.info("Not pushed (no Telegram chat):\n{}", text);
@@ -33,7 +39,11 @@ public class OperatorChat {
         List<String> parts = TelegramText.split(text);
         for (int i = 0; i < parts.size(); i++) {
             try {
-                sender.send(activeBot, telegram.chatId(), parts.get(i));
+                if (buttons != null && i == parts.size() - 1) {
+                    sender.sendMarkup(activeBot, telegram.chatId(), parts.get(i), buttons);
+                } else {
+                    sender.send(activeBot, telegram.chatId(), parts.get(i));
+                }
             } catch (Exception e) {
                 LOG.warn("Failed to push part {}/{}: {}; the remaining parts are not sent", i + 1, parts.size(),
                         e.getMessage());

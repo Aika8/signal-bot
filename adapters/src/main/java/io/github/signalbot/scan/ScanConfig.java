@@ -6,11 +6,18 @@ import io.github.signalbot.config.AlpacaProperties;
 import io.github.signalbot.config.FinnhubProperties;
 import io.github.signalbot.config.FxConverter;
 import io.github.signalbot.config.ScanProperties;
+import io.github.signalbot.config.WatchlistProperties;
+import io.github.signalbot.decision.ClaudeClient;
 import io.github.signalbot.domain.port.PortfolioReader;
+import io.github.signalbot.news.FinnhubNewsMapper;
 import io.github.signalbot.persistence.CompanyProfileStore;
 import io.github.signalbot.persistence.FeeModel;
+import io.github.signalbot.persistence.PickStore;
+import io.github.signalbot.persistence.PositionStore;
 import io.github.signalbot.persistence.ScanStore;
+import io.github.signalbot.persistence.WatchlistStore;
 import io.github.signalbot.telegram.OperatorChat;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.ClientHttpRequestFactorySettings;
@@ -79,8 +86,23 @@ public class ScanConfig {
     }
 
     @Bean
-    public ScanLauncher scanLauncher(MarketScan scan) {
-        return new ScanLauncher(scan);
+    public FinnhubDossierClient finnhubDossierClient(RestClient finnhubRestClient, FinnhubProperties finnhub,
+                                                     RateLimiterRegistry limiters, FinnhubNewsMapper newsMapper) {
+        return new FinnhubDossierClient(withTimeouts(finnhubRestClient), finnhub.token(), limiters, newsMapper);
+    }
+
+    @Bean
+    public PickReview pickReview(ObjectProvider<ClaudeClient> claude, FinnhubDossierClient finnhub, PickStore picks,
+                                 WatchlistStore watchlist, PositionStore positions, PickReview.Prompter prompter,
+                                 Clock clock, WatchlistProperties configured) {
+        ClaudeClient client = claude.getIfAvailable();
+        return new PickReview(client == null ? null : client::complete, finnhub, picks, watchlist, positions, prompter,
+                clock, configured);
+    }
+
+    @Bean
+    public ScanLauncher scanLauncher(MarketScan scan, PickReview review) {
+        return new ScanLauncher(scan, review::review);
     }
 
     @Bean

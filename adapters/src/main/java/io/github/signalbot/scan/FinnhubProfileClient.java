@@ -23,8 +23,6 @@ import java.util.Optional;
 public class FinnhubProfileClient {
 
     static final String SOURCE = "finnhub/stock-profile2";
-    /** Attempts of 5 seconds each (the shared limiter's wait): two minutes, twice its refresh period. */
-    private static final int SHARED_PERMIT_ATTEMPTS = 24;
 
     private final RestClient finnhub;
     private final String token;
@@ -40,7 +38,7 @@ public class FinnhubProfileClient {
     @RateLimiter(name = "finnhub-scan")
     @Retry(name = "finnhub")
     public Optional<CompanyProfile> profile(String symbol) {
-        waitForSharedPermit();
+        FinnhubPermits.await(limiters, SOURCE);
         JsonNode body;
         try {
             // The token goes in a header, so it cannot end up in an error message with the URL.
@@ -64,19 +62,6 @@ public class FinnhubProfileClient {
         }
         return Optional.of(new CompanyProfile(symbol, name, body.path("finnhubIndustry").asText(""),
                 body.path("country").asText("")));
-    }
-
-    private void waitForSharedPermit() {
-        io.github.resilience4j.ratelimiter.RateLimiter shared = limiters.rateLimiter("finnhub");
-        for (int i = 0; i < SHARED_PERMIT_ATTEMPTS; i++) {
-            if (shared.acquirePermission()) {
-                return;
-            }
-            if (Thread.currentThread().isInterrupted()) {
-                break;
-            }
-        }
-        throw new SourceFailureException(SOURCE, "no free Finnhub call for two minutes");
     }
 
     private static SourceFailureException noAccess(String answer) {

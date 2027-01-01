@@ -46,8 +46,8 @@ signalbot:
       prices:                              # USD per million tokens; an enabled model without a price stops the start
         claude-opus-5-5: { input: 4.00, output: 20.00, cache-write: 5.00, cache-read: 0.20 }
   watchlist:
-    # Config-only, max 10 US symbols.
-    symbols: ${WATCHLIST:AAPL,MSFT,NVDA,AMZN,GOOGL}
+    # Empty = the list approved in Telegram after a market scan (D-018). Up to 10 US symbols here override it.
+    symbols: ${WATCHLIST:}
   portfolio:
     source: ${PORTFOLIO_SOURCE:paper}    # paper | file | private
     file: ${PORTFOLIO_FILE:portfolio.yml}
@@ -85,7 +85,8 @@ signalbot:
   risk:
     earnings-blackout-trading-days: 2    # starting value, D-006/D-005; 0 = off
   scan:
-    # D-017: weekly scan of every US-listed common stock; gives a shortlist, changes no watchlist and calls no Claude.
+    # D-017: weekly scan of every US-listed common stock; gives a shortlist;
+    # D-018: then Claude reviews it once and the operator approves the proposals in Telegram.
     enabled: ${SCAN_ENABLED:false}       # needs ALPACA_ENABLED=true and FINNHUB_ENABLED=true; also switches /scan
     cron: "0 0 12 * * SAT"               # Almaty; Saturday in New York too (10:00 is its midnight in winter)
     min-turnover-usd: 300000000          # average of close x volume over 20 sessions

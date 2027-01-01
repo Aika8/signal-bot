@@ -7,6 +7,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -19,6 +20,7 @@ public class ScanLauncher implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(ScanLauncher.class);
 
     private final MarketScan scan;
+    private final BiConsumer<ScanRun, Consumer<String>> afterDone;
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(0, 1, 1, TimeUnit.MINUTES,
             new SynchronousQueue<>(), task -> {
                 Thread thread = new Thread(task, "market-scan");
@@ -26,33 +28,52 @@ public class ScanLauncher implements AutoCloseable {
                 return thread;
             });
 
+    /** Without a review: the shortlist is the end. */
     public ScanLauncher(MarketScan scan) {
+        this(scan, (run, messages) -> { });
+    }
+
+    /** @param afterDone runs on the scan's thread after the message of a finished scan; not called after a failed one */
+    public ScanLauncher(MarketScan scan, BiConsumer<ScanRun, Consumer<String>> afterDone) {
         this.scan = scan;
+        this.afterDone = afterDone;
     }
 
     /**
      * Starts a scan and returns at once.
      *
      * @param progress gets short lines while the scan runs; its failure never stops the scan
-     * @param result   gets the final message, whatever happened
+     * @param result   gets the final message, whatever happened, and those of the review after it
      * @return false when a scan is already running; nothing was started then
      */
     public boolean start(ScanTrigger trigger, Consumer<String> progress, Consumer<String> result) {
         try {
-            executor.execute(() -> deliver(result, runAndDescribe(trigger, line -> deliver(progress, line))));
+            executor.execute(() -> runAll(trigger, line -> deliver(progress, line), text -> deliver(result, text)));
             return true;
         } catch (RejectedExecutionException e) {
             return false;
         }
     }
 
-    private String runAndDescribe(ScanTrigger trigger, Consumer<String> progress) {
+    private void runAll(ScanTrigger trigger, Consumer<String> progress, Consumer<String> result) {
+        ScanRun run;
         try {
-            return ScanMessage.format(scan.run(trigger, progress));
+            run = scan.run(trigger, progress);
+            result.accept(ScanMessage.format(run));
         } catch (RuntimeException e) {
             LOG.error("Market scan could not be run or recorded", e);
-            return "Market scan FAILED: " + (e instanceof MarketScan.AlreadyRunningException ? e.getMessage()
-                    : MarketScan.reason(e));
+            result.accept("Market scan FAILED: " + (e instanceof MarketScan.AlreadyRunningException ? e.getMessage()
+                    : MarketScan.reason(e)));
+            return;
+        }
+        if (run.status() != ScanStatus.DONE) {
+            return;
+        }
+        try {
+            afterDone.accept(run, result);
+        } catch (RuntimeException e) {
+            LOG.error("The review of market scan {} failed", run.key(), e);
+            result.accept("Stock review FAILED: " + MarketScan.reason(e) + "\nThe watchlist did not change.");
         }
     }
 
