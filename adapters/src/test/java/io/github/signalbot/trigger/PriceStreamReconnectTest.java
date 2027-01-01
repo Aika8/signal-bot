@@ -29,7 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -73,7 +75,15 @@ class PriceStreamReconnectTest {
 
     private final FakeFeed feed = new FakeFeed();
     private final MarketClock market = mock(MarketClock.class);
-    private final Notifier notifier = mock(Notifier.class);
+    private final Notifier notifier = notifier();
+
+    /** A channel that always gets the message out through {@code alert}. */
+    private static Notifier notifier() {
+        Notifier n = mock(Notifier.class);
+        when(n.deliver(any(), any())).thenCallRealMethod();
+        return n;
+    }
+
     private final TriggerEvaluator evaluator = mock(TriggerEvaluator.class);
     private List<String> watched = List.of("AAPL");
     private Instant now = Instant.parse("2027-01-04T15:00:00Z");
@@ -212,5 +222,52 @@ class PriceStreamReconnectTest {
             runner.check();
         }
         verify(notifier, times(1)).alert(eq("Price stream"), contains("is down"));
+    }
+
+    /** One minute passes and the stream is checked. */
+    private void minutes(int count) {
+        for (int i = 0; i < count; i++) {
+            now = now.plus(Duration.ofMinutes(1));
+            runner.check();
+        }
+    }
+
+    @Test
+    void theCloseOfTheMarketDoesNotProveThatASilentStreamWorks() {
+        when(evaluator.onPriceTick(any(), any(), any())).thenReturn(Optional.empty());
+        marketOpen(true);
+        runner.check();
+        minutes(30);
+        verify(notifier, times(1)).alert(eq("Price stream"), contains("is down"));
+
+        marketOpen(false);
+        minutes(10);
+        verify(notifier, never()).alert("Price stream", "works again");
+
+        feed.onTick.accept(new PriceTick("AAPL", BigDecimal.TEN, now));
+        minutes(1);
+        verify(notifier, times(1)).alert("Price stream", "works again");
+    }
+
+    @Test
+    void silenceIsNoticedInRegularHoursWhenTheMarketClockFails() {
+        when(market.isOpen(any(), any())).thenThrow(new IllegalStateException("clock down"));
+        runner.check();
+
+        minutes(30);
+
+        verify(notifier, times(1)).alert(eq("Price stream"), contains("is down"));
+    }
+
+    @Test
+    void anAlertThatDidNotGoOutIsSentAgain() {
+        doReturn(false, false, true).when(notifier).deliver(any(), any());
+        feed.down = true;
+
+        for (int i = 0; i < 12; i++) {
+            runner.check();
+        }
+
+        verify(notifier, times(3)).deliver(eq("Price stream"), contains("is down"));
     }
 }

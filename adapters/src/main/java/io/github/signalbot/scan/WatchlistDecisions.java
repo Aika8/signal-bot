@@ -103,7 +103,7 @@ public class WatchlistDecisions {
         }
         if (list.stream().filter(w -> w.sector().equals(p.sector())).count() >= PickRules.MAX_PER_SECTOR) {
             return Optional.of("The watchlist already has " + PickRules.MAX_PER_SECTOR + " stocks of that sector; "
-                    + p.symbol() + " was not added.");
+                    + p.symbol() + " was not added. The proposal stays open until the sector has room.");
         }
         return Optional.empty();
     }
