@@ -1,6 +1,7 @@
 package io.github.signalbot.trigger;
 
 import io.github.signalbot.application.trigger.ExitGuard;
+import io.github.signalbot.config.SchedulingConfig;
 import io.github.signalbot.domain.model.PriceSnapshot;
 import io.github.signalbot.domain.port.Notifier;
 import org.slf4j.Logger;
@@ -49,7 +50,7 @@ public class SnapshotGuardPoller {
         this.notifier = notifier;
     }
 
-    @Scheduled(fixedDelayString = "${signalbot.trigger.guard-snapshot-ms:30000}")
+    @Scheduled(fixedDelayString = "${signalbot.trigger.guard-snapshot-ms:30000}", scheduler = SchedulingConfig.EXITS)
     public void poll() {
         Set<String> armed = exitGuard.armedSymbols();
         alerted.retainAll(armed);

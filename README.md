@@ -185,7 +185,7 @@ the price cap is `screen.max-price`. It makes live calls, so it needs the Alpaca
 
 ## Market scan (`/scan`)
 
-With `SCAN_ENABLED=true` the worker scans every US-listed common stock once a week (Saturday 10:00 Almaty) and whenever
+With `SCAN_ENABLED=true` the worker scans every US-listed common stock once a week (Saturday 12:00 Almaty) and whenever
 the operator sends `/scan`, and answers with how many stocks stopped at each step and a shortlist by sector: turnover
 ≥ 300M USD a day, price ≥ 10 USD, ATR 2–4 %, one share fits 1R of the current wallet, top 3 by turnover in each of 11
 sectors ([D-017](DECISIONS.md#d-017--a-weekly-scan-of-the-whole-market-gives-a-shortlist-2026-12-28)).
@@ -212,6 +212,7 @@ Flyway, in `adapters/src/main/resources/db/migration`. An applied migration is n
 | V5 | Fee breakdown on each execution |
 | V6 | `paper_trade.execution_id` with a unique index (idempotent fills) |
 | V7 | ATR sizing (stop source, Claude's stop, ATR, risk per share, 1R, Claude's quantity, suggested limit), trailing state on `position_guards`, `paper_trade.result_r` (result in R) |
+| V8 | `fired_exits`: a fired stop or trailing exit until its SELL is submitted, so a restart does not lose it |
 | V9 | `claude_calls`: every Claude attempt with its reserved and real cost; `claude_budgets`: the lock and state of each cap |
 | V10 | `fx_rates`: the official rate per currency and day; `paper_trade.fx_rate`, `fx_date`, `fx_source`: the rate a trade was booked with |
 | V11 | `scan_run`, `scan_candidate`, `company_profile`: the market scan's log and its company cache |

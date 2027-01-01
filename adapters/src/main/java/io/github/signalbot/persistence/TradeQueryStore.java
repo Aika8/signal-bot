@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +20,21 @@ public class TradeQueryStore {
      * A BUY trade of the position that is open now, with its execution's 1R and total fee (null when the trade
      * was booked outside the execution flow, or the execution has no such value).
      */
-    public record OpeningBuy(BigDecimal quantity, BigDecimal riskKzt, BigDecimal feeTotalKzt) {
+    public record OpeningBuy(BigDecimal quantity, BigDecimal riskKzt, BigDecimal feeTotalKzt, BigDecimal fxRate) {
+
+        /** A BUY whose rate is not known. */
+        public OpeningBuy(BigDecimal quantity, BigDecimal riskKzt, BigDecimal feeTotalKzt) {
+            this(quantity, riskKzt, feeTotalKzt, null);
+        }
+
+        /** The same BUY with its KZT amounts at {@code rate}; unchanged when its own rate is not known or the same. */
+        OpeningBuy at(BigDecimal rate) {
+            if (fxRate == null || riskKzt == null || feeTotalKzt == null || fxRate.compareTo(rate) == 0) {
+                return this;
+            }
+            return new OpeningBuy(quantity, riskKzt.multiply(rate).divide(fxRate, 4, RoundingMode.HALF_UP),
+                    feeTotalKzt.multiply(rate).divide(fxRate, 4, RoundingMode.HALF_UP), rate);
+        }
     }
 
     private final JdbcClient db;
@@ -64,7 +79,7 @@ public class TradeQueryStore {
      */
     public List<OpeningBuy> openingBuys(String symbol, Instant openedAt) {
         return db.sql("""
-                        SELECT t.quantity, e.risk_kzt, e.fee_total
+                        SELECT t.quantity, e.risk_kzt, e.fee_total, t.fx_rate
                         FROM paper_trade t LEFT JOIN executions e ON e.id = t.execution_id
                         WHERE t.sec_code = :symbol AND t.action = 'BUY' AND t.filled_at >= :openedAt
                         ORDER BY t.filled_at
@@ -72,7 +87,7 @@ public class TradeQueryStore {
                 .param("symbol", symbol)
                 .param("openedAt", java.sql.Timestamp.from(openedAt))
                 .query((rs, i) -> new OpeningBuy(rs.getBigDecimal("quantity"), rs.getBigDecimal("risk_kzt"),
-                        rs.getBigDecimal("fee_total")))
+                        rs.getBigDecimal("fee_total"), rs.getBigDecimal("fx_rate")))
                 .list();
     }
 

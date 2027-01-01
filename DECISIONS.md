@@ -47,7 +47,7 @@ Aika: replace the default 5-stock watchlist with a scan, reusing the existing sc
 shortlist and its log only: nothing is traded, no Claude is called and the watchlist does not change (a later step
 reviews the shortlist, asks Aika and switches the list).
 
-**Decision.** Once a week (Saturday 10:00 Almaty, after Friday's close) and on `/scan`, code goes through every US-listed
+**Decision.** Once a week (Saturday 12:00 Almaty, after Friday's close) and on `/scan`, code goes through every US-listed
 common stock (no OTC) and keeps those that meet, in this order, all bounds included:
 
 1. common stock by the Nasdaq symbol file;
@@ -109,11 +109,14 @@ after today (Almaty) is ignored until the morning read of that day.
 **2. An old rate blocks only new BUYs.** Older than 5 calendar days by its own date = stale: sizing a BUY is REJECTED
 with the date, and a BUY already waiting for confirmation is not filled either. Exits, SELLs and their bookings always
 use the last good rate. No rate ever (empty table and failed read) = no verdicts (D-001); the constants never step in.
+The bank is then asked every 5 minutes. If positions are held at such a first start, the service refuses to start: their
+stops could not sell without a rate. Once a rate was read, this cannot happen again.
 
 **3. Every trade stores its rate** (`fx_rate`, `fx_date`, `fx_source`); notional, fee, realized gain and tax of one
 booking use that one rate. How realized P&L and tax are computed did not change, and that has a limit worth knowing:
 **realized P&L converts both the purchase and the sale at the SELL's rate**, so what the held amount gained or lost
-because the tenge moved is not in realized P&L, tax or R; it shows only in the total value. Buy and sell at 100 USD while
+because the tenge moved is not in realized P&L, tax or R; it shows only in the total value. For the result in R, the 1R and the fees of the BUYs are converted to the SELL's rate
+too. Buy and sell at 100 USD while
 the rate goes from 450 to 500: realized P&L is 0, yet cash is up 50 KZT per dollar held.
 
 **4. Fee.** The broker's public tariff without a subscription is 1.00 USD per order + 0.15 USD per share. It is set in
@@ -191,11 +194,16 @@ Aika: "If a stop or target exit is not confirmed, repeat the alert and never let
   outside US hours the reminder waits for the open. A missing or failing market clock counts as open.
 - It expires as before only when the shares are no longer held. VERDICT BUYs and SELLs still expire at the timeout.
 - A fired exit whose SELL could not be submitted (portfolio or database down at that moment) is retried on every guard
-  tick, and the operator is alerted again every 10 minutes while it fails. This is kept in memory: after a restart in
-  that state only the nightly "Held without a stop" line shows it.
+  tick, and the operator is alerted again every 10 minutes while it fails. The exit is
+  written to `fired_exits` (V8) before its guard is deleted and removed once its SELL is submitted, so a restart in
+  between goes on with it.
+- An exit that could not be booked (a database error during the fill) stays PENDING while the shares are held, in
+  MANUAL and in AUTO, instead of becoming FAILED: AUTO tries again at the next sweep, and the operator is reminded.
+- The stop check by request, the retry of a fired exit and the sweep run on threads of their own
+  (`SchedulingConfig`), so a slow Claude or news call never delays them.
 - **Skipped** stays the operator's explicit way to keep the shares without a stop.
 
-Exits never call Claude, so no Claude budget can stop them. AUTO is unchanged. **Undo:** remove the
+Exits never call Claude, so no Claude budget can stop them. **Undo:** remove the
 `heldOrUnknown` branch in `ExecutionService.sweep` and `retryUnsubmitted` in `ExitGuardHandler`.
 
 ---

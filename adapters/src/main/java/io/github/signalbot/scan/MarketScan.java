@@ -124,6 +124,10 @@ public class MarketScan {
     }
 
     private ScanRun.Result scan(Consumer<String> progress) {
+        // "One share fits 1R" is a BUY's question, so a rate too old for a BUY (D-016) is too old here.
+        fx.staleReason().ifPresent(reason -> {
+            throw new SourceFailureException("fx", reason);
+        });
         LocalDate today = LocalDate.now(clock.withZone(AlpacaBarsQuery.NEW_YORK));
         LocalDate from = today.minusDays(LOOKBACK_DAYS);
         MarketScanRule.Account account = new MarketScanRule.Account(portfolio.read().totalValueKzt(),

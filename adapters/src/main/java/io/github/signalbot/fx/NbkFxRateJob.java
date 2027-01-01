@@ -69,6 +69,15 @@ public class NbkFxRateJob implements ApplicationRunner {
         tellOnce();
     }
 
+    /** Until the first good read ever the bank is asked every 5 minutes: without a rate nothing can be valued. */
+    @Scheduled(initialDelayString = "PT5M", fixedDelayString = "PT5M")
+    public void readWhileMissing() {
+        if (rates.missing()) {
+            read();
+            tellOnce();
+        }
+    }
+
     @Scheduled(cron = "0 1 0 * * *", zone = "Asia/Almaty")
     public void midnightCheck() {
         tellOnce();
@@ -77,7 +86,8 @@ public class NbkFxRateJob implements ApplicationRunner {
     private boolean read() {
         try {
             rates.refresh();
-            return true;
+            // An ignored rate (not in force yet) is not a good read while there is none to use.
+            return !rates.missing();
         } catch (RuntimeException e) {
             LOG.warn("FX rate read from NBK failed; the last good rate stays in use: {}", e.toString());
             return false;
