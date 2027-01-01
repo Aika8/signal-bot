@@ -89,7 +89,17 @@ public class AlpacaMarketDataFeed implements MarketDataFeed {
             Session session = ClientManager.createClient().connectToServer(
                     endpoint, ClientEndpointConfig.Builder.create().build(), URI.create(props.streamUrl()));
             LOG.info("Alpaca stream subscribed to {} symbols", symbols.size());
-            return session::close;
+            return new Subscription() {
+                @Override
+                public boolean isOpen() {
+                    return session.isOpen();
+                }
+
+                @Override
+                public void close() throws Exception {
+                    session.close();
+                }
+            };
         } catch (Exception e) {
             throw new IllegalStateException("Failed to open Alpaca market-data stream", e);
         }

@@ -27,6 +27,7 @@ import io.github.signalbot.domain.model.Venue;
 import io.github.signalbot.domain.model.Verdict;
 import io.github.signalbot.domain.port.DecisionEngine;
 import io.github.signalbot.domain.port.DecisionFailedException;
+import io.github.signalbot.domain.port.DecisionSkippedException;
 import io.github.signalbot.domain.port.EarningsCalendar;
 import io.github.signalbot.domain.port.Notifier;
 import io.github.signalbot.domain.port.PriceHistory;
@@ -173,6 +174,10 @@ public class LiveDecisionHandler {
         }
         try {
             verdict = engine.decide(ctx);
+        } catch (DecisionSkippedException e) {
+            // D-014: the budget is used up and the operator was told once; no alert per trigger.
+            LOG.info("No verdict asked for {}: {}", symbol, e.getMessage());
+            return;
         } catch (DecisionFailedException e) {
             fail(symbol, "decision failed (" + describe(e) + ")", e);
             return;
@@ -282,6 +287,12 @@ public class LiveDecisionHandler {
             // AUTO-20261217-15: sizing prices the entry in USD with US fees; a non-US/USD holding would be mis-sized.
             reject(verdict, "the live path trades US/USD only; " + symbol + " is held as " + held.venue() + "/"
                     + held.priceCurrency());
+            return;
+        }
+        Optional<String> staleFx = fx.staleReason();
+        if (staleFx.isPresent()) {
+            // D-016: only sizing a new BUY asks how old the rate is; exits and SELLs never do.
+            reject(verdict, staleFx.get());
             return;
         }
         Optional<String> blackout = earningsBlackout(symbol);
