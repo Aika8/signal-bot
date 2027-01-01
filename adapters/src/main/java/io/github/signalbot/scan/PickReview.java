@@ -5,6 +5,7 @@ import io.github.signalbot.application.scan.PickRules;
 import io.github.signalbot.application.scan.ScanCandidate;
 import io.github.signalbot.application.scan.ScanStage;
 import io.github.signalbot.application.scan.Sector;
+import io.github.signalbot.config.WatchlistProperties;
 import io.github.signalbot.decision.ClaudeAnswerException;
 import io.github.signalbot.decision.ClaudeBudgetExceededException;
 import io.github.signalbot.decision.ClaudeRequest;
@@ -65,10 +66,22 @@ public class PickReview {
     private final PositionStore positions;
     private final Prompter prompter;
     private final Clock clock;
+    private final WatchlistProperties configured;
 
-    /** @param claude {@code null} when Claude is off: the shortlist is then not reviewed */
     public PickReview(Function<ClaudeRequest, String> claude, FinnhubDossierClient finnhub, PickStore picks,
                       WatchlistStore watchlist, PositionStore positions, Prompter prompter, Clock clock) {
+        this(claude, finnhub, picks, watchlist, positions, prompter, clock, new WatchlistProperties(List.of()));
+    }
+
+    /**
+     * @param claude     {@code null} when Claude is off: the shortlist is then not reviewed
+     * @param configured the list of the environment; while it is set an approved list has no effect, so no review is
+     *                   paid for
+     */
+    public PickReview(Function<ClaudeRequest, String> claude, FinnhubDossierClient finnhub, PickStore picks,
+                      WatchlistStore watchlist, PositionStore positions, Prompter prompter, Clock clock,
+                      WatchlistProperties configured) {
+        this.configured = configured;
         this.claude = claude;
         this.finnhub = finnhub;
         this.picks = picks;
@@ -82,6 +95,11 @@ public class PickReview {
     public void review(ScanRun run, Consumer<String> messages) {
         if (claude == null) {
             messages.accept("The shortlist was not reviewed: Claude is off (CLAUDE_ENABLED=false).");
+            return;
+        }
+        if (!configured.symbols().isEmpty()) {
+            messages.accept("The shortlist was not reviewed: WATCHLIST is set in the environment and overrides any "
+                    + "approved list. Make it empty, restart and send /scan again.");
             return;
         }
         if (run.shortlist().isEmpty()) {

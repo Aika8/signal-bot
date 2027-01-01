@@ -2,9 +2,11 @@ package io.github.signalbot.fx;
 
 import io.github.signalbot.config.FxSourceProperties;
 import io.github.signalbot.domain.port.SourceFailureException;
+import io.github.signalbot.persistence.PositionStore;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
@@ -32,9 +34,18 @@ public class NbkFxRates implements FxRateSource {
     private final FxRateStore store;
     private final int maxAgeDays;
     private final Clock clock;
+    /** {@code null} = not wired: the start-up does not look at the held positions. */
+    private final PositionStore positions;
     private volatile FxSnapshot last;
 
     public NbkFxRates(NbkRatesClient client, FxRateStore store, FxSourceProperties props, Clock clock) {
+        this(client, store, props, clock, null);
+    }
+
+    @Autowired
+    public NbkFxRates(NbkRatesClient client, FxRateStore store, FxSourceProperties props, Clock clock,
+                      PositionStore positions) {
+        this.positions = positions;
         this.client = client;
         this.store = store;
         this.maxAgeDays = props.maxAgeDays();
@@ -52,9 +63,36 @@ public class NbkFxRates implements FxRateSource {
         }
         if (last == null) {
             LOG.info("No saved FX rate yet; waiting for the first read from NBK");
+            requireRateForHeldPositions();
         } else {
             LOG.info("Loaded the saved FX rate: {}", describe(last));
         }
+    }
+
+    /**
+     * Without any rate an exit could not be booked and its guard would be gone. That can only happen on the very first
+     * start with this source over positions bought before, so the bank is read here, before any stop is checked, and
+     * without an answer the service does not start. Later a rate is always held: no BUY is possible without one.
+     */
+    private void requireRateForHeldPositions() {
+        if (positions == null || positions.findAll().stream().noneMatch(p -> p.quantity().signum() > 0)) {
+            return;
+        }
+        RuntimeException cause = null;
+        try {
+            refresh();
+        } catch (RuntimeException e) {
+            cause = e;
+        }
+        if (missing()) {
+            throw new IllegalStateException("There are held positions, but no rate from NBK in force today yet, so"
+                    + " their stops could not sell. Start again later, or with FX_SOURCE=fixed until then.", cause);
+        }
+    }
+
+    /** Whether no rate was ever accepted. */
+    public boolean missing() {
+        return last == null;
     }
 
     /**

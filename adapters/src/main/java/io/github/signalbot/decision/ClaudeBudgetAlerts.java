@@ -6,15 +6,20 @@ import io.github.signalbot.persistence.ClaudeCallStore.Limit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Tells the operator, once per budget and limit, that Claude calls stopped (D-014). "Told" is stored only after the
- * message went out, so it survives a restart and a failed push is tried again on the next refusal.
+ * message went out, so it survives a restart; a message that did not go out is tried again every minute and on the next
+ * refusal.
  */
 @Component
 public class ClaudeBudgetAlerts {
@@ -27,6 +32,8 @@ public class ClaudeBudgetAlerts {
     private final ObjectProvider<Notifier> notifier;
     /** Two refusals at once send one message: the second one does not wait for the push, it skips it. */
     private final ReentrantLock telling = new ReentrantLock();
+    /** Messages that did not go out yet, by budget and limit. In memory only: after a restart a refusal brings them. */
+    private final Map<String, Runnable> unsent = new ConcurrentHashMap<>();
 
     public ClaudeBudgetAlerts(ClaudeCallStore store, ObjectProvider<Notifier> notifier) {
         this.store = store;
@@ -36,25 +43,36 @@ public class ClaudeBudgetAlerts {
     /** Never throws: the refusal itself must reach the caller, told or not. */
     void reached(ClaudeBucket bucket, String key, Limit limit, BigDecimal limitUsd, BigDecimal capUsd,
                  BigDecimal spentUsd, BigDecimal worstUsd) {
+        String id = bucket + " " + key + " " + limit;
+        unsent.put(id, () -> reached(bucket, key, limit, limitUsd, capUsd, spentUsd, worstUsd));
         if (!telling.tryLock()) {
             return;
         }
         try {
             if (store.isTold(bucket.name(), key, limit, limitUsd)) {
+                unsent.remove(id);
                 return;
             }
             String message = message(bucket, key, limit, limitUsd, capUsd, spentUsd, worstUsd);
             Notifier n = notifier.getIfAvailable();
             if (n == null) {
                 LOG.info("{}: {}", SUBJECT, message);
+                unsent.remove(id);
             } else if (n.deliver(SUBJECT, message)) {
+                unsent.remove(id);
                 store.markTold(bucket.name(), key, limit, limitUsd);
             }
         } catch (RuntimeException e) {
-            LOG.error("The Claude budget alert for {} {} was not sent; retrying on the next refusal", bucket, key, e);
+            LOG.error("The Claude budget alert for {} {} was not sent; retrying in a minute", bucket, key, e);
         } finally {
             telling.unlock();
         }
+    }
+
+    /** Without it a cap reached by the last trigger of a day would never be reported if that one push failed. */
+    @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT1M")
+    void retryUnsent() {
+        List.copyOf(unsent.values()).forEach(Runnable::run);
     }
 
     private static String message(ClaudeBucket bucket, String key, Limit limit, BigDecimal limitUsd,

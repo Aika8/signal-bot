@@ -6,6 +6,7 @@ import io.github.signalbot.application.trigger.ExitType;
 import io.github.signalbot.application.trigger.TrailingLevels;
 import io.github.signalbot.application.trigger.TrailingSnapshot;
 import io.github.signalbot.application.trigger.TrailingState;
+import io.github.signalbot.config.SchedulingConfig;
 import io.github.signalbot.domain.model.Action;
 import io.github.signalbot.domain.model.Portfolio;
 import io.github.signalbot.domain.model.Position;
@@ -14,6 +15,7 @@ import io.github.signalbot.domain.port.Notifier;
 import io.github.signalbot.domain.port.PortfolioReader;
 import io.github.signalbot.execution.ExecutionService;
 import io.github.signalbot.execution.ExecutionSource;
+import io.github.signalbot.persistence.FiredExitStore;
 import io.github.signalbot.persistence.PositionGuardStore;
 import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import org.slf4j.Logger;
@@ -29,6 +31,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,6 +63,7 @@ public class ExitGuardHandler {
     /** Symbol -> a fired exit whose SELL is not submitted yet (D-013). */
     private final Map<String, Unsubmitted> unsubmitted = new ConcurrentHashMap<>();
     private final Clock clock;
+    private final FiredExitStore firedExits;
 
     private record Unsubmitted(ExitSignal signal, Instant alertedAt) {
     }
@@ -119,10 +123,18 @@ public class ExitGuardHandler {
         this(portfolioReader, notifier, exitGuard, guardStore, executionService, Clock.systemUTC());
     }
 
-    @Autowired
     public ExitGuardHandler(PortfolioReader portfolioReader, ObjectProvider<Notifier> notifier,
                             ExitGuard exitGuard, PositionGuardStore guardStore, ExecutionService executionService,
                             Clock clock) {
+        this(portfolioReader, notifier, exitGuard, guardStore, executionService, clock, null);
+    }
+
+    /** @param firedExits where a fired exit is kept until its SELL is submitted; {@code null} = in memory only */
+    @Autowired
+    public ExitGuardHandler(PortfolioReader portfolioReader, ObjectProvider<Notifier> notifier,
+                            ExitGuard exitGuard, PositionGuardStore guardStore, ExecutionService executionService,
+                            Clock clock, FiredExitStore firedExits) {
+        this.firedExits = firedExits;
         this.portfolioReader = portfolioReader;
         this.notifier = notifier;
         this.exitGuard = exitGuard;
@@ -137,6 +149,9 @@ public class ExitGuardHandler {
         // Disarm so the level never re-fires until a new verdict re-arms it.
         exitGuard.disarm(symbol);
         try {
+            // D-013: first the exit, then its guard. When the exit cannot be written the stored guard stays, and a
+            // restart arms it again; the delete is then retried together with the write.
+            save(signal);
             guardStore.delete(symbol);
             failedDeletes.remove(symbol);
         } catch (RuntimeException e) {
@@ -145,7 +160,7 @@ public class ExitGuardHandler {
             // every guard tick, so the stored row is gone soon after the store recovers and does not re-arm the
             // fired guard on a later restart.
             failedDeletes.put(symbol, firedGuard);
-            LOG.error("Exit {} for {}: deleting the stored guard failed; alerting anyway",
+            LOG.error("Exit {} for {}: storing the exit or deleting its guard failed; alerting anyway",
                     signal.type(), symbol, e);
         }
 
@@ -164,6 +179,7 @@ public class ExitGuardHandler {
         }
         if (held == null) {
             LOG.info("Exit {} for {} but no position held; disarmed only", signal.type(), symbol);
+            forget(symbol);
             return;
         }
         push(symbol, signal, "", true);
@@ -174,6 +190,34 @@ public class ExitGuardHandler {
             alertNoPrompt(symbol, "the SELL could not be created", e);
             unsubmitted.put(symbol, new Unsubmitted(signal, Instant.now(clock)));
             throw e;
+        }
+        forget(symbol);
+    }
+
+    /** D-013: the exits a restart interrupted; the next guard tick submits them. */
+    void restore(List<ExitSignal> signals) {
+        for (ExitSignal signal : signals) {
+            LOG.warn("Exit {} for {} fired before the restart and has no SELL yet; submitting it now", signal.type(),
+                    signal.symbol());
+            unsubmitted.putIfAbsent(signal.symbol(), new Unsubmitted(signal, Instant.EPOCH));
+        }
+    }
+
+    private void save(ExitSignal signal) {
+        if (firedExits != null) {
+            firedExits.save(signal, Instant.now(clock));
+        }
+    }
+
+    /** A row that could not be removed does no harm: at start-up an exit that has its SELL is dropped. */
+    private void forget(String symbol) {
+        if (firedExits == null) {
+            return;
+        }
+        try {
+            firedExits.delete(symbol);
+        } catch (RuntimeException e) {
+            LOG.warn("The fired exit of {} is done, but its stored row could not be removed: {}", symbol, e.toString());
         }
     }
 
@@ -194,7 +238,8 @@ public class ExitGuardHandler {
      * D-013: retries, on the guard tick, the SELL of a fired exit that could not be submitted (the portfolio or the
      * database failed at that moment). Its guard is gone, so without this the exit would be lost after one alert.
      * Dropped when the shares are no longer held, a newer guard is armed, or an exit of the symbol is already PENDING.
-     * While it keeps failing the operator is alerted again every {@link #UNSUBMITTED_ALERT}. In memory only.
+     * While it keeps failing the operator is alerted again every {@link #UNSUBMITTED_ALERT}. Kept in {@code fired_exits}
+     * too, so a restart goes on with it ({@link #restore}).
      */
     synchronized void retryUnsubmitted() {
         for (Map.Entry<String, Unsubmitted> entry : Map.copyOf(unsubmitted).entrySet()) {
@@ -209,6 +254,7 @@ public class ExitGuardHandler {
                     LOG.info("Exit {} for {}: the SELL is submitted on retry", exit.signal().type(), symbol);
                 }
                 unsubmitted.remove(symbol, exit);
+                forget(symbol);
             } catch (RuntimeException e) {
                 LOG.error("Exit {} for {}: the SELL could still not be submitted", exit.signal().type(), symbol, e);
                 Instant now = Instant.now(clock);
@@ -233,7 +279,7 @@ public class ExitGuardHandler {
      * symbol armed again in memory, a row that is already gone, or a row a new fill wrote with other levels (also
      * in the moment between a fill's store write and its in-memory arm) is forgotten, not deleted.
      */
-    @Scheduled(fixedDelayString = "${signalbot.trigger.guard-snapshot-ms:30000}")
+    @Scheduled(fixedDelayString = "${signalbot.trigger.guard-snapshot-ms:30000}", scheduler = SchedulingConfig.EXITS)
     public void onTick() {
         retryFailedDeletes();
         retryUnsubmitted();
@@ -268,6 +314,10 @@ public class ExitGuardHandler {
                 continue;
             }
             try {
+                Unsubmitted waiting = unsubmitted.get(symbol);
+                if (waiting != null) {
+                    save(waiting.signal());
+                }
                 guardStore.delete(symbol);
                 failedDeletes.remove(symbol, entry.getValue());
                 LOG.info("Fired guard for {}: the stored row is deleted on retry", symbol);

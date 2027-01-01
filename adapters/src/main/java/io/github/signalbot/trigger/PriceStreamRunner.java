@@ -33,7 +33,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>D-018: once a minute the stream is checked, off the scheduler thread, and opened again when the watchlist changed,
  * the connection was lost, or no tick came for {@link #SILENCE} while the US market is open (a laptop that slept keeps
  * a dead socket "open"). Stops do not depend on it: {@code SnapshotGuardPoller} checks them by request. After
- * {@link #FAILURES_BEFORE_ALERT} failed attempts in a row the operator is told once, until it works again.
+ * {@link #FAILURES_BEFORE_ALERT} failures in a row the operator is told once, until it works again. A stream that opens
+ * and is lost or stays silent is a failure too: a refused key or a second connection shows only that way.
  */
 @Component
 public class PriceStreamRunner implements ApplicationRunner {
@@ -42,6 +43,8 @@ public class PriceStreamRunner implements ApplicationRunner {
     /** No tick for this long in market hours means the connection is dead. */
     static final Duration SILENCE = Duration.ofMinutes(5);
     static final int FAILURES_BEFORE_ALERT = 5;
+    private static final String LOST = "the connection was lost";
+    private static final String SILENT = "no price for " + SILENCE.toMinutes() + " min";
 
     private final ObjectProvider<MarketDataFeed> marketDataFeed;
     private final Watchlist watchlist;
@@ -60,6 +63,8 @@ public class PriceStreamRunner implements ApplicationRunner {
     private Set<String> subscribed = Set.of();
     private int failures;
     private volatile Instant lastTick = Instant.EPOCH;
+    /** Whether the open stream has brought a price yet. */
+    private volatile boolean ticked;
 
     public PriceStreamRunner(ObjectProvider<MarketDataFeed> marketDataFeed, Watchlist watchlist,
                              TriggerEvaluator evaluator, SignalDispatcher dispatcher,
@@ -131,24 +136,39 @@ public class PriceStreamRunner implements ApplicationRunner {
             }
             String reason = reopenReason(wanted);
             if (reason == null) {
+                if (ticked || !marketOpen(clock.instant())) {
+                    recovered();
+                }
                 return;
+            }
+            if (reason.equals(LOST) || reason.equals(SILENT)) {
+                failed(null);
             }
             LOG.info("Opening the price stream ({}): {}", reason, wanted);
             close();
             lastTick = clock.instant();
+            ticked = false;
             subscription = feed.subscribe(wanted, this::onTick);
             subscribed = wanted;
-            if (failures >= FAILURES_BEFORE_ALERT) {
-                tell("works again");
-            }
-            failures = 0;
         } catch (RuntimeException e) {
-            failures++;
-            LOG.error("The price stream could not be opened (attempt {}); trying again in a minute", failures, e);
-            if (failures == FAILURES_BEFORE_ALERT) {
-                tell("is down: price-move signals are off, stops are still checked by request. Retrying every minute");
-            }
+            failed(e);
         }
+    }
+
+    private void failed(RuntimeException e) {
+        failures++;
+        LOG.error("The price stream does not work ({} times in a row); trying again", failures, e);
+        if (failures == FAILURES_BEFORE_ALERT) {
+            tell("is down: price-move signals are off, stops are still checked by request. Still trying");
+        }
+    }
+
+    /** The stream brought a price, or stayed open for a minute while the market is closed. */
+    private void recovered() {
+        if (failures >= FAILURES_BEFORE_ALERT) {
+            tell("works again");
+        }
+        failures = 0;
     }
 
     private String reopenReason(Set<String> wanted) {
@@ -159,13 +179,13 @@ public class PriceStreamRunner implements ApplicationRunner {
             return "the watchlist changed";
         }
         if (subscription instanceof MarketDataFeed.Subscription s && !s.isOpen()) {
-            return "the connection was lost";
+            return LOST;
         }
         Instant now = clock.instant();
         if (now.isBefore(lastTick.plus(SILENCE)) || !marketOpen(now)) {
             return null;
         }
-        return "no price for " + SILENCE.toMinutes() + " min";
+        return SILENT;
     }
 
     /** {@code false} without a clock or when it fails: a silent stream is then left as it is. */
@@ -184,6 +204,7 @@ public class PriceStreamRunner implements ApplicationRunner {
 
     private void onTick(PriceTick tick) {
         lastTick = clock.instant();
+        ticked = true;
         try {
             exitGuard.onPrice(tick.symbol(), tick.price()).ifPresent(exitHandler::handle);
         } catch (Exception e) {

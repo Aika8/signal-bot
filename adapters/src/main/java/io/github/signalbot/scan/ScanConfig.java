@@ -6,6 +6,7 @@ import io.github.signalbot.config.AlpacaProperties;
 import io.github.signalbot.config.FinnhubProperties;
 import io.github.signalbot.config.FxConverter;
 import io.github.signalbot.config.ScanProperties;
+import io.github.signalbot.config.WatchlistProperties;
 import io.github.signalbot.decision.ClaudeClient;
 import io.github.signalbot.domain.port.PortfolioReader;
 import io.github.signalbot.news.FinnhubNewsMapper;
@@ -93,10 +94,10 @@ public class ScanConfig {
     @Bean
     public PickReview pickReview(ObjectProvider<ClaudeClient> claude, FinnhubDossierClient finnhub, PickStore picks,
                                  WatchlistStore watchlist, PositionStore positions, PickReview.Prompter prompter,
-                                 Clock clock) {
+                                 Clock clock, WatchlistProperties configured) {
         ClaudeClient client = claude.getIfAvailable();
         return new PickReview(client == null ? null : client::complete, finnhub, picks, watchlist, positions, prompter,
-                clock);
+                clock, configured);
     }
 
     @Bean

@@ -271,4 +271,49 @@ class PickReviewIntegrationTest {
         assertThat(new LiveWatchlist(new WatchlistProperties(List.of("KO")), watchlist, positions).symbols())
                 .containsExactly("KO", "XYZ");
     }
+
+    @Test
+    void anApprovalFromBeforeAnotherOneNeverShrinksOrOverfillsTheList() {
+        approveFirstList();
+        answers.add(answer("S5A>S0A"));
+        review().review(scan(), messages::add);
+        decisions.approveChange(shown.get(0).id());
+        String key = scan().key();
+        List<Proposal> late = picks.save(key, List.of(
+                new PickStore.NewPick("S5A", PickStore.Role.PROPOSED, "c", SECTORS[5].name(), "why", "risk", "S1A"),
+                new PickStore.NewPick("S5B", PickStore.Role.PROPOSED, "c", SECTORS[5].name(), "why", "risk", "S0A")),
+                NOW);
+
+        assertThat(decisions.approveChange(late.get(0).id())).contains("on the watchlist already");
+        assertThat(decisions.approveChange(late.get(1).id())).contains("S0A is not on the watchlist any more");
+
+        assertThat(live.symbols()).hasSize(10).contains("S1A", "S5A").doesNotContain("S5B");
+    }
+
+    @Test
+    void aFirstListIsCheckedAgainstWhatWasApprovedMeanwhile() {
+        approveFirstList();
+        db.sql("UPDATE watchlist SET removed_at = now() WHERE symbol NOT IN ('S0A', 'S0B')").update();
+        List<Proposal> late = picks.save(scan().key(), List.of(
+                new PickStore.NewPick("S0C", PickStore.Role.PROPOSED, "c", SECTORS[0].name(), "why", "risk", null)),
+                NOW);
+
+        assertThat(decisions.approveList(late.get(0).runId())).contains("stocks of that sector")
+                .contains("Nothing changed");
+        assertThat(live.symbols()).containsExactlyInAnyOrder("S0A", "S0B");
+    }
+
+    @Test
+    void withAListInTheEnvironmentClaudeIsNotPaidForAReview() {
+        new PickReview(request -> {
+            throw new AssertionError("asked");
+        }, finnhub, picks, watchlist, positions, (proposals, first) -> { }, clock(),
+                new WatchlistProperties(List.of("KO"))).review(scan(), messages::add);
+
+        assertThat(messages.get(0)).contains("WATCHLIST is set");
+    }
+
+    private static java.time.Clock clock() {
+        return java.time.Clock.fixed(NOW, java.time.ZoneOffset.UTC);
+    }
 }

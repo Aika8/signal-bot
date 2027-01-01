@@ -26,6 +26,11 @@ public final class ListingClassifier {
             "RDY", "RIO", "SID", "SKM", "SQM", "TEO", "TGS", "TKC", "TLK", "TM", "TSM", "UMC", "WIT");
 
     private static final Pattern WHEN_ISSUED = pattern("\\bwhen[- ]issued\\b");
+    /**
+     * A when-issued line has a symbol of its own: "KBR.V", on Nasdaq a fifth letter V ("FLEXV"). The name alone is not
+     * enough: the file kept "Common Stock When-Issued" for CEG and SNDK long after they began to trade normally.
+     */
+    private static final Pattern WHEN_ISSUED_SYMBOL = pattern("^([A-Z]+\\.V|[A-Z]{4}V)$");
     /** "Units, each consisting of one share and one warrant": checked before the warrant rule, which it meets too. */
     private static final Pattern BUNDLE = pattern("\\bunits?\\b.*\\bconsist");
     private static final Pattern WARRANT = pattern("\\bwarrants?\\b");
@@ -78,7 +83,7 @@ public final class ListingClassifier {
             return ListingClass.ETF;
         }
         String name = security.name();
-        if (WHEN_ISSUED.matcher(name).find()) {
+        if (WHEN_ISSUED.matcher(name).find() && WHEN_ISSUED_SYMBOL.matcher(security.symbol()).find()) {
             return ListingClass.WHEN_ISSUED;
         }
         if (BUNDLE.matcher(name).find() && !AMERICAN_RECEIPT.matcher(name).find()) {
