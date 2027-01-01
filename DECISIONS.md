@@ -15,7 +15,7 @@ and the main risk for each, not ranked by recent price growth; she approves the 
 replacements, never a stock she holds, each approved by her, everything proposed and rejected is logged.
 
 **Decision.**
-- After every finished scan (`/scan` or Saturday 10:00 Almaty) `PickReview` reads up to 5 headlines of 7 days and the
+- After every finished scan (`/scan` or Saturday 12:00 Almaty) `PickReview` reads up to 5 headlines of 7 days and the
   earnings of ±30 days for each stock and asks Claude **one** question, paid from the scan's own cap (D-014).
 - The prompt has **no price change of any period**, so there is no recent growth to rank by; headlines that only report
   a price move are to be ignored. Text from outside is marked as data (D-009).
@@ -31,7 +31,10 @@ replacements, never a stock she holds, each approved by her, everything proposed
   watched.
 - The price stream is checked every minute, off the scheduler thread, and opened again when the list changed, the
   connection was lost, or no price came for 5 minutes in market hours. Before, a lost connection stayed lost until a
-  restart.
+  restart. Five failures in a row, lost and silent streams included, are told once.
+- While `WATCHLIST` is set no review is paid for: its result would have no effect.
+- "Held" means held in the paper wallet. With `PORTFOLIO_SOURCE=file` or `private` those positions are not protected
+  from a replacement.
 
 **Not taken:** letting an unanswered proposal pass by itself; asking Claude to score or rank; replacing a stock because
 it fell. **Undo:** set `WATCHLIST`; `SCAN_ENABLED=false` stops both the scan and the review.

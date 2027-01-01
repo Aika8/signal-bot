@@ -113,6 +113,12 @@ class PickRulesTest {
     }
 
     @Test
+    void aStockProposedInTheSameAnswerCannotBeReplaced() {
+        assertTrue(weekly(answer(pick("S5A", "W0A"), pick("S5B", "S5A")), Set.of()).get(0)
+                .contains("S5A is not on the watchlist"));
+    }
+
+    @Test
     void theSectorLimitCountsTheListAfterTheChange() {
         assertEquals(1, weekly(answer(pick("S0A", "W1A")), Set.of()).size());
         assertEquals(List.of(), weekly(answer(pick("S0A", "W0A")), Set.of()));

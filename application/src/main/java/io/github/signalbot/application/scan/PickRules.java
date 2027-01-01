@@ -78,7 +78,7 @@ public final class PickRules {
                 problems.add(symbol + " replaces " + out + ", but there is no watchlist yet");
             } else if (out != null && held.contains(out)) {
                 problems.add(out + " is held and must stay");
-            } else if (out != null && after.remove(out) == null) {
+            } else if (out != null && (!watched.containsKey(out) || after.remove(out) == null)) {
                 problems.add(out + " is not on the watchlist or is replaced twice");
             }
             after.put(symbol, shortlist.get(symbol));

@@ -12,7 +12,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -45,8 +47,13 @@ public class WatchlistDecisions {
         if (waiting.isEmpty()) {
             return "This list was answered already or replaced by a newer one; nothing changed.";
         }
-        if (watchlist.active().size() + waiting.size() > PickRules.LIST_SIZE) {
-            return "The watchlist would have more than " + PickRules.LIST_SIZE + " stocks; nothing changed.";
+        List<WatchedSymbol> after = new ArrayList<>(watchlist.active());
+        for (Proposal p : waiting) {
+            Optional<String> refusal = refusal(p, after);
+            if (refusal.isPresent()) {
+                return refusal.get() + " Nothing changed; decline that stock or send /scan for a new list.";
+            }
+            after.add(new WatchedSymbol(p.symbol(), p.company(), p.sector(), clock.instant()));
         }
         for (Proposal p : waiting) {
             if (picks.decide(p.id(), State.APPROVED, clock.instant())) {
@@ -68,12 +75,13 @@ public class WatchlistDecisions {
         if (p.replaces() != null && held(p.replaces())) {
             return p.replaces() + " is held now, so it stays; " + p.symbol() + " was not added.";
         }
-        if (after.size() >= PickRules.LIST_SIZE) {
-            return "The watchlist is full; " + p.symbol() + " was not added.";
-        }
-        if (after.stream().filter(w -> w.sector().equals(p.sector())).count() >= PickRules.MAX_PER_SECTOR) {
-            return "The watchlist already has " + PickRules.MAX_PER_SECTOR + " stocks of that sector; " + p.symbol()
+        if (p.replaces() != null && watchlist.active().stream().noneMatch(w -> w.symbol().equals(p.replaces()))) {
+            return p.replaces() + " is not on the watchlist any more, so there is nothing to replace; " + p.symbol()
                     + " was not added.";
+        }
+        Optional<String> refusal = refusal(p, after);
+        if (refusal.isPresent()) {
+            return refusal.get();
         }
         if (!picks.decide(pickId, State.APPROVED, clock.instant())) {
             return answered(p);
@@ -83,6 +91,21 @@ public class WatchlistDecisions {
         }
         watchlist.add(p.symbol(), p.company(), p.sector(), p.runId(), clock.instant());
         return "Approved. " + status();
+    }
+
+    /** Why the stock cannot join {@code list}: it is there already, the list is full, or its sector is. */
+    private static Optional<String> refusal(Proposal p, List<WatchedSymbol> list) {
+        if (list.stream().anyMatch(w -> w.symbol().equals(p.symbol()))) {
+            return Optional.of(p.symbol() + " is on the watchlist already.");
+        }
+        if (list.size() >= PickRules.LIST_SIZE) {
+            return Optional.of("The watchlist is full; " + p.symbol() + " was not added.");
+        }
+        if (list.stream().filter(w -> w.sector().equals(p.sector())).count() >= PickRules.MAX_PER_SECTOR) {
+            return Optional.of("The watchlist already has " + PickRules.MAX_PER_SECTOR + " stocks of that sector; "
+                    + p.symbol() + " was not added.");
+        }
+        return Optional.empty();
     }
 
     /** Declines one proposal, of the first list or a weekly change. */

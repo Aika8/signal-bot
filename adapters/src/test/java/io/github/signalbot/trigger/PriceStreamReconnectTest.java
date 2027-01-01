@@ -183,4 +183,34 @@ class PriceStreamReconnectTest {
         verify(notifier, times(1)).alert("Price stream", "works again");
         assertEquals(1, feed.opened.size());
     }
+
+    @Test
+    void aStreamClosedRightAfterItOpensIsToldOnceAndRecoversWithTheFirstPrice() {
+        when(evaluator.onPriceTick(any(), any(), any())).thenReturn(Optional.empty());
+        marketOpen(true);
+        for (int i = 0; i < 12; i++) {
+            runner.check();
+            feed.open.set(feed.open.size() - 1, false);
+        }
+        verify(notifier, times(1)).alert(eq("Price stream"), contains("is down"));
+
+        runner.check();
+        runner.check();
+        verify(notifier, times(1)).alert(any(), any());   // open, but no price yet: not proven to work
+
+        feed.onTick.accept(new PriceTick("AAPL", BigDecimal.TEN, now));
+        runner.check();
+        verify(notifier, times(1)).alert("Price stream", "works again");
+    }
+
+    @Test
+    void aStreamThatStaysSilentInMarketHoursIsTold() {
+        marketOpen(true);
+        runner.check();
+        for (int i = 0; i < PriceStreamRunner.FAILURES_BEFORE_ALERT; i++) {
+            now = now.plus(PriceStreamRunner.SILENCE);
+            runner.check();
+        }
+        verify(notifier, times(1)).alert(eq("Price stream"), contains("is down"));
+    }
 }
