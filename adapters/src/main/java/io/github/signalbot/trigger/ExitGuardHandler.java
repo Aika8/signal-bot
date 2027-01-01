@@ -186,7 +186,7 @@ public class ExitGuardHandler {
         }
         if (held == null) {
             LOG.info("Exit {} for {} but no position held; disarmed only", signal.type(), symbol);
-            done(symbol);
+            done(signal);
             return;
         }
         push(symbol, signal, "", true);
@@ -198,7 +198,7 @@ public class ExitGuardHandler {
             unsubmitted.put(symbol, new Unsubmitted(signal, Instant.now(clock)));
             throw e;
         }
-        done(symbol);
+        done(signal);
     }
 
     /** D-013: the exits a restart interrupted; the next guard tick submits them. */
@@ -219,9 +219,10 @@ public class ExitGuardHandler {
         }
     }
 
-    private void done(String symbol) {
-        open.remove(symbol);
-        forget(symbol);
+    /** Only this exit: a newer one of the symbol may have fired meanwhile, and keeps its row. */
+    private void done(ExitSignal signal) {
+        open.remove(signal.symbol(), signal);
+        forget(signal.symbol());
     }
 
     /**
@@ -287,7 +288,7 @@ public class ExitGuardHandler {
                     LOG.info("Exit {} for {}: the SELL is submitted on retry", exit.signal().type(), symbol);
                 }
                 unsubmitted.remove(symbol, exit);
-                done(symbol);
+                done(exit.signal());
             } catch (RuntimeException e) {
                 LOG.error("Exit {} for {}: the SELL could still not be submitted", exit.signal().type(), symbol, e);
                 Instant now = Instant.now(clock);

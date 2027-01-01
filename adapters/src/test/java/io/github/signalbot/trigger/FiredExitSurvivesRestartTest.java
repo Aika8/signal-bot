@@ -302,4 +302,34 @@ class FiredExitSurvivesRestartTest {
         assertThat(firedExits.waiting("KO")).isFalse();
         assertOneSell();
     }
+
+    @Test
+    void droppingAnOldExitKeepsTheRowOfANewerOne() {
+        when(portfolio.read()).thenThrow(new SourceFailureException("paper", "no price"));
+        ExitGuard guard = new ExitGuard();
+        ExitSignal newer = new ExitSignal("KO", ExitType.EXIT_STOP, new BigDecimal("84"), new BigDecimal("85"));
+        ExitGuardHandler[] handler = new ExitGuardHandler[1];
+        ExecutionService down = mock(ExecutionService.class);
+        when(down.submit(any(), any(), any())).thenThrow(new DataAccessResourceFailureException("down"));
+        Notifier notifier = mock(Notifier.class);
+        doAnswer(call -> {
+            if (call.getArgument(1, String.class).contains("is dropped")) {
+                assertThatThrownBy(() -> handler[0].handle(newer))
+                        .isInstanceOf(DataAccessResourceFailureException.class);
+            }
+            return null;
+        }).when(notifier).alert(any(), any());
+        @SuppressWarnings("unchecked")
+        ObjectProvider<Notifier> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(notifier);
+        handler[0] = new ExitGuardHandler(portfolio, provider, guard, guards, down, Clock.systemUTC(), firedExits);
+        handler[0].handle(STOP);
+
+        holds(true);
+        guard.arm("KO", new BigDecimal("85"), null);
+        handler[0].retryUnsubmitted();
+
+        assertThat(firedExits.restore()).singleElement()
+                .satisfies(e -> assertThat(e.triggerPrice()).isEqualByComparingTo("84"));
+    }
 }
