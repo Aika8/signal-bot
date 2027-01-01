@@ -56,7 +56,8 @@ Aika: "If a stop or target exit is not confirmed, repeat the alert and never let
 - A fired exit whose SELL could not be submitted (portfolio or database down at that moment) is retried on every guard
   tick, and the operator is alerted again every 10 minutes while it fails. The exit is
   written to `fired_exits` (V8) before its guard is deleted and removed once its SELL is submitted, so a restart in
-  between goes on with it.
+  between goes on with it. Until then a BUY of the same symbol is refused, as it is while an exit is PENDING: its fill
+  would arm the BUY's own, lower stop and the fired exit would be dropped.
 - An exit that could not be booked (a database error during the fill) stays PENDING while the shares are held, in
   MANUAL and in AUTO, instead of becoming FAILED: AUTO tries again at the next sweep, and the operator is reminded.
 - The stop check by request, the retry of a fired exit and the sweep run on threads of their own
