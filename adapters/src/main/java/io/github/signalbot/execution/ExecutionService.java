@@ -21,6 +21,7 @@ import io.github.signalbot.execution.ExecutionResult.Outcome;
 import io.github.signalbot.persistence.DailyPnlStore;
 import io.github.signalbot.persistence.ExecutionStore;
 import io.github.signalbot.persistence.ExecutionStore.ExecutionRow;
+import io.github.signalbot.persistence.FiredExitStore;
 import io.github.signalbot.persistence.PositionGuardStore;
 import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import io.github.signalbot.persistence.PositionStore;
@@ -83,6 +84,8 @@ public class ExecutionService {
     private final RiskLimitEvaluator riskEvaluator;
     /** The wall clock every "now" of this class is read from. */
     private final Clock clock;
+    /** D-013: exits that fired and have no SELL yet; {@code null} = not checked. */
+    private final ObjectProvider<FiredExitStore> firedExits;
     /** While the US market is closed, how often a due exit reminder asks the clock again. */
     private static final Duration CLOSED_RECHECK = Duration.ofMinutes(1);
     /** Execution id -> when its next exit reminder is due (D-013). In memory: a restart may remind once too often. */
@@ -136,13 +139,25 @@ public class ExecutionService {
      * As the other constructors, plus the wall clock (the {@code Clock} bean of {@code ClockConfig}): every "now" of
      * this class (push, skip, sweep age, fill, failure stamps, last-price age) is read from it, so tests can fix it.
      */
-    @Autowired
     public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
                             ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
                             TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
                             ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock,
                             ObjectProvider<DailyPnlStore> dailyPnl, ObjectProvider<PortfolioReader> portfolioReader,
                             RiskLimitEvaluator riskEvaluator, Clock clock) {
+        this(store, paperWallet, gateway, props, exitGuard, guardStore, triggerEvaluator, assembler, tx, positions,
+                marketClock, dailyPnl, portfolioReader, riskEvaluator, clock, null);
+    }
+
+    /** As the other constructors, plus the fired exits: no BUY while one of its symbol has no SELL (D-013). */
+    @Autowired
+    public ExecutionService(ExecutionStore store, PaperWallet paperWallet, ObjectProvider<ExecutionGateway> gateway,
+                            ExecutionProperties props, ExitGuard exitGuard, PositionGuardStore guardStore,
+                            TriggerEvaluator triggerEvaluator, ContextAssembler assembler, TransactionOperations tx,
+                            ObjectProvider<PositionStore> positions, ObjectProvider<MarketClock> marketClock,
+                            ObjectProvider<DailyPnlStore> dailyPnl, ObjectProvider<PortfolioReader> portfolioReader,
+                            RiskLimitEvaluator riskEvaluator, Clock clock, ObjectProvider<FiredExitStore> firedExits) {
+        this.firedExits = firedExits;
         this.store = store;
         this.paperWallet = paperWallet;
         this.gateway = gateway;
@@ -403,6 +418,11 @@ public class ExecutionService {
             return fillAtOrBelowStop(row, fillPrice, now);
         }
         if (row.action() == Action.BUY) {
+            // Before the PENDING check: an exit leaves fired_exits only after its SELL is PENDING.
+            if (exitWithoutSell(row)) {
+                return refuseBuy(row, "a protective exit of " + row.symbol()
+                        + " fired and its SELL is being created", now);
+            }
             Optional<ExecutionRow> exit = pendingExitBeforeFill(row);
             if (exit.isPresent()) {
                 return fillWhileExitPending(row, exit.get(), now);
@@ -649,6 +669,24 @@ public class ExecutionService {
             LOG.warn("BUY {} (execution {}): cannot read the stored guards or the position before the fill ({}); not checking the "
                     + "kept stop", row.symbol(), row.id(), e.toString());
             return null;
+        }
+    }
+
+    /**
+     * Whether an exit of the BUY's symbol fired and has no SELL yet (D-013). Filling the BUY would arm its own, lower
+     * stop for the whole position and the fired exit would be dropped for it.
+     */
+    private boolean exitWithoutSell(ExecutionRow row) {
+        FiredExitStore fired = firedExits == null ? null : firedExits.getIfAvailable();
+        if (fired == null) {
+            return false;
+        }
+        try {
+            return fired.waiting(row.symbol());
+        } catch (RuntimeException e) {
+            LOG.warn("BUY {} (execution {}): cannot read the fired exits before the fill ({}); not checking them",
+                    row.symbol(), row.id(), e.toString());
+            return false;
         }
     }
 
