@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 
 /**
- * The weekly scan: Saturday 10:00 Almaty, after Friday's US close. It only hands the scan to {@link ScanLauncher}, so
+ * The weekly scan: Saturday 12:00 Almaty, after Friday's US close. It only hands the scan to {@link ScanLauncher}, so
  * the scheduler thread is free at once; the result goes to the operator's chat.
  */
 public class ScanJob {

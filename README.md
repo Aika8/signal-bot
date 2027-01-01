@@ -185,7 +185,7 @@ the price cap is `screen.max-price`. It makes live calls, so it needs the Alpaca
 
 ## Market scan (`/scan`)
 
-With `SCAN_ENABLED=true` the worker scans every US-listed common stock once a week (Saturday 10:00 Almaty) and whenever
+With `SCAN_ENABLED=true` the worker scans every US-listed common stock once a week (Saturday 12:00 Almaty) and whenever
 the operator sends `/scan`, and answers with how many stocks stopped at each step and a shortlist by sector: turnover
 ≥ 300M USD a day, price ≥ 10 USD, ATR 2–4 %, one share fits 1R of the current wallet, top 3 by turnover in each of 11
 sectors ([D-017](DECISIONS.md#d-017--a-weekly-scan-of-the-whole-market-gives-a-shortlist-2026-12-28)).

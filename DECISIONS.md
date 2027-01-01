@@ -14,7 +14,7 @@ Aika: replace the default 5-stock watchlist with a scan, reusing the existing sc
 shortlist and its log only: nothing is traded, no Claude is called and the watchlist does not change (a later step
 reviews the shortlist, asks Aika and switches the list).
 
-**Decision.** Once a week (Saturday 10:00 Almaty, after Friday's close) and on `/scan`, code goes through every US-listed
+**Decision.** Once a week (Saturday 12:00 Almaty, after Friday's close) and on `/scan`, code goes through every US-listed
 common stock (no OTC) and keeps those that meet, in this order, all bounds included:
 
 1. common stock by the Nasdaq symbol file;

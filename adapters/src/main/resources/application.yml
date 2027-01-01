@@ -87,7 +87,7 @@ signalbot:
   scan:
     # D-017: weekly scan of every US-listed common stock; gives a shortlist, changes no watchlist and calls no Claude.
     enabled: ${SCAN_ENABLED:false}       # needs ALPACA_ENABLED=true and FINNHUB_ENABLED=true; also switches /scan
-    cron: "0 0 10 * * SAT"               # Almaty; after Friday's US close
+    cron: "0 0 12 * * SAT"               # Almaty; Saturday in New York too (10:00 is its midnight in winter)
     min-turnover-usd: 300000000          # average of close x volume over 20 sessions
     min-price-usd: 10
     min-atr-pct: 2                       # ATR(14) as % of the close, both ends included
