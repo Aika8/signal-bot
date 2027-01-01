@@ -64,6 +64,12 @@ public class ExitGuardHandler {
     private final Map<String, Unsubmitted> unsubmitted = new ConcurrentHashMap<>();
     private final Clock clock;
     private final FiredExitStore firedExits;
+    /** Symbol -> a fired exit that is not done yet, from the moment it fires until its SELL is submitted. */
+    private final Map<String, ExitSignal> open = new ConcurrentHashMap<>();
+    /** Symbols whose exit is done but whose stored row could not be removed; it would block a later BUY. */
+    private final Set<String> toForget = ConcurrentHashMap.newKeySet();
+    /** Held while a row of {@code fired_exits} is written or removed, so a late removal never hits a new exit. */
+    private final Object rows = new Object();
 
     private record Unsubmitted(ExitSignal signal, Instant alertedAt) {
     }
@@ -148,6 +154,7 @@ public class ExitGuardHandler {
         FiredGuard firedGuard = firedGuard(signal);
         // Disarm so the level never re-fires until a new verdict re-arms it.
         exitGuard.disarm(symbol);
+        open.put(symbol, signal);
         try {
             // D-013: first the exit, then its guard. When the exit cannot be written the stored guard stays, and a
             // restart arms it again; the delete is then retried together with the write.
@@ -179,7 +186,7 @@ public class ExitGuardHandler {
         }
         if (held == null) {
             LOG.info("Exit {} for {} but no position held; disarmed only", signal.type(), symbol);
-            forget(symbol);
+            done(symbol);
             return;
         }
         push(symbol, signal, "", true);
@@ -191,7 +198,7 @@ public class ExitGuardHandler {
             unsubmitted.put(symbol, new Unsubmitted(signal, Instant.now(clock)));
             throw e;
         }
-        forget(symbol);
+        done(symbol);
     }
 
     /** D-013: the exits a restart interrupted; the next guard tick submits them. */
@@ -199,25 +206,44 @@ public class ExitGuardHandler {
         for (ExitSignal signal : signals) {
             LOG.warn("Exit {} for {} fired before the restart and has no SELL yet; submitting it now", signal.type(),
                     signal.symbol());
+            open.putIfAbsent(signal.symbol(), signal);
             unsubmitted.putIfAbsent(signal.symbol(), new Unsubmitted(signal, Instant.EPOCH));
         }
     }
 
     private void save(ExitSignal signal) {
         if (firedExits != null) {
-            firedExits.save(signal, Instant.now(clock));
+            synchronized (rows) {
+                firedExits.save(signal, Instant.now(clock));
+            }
         }
     }
 
-    /** A row that could not be removed does no harm: at start-up an exit that has its SELL is dropped. */
+    private void done(String symbol) {
+        open.remove(symbol);
+        forget(symbol);
+    }
+
+    /**
+     * Removes the stored row of an exit that is done; retried on the guard tick when it fails. While the fired guard
+     * is still stored the row stays too, so that a restart deletes that guard instead of arming it again.
+     */
     private void forget(String symbol) {
         if (firedExits == null) {
             return;
         }
-        try {
-            firedExits.delete(symbol);
-        } catch (RuntimeException e) {
-            LOG.warn("The fired exit of {} is done, but its stored row could not be removed: {}", symbol, e.toString());
+        synchronized (rows) {
+            if (open.containsKey(symbol) || failedDeletes.containsKey(symbol)) {
+                return;
+            }
+            try {
+                firedExits.delete(symbol);
+                toForget.remove(symbol);
+            } catch (RuntimeException e) {
+                toForget.add(symbol);
+                LOG.warn("The fired exit of {} is done, but its stored row could not be removed; retrying: {}", symbol,
+                        e.toString());
+            }
         }
     }
 
@@ -237,7 +263,8 @@ public class ExitGuardHandler {
     /**
      * D-013: retries, on the guard tick, the SELL of a fired exit that could not be submitted (the portfolio or the
      * database failed at that moment). Its guard is gone, so without this the exit would be lost after one alert.
-     * Dropped when the shares are no longer held, a newer guard is armed, or an exit of the symbol is already PENDING.
+     * Dropped when the shares are no longer held, an exit of the symbol is already PENDING, or a newer guard is armed;
+     * the last is told to the operator, because that guard may have a lower stop.
      * While it keeps failing the operator is alerted again every {@link #UNSUBMITTED_ALERT}. Kept in {@code fired_exits}
      * too, so a restart goes on with it ({@link #restore}).
      */
@@ -249,12 +276,18 @@ public class ExitGuardHandler {
                 Position held = findPosition(symbol);
                 boolean pending = executionService.pending().stream()
                         .anyMatch(r -> r.source() == ExecutionSource.EXIT && symbol.equals(r.symbol()));
-                if (held != null && !pending && !exitGuard.armedSymbols().contains(symbol)) {
+                boolean replaced = held != null && !pending && exitGuard.armedSymbols().contains(symbol);
+                if (replaced) {
+                    LOG.warn("Exit {} for {}: dropped, a newer guard is armed", exit.signal().type(), symbol);
+                    alert(symbol, exit.signal().type() + " hit at " + plain(exit.signal().triggerPrice())
+                            + " got no SELL and is dropped: a newer stop guard is armed for " + symbol
+                            + ". Sell by hand if you want out.");
+                } else if (held != null && !pending) {
                     submitSell(exit.signal(), held);
                     LOG.info("Exit {} for {}: the SELL is submitted on retry", exit.signal().type(), symbol);
                 }
                 unsubmitted.remove(symbol, exit);
-                forget(symbol);
+                done(symbol);
             } catch (RuntimeException e) {
                 LOG.error("Exit {} for {}: the SELL could still not be submitted", exit.signal().type(), symbol, e);
                 Instant now = Instant.now(clock);
@@ -283,6 +316,7 @@ public class ExitGuardHandler {
     public void onTick() {
         retryFailedDeletes();
         retryUnsubmitted();
+        Set.copyOf(toForget).forEach(this::forget);
     }
 
     /**
@@ -311,15 +345,17 @@ public class ExitGuardHandler {
             StoredGuard row = stored.get(symbol);
             if (armed.contains(symbol) || row == null || !entry.getValue().matches(row)) {
                 failedDeletes.remove(symbol, entry.getValue());
+                forget(symbol);
                 continue;
             }
             try {
-                Unsubmitted waiting = unsubmitted.get(symbol);
-                if (waiting != null) {
-                    save(waiting.signal());
+                ExitSignal notDone = open.get(symbol);
+                if (notDone != null) {
+                    save(notDone);
                 }
                 guardStore.delete(symbol);
                 failedDeletes.remove(symbol, entry.getValue());
+                forget(symbol);
                 LOG.info("Fired guard for {}: the stored row is deleted on retry", symbol);
             } catch (RuntimeException e) {
                 LOG.error("Fired guard for {}: deleting the stored row failed again", symbol, e);
@@ -337,12 +373,16 @@ public class ExitGuardHandler {
                 ? cause.getMessage() : cause.getClass().getSimpleName();
         String message = "no SELL prompt follows: " + what + " (" + reason + "). The stop guard for " + symbol
                 + " is removed and will not fire again; sell by hand if you hold it.";
+        alert(symbol, message);
+    }
+
+    private void alert(String symbol, String message) {
         Notifier n = notifier.getIfAvailable();
         if (n != null) {
             try {
                 n.alert(symbol, message);
             } catch (RuntimeException alertFailure) {
-                LOG.error("Exit for {}: the no-prompt alert failed: {}", symbol, message, alertFailure);
+                LOG.error("Exit for {}: the alert failed: {}", symbol, message, alertFailure);
             }
         } else {
             LOG.info("{}: {}", symbol, message);
