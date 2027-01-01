@@ -27,7 +27,8 @@ Aika: "Reports must show profit after fees, tax and Claude cost, next to SPY for
 - **Did the scan help?** From the second scan on, one line compares the proposed, the rejected and the random stocks with
   SPY since their scan (prices only, without dividends). The groups are compared inside each scan, then averaged over
   the scans, so a stock rejected every week does not count every week. A stock that has since fallen out on price or
-  turnover has no price there; how many is shown.
+  turnover has no price there, and a scan with a group
+  left without prices is left out; how many of each is shown.
 
 **Undo:** remove `ResultReport` from the two review jobs and `TelegramConfig`; the table can stay.
 

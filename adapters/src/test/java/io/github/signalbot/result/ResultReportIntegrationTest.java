@@ -213,7 +213,7 @@ class ResultReportIntegrationTest {
         pick(2, "KO", "CONTROL");
 
         assertThat(store.groupScores()).contains(
-                new ResultStore.GroupScores(1, 1, bd("8.00"), bd("-1.00"), bd("-1.00")));
+                new ResultStore.GroupScores(1, 0, 1, bd("8.00"), bd("-1.00"), bd("-1.00")));
         assertThat(report(START, false, PortfolioSource.PAPER).section()).contains("Stocks of 1 scan against SPY "
                 + "since then: proposed +8.00, rejected -1.00, random -1.00 points (1 without a price now)");
     }
@@ -235,6 +235,37 @@ class ResultReportIntegrationTest {
         ResultStore.GroupScores g = store.groupScores().orElseThrow();
         assertThat(g.scans()).isEqualTo(2);
         assertThat(g.proposed()).isEqualByComparingTo(g.rejected()).isEqualByComparingTo(g.random());
+    }
+
+    @Test
+    void aScanWhoseOnlyProposalLostItsPriceIsLeftOutAndSaid() {
+        for (int week = 1; week <= 3; week++) {
+            scan(week, LocalDate.parse("2027-01-08").plusWeeks(week).toString(), "100");
+            candidate(week, "XOM", "100");
+            candidate(week, "PG", "100");
+            pick(week, "XOM", "REJECTED");
+            pick(week, "XOM", "CONTROL");
+        }
+        candidate(1, "KO", "50");
+        pick(1, "KO", "PROPOSED");
+        pick(2, "PG", "PROPOSED");
+
+        assertThat(report(START, false, PortfolioSource.PAPER).section())
+                .contains("Stocks of 1 scan ").contains("scans left out: 1 (1 without a price now)");
+    }
+
+    @Test
+    void aFailedNewStartLeavesNoOldOneToCompareWith() {
+        walletIs("1000000", "456.73");
+        report(START, false, PortfolioSource.PAPER).startOnce();
+        walletIs("1600000", "456.73");
+        when(spy.lastClose(any())).thenThrow(new SourceFailureException("alpaca", "no price"));
+
+        ResultReport restarted = report(START.plusSeconds(3600), false, PortfolioSource.PAPER);
+        restarted.startOnce();
+
+        assertThat(store.baseline()).isEmpty();
+        assertThat(restarted.section()).contains("not started yet");
     }
 
     private void scan(long id, String session, String spyClose) {

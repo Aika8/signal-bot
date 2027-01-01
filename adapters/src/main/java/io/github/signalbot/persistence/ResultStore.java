@@ -2,7 +2,6 @@ package io.github.signalbot.persistence;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
@@ -23,9 +22,10 @@ public class ResultStore {
      * percentage points.
      *
      * @param scans   scans counted, each with the same weight
-     * @param missing stocks of those scans without a price in the latest one
+     * @param leftOut scans not counted, because a group has no stock with a price in the latest one
+     * @param missing stocks of all these scans without a price in the latest one
      */
-    public record GroupScores(int scans, int missing, BigDecimal proposed, BigDecimal rejected, BigDecimal random) {
+    public record GroupScores(int scans, int leftOut, int missing, BigDecimal proposed, BigDecimal rejected, BigDecimal random) {
     }
 
     private final JdbcClient db;
@@ -51,11 +51,9 @@ public class ResultStore {
                 .update() == 1;
     }
 
-    /** Replaces the start; only for a wallet that has never traded. */
-    @Transactional
-    public void restart(Baseline b) {
+    /** Removes the start; only for a wallet that has never traded. */
+    public void clear() {
         db.sql("DELETE FROM result_baseline").update();
-        start(b);
     }
 
     /** Whether anything was ever booked in the paper wallet. */
@@ -99,13 +97,17 @@ public class ResultStore {
                                    AVG(points) FILTER (WHERE role = 'REJECTED') AS rejected,
                                    AVG(points) FILTER (WHERE role = 'CONTROL') AS random
                             FROM change GROUP BY run_id)
-                        SELECT COUNT(*) AS scans, COALESCE(SUM(missing), 0) AS missing,
-                               ROUND(AVG(proposed), 2) AS proposed, ROUND(AVG(rejected), 2) AS rejected,
-                               ROUND(AVG(random), 2) AS random
-                        FROM per_scan
-                        WHERE proposed IS NOT NULL AND rejected IS NOT NULL AND random IS NOT NULL
+                        SELECT COUNT(*) FILTER (WHERE complete) AS scans,
+                               COUNT(*) FILTER (WHERE NOT complete) AS left_out,
+                               COALESCE(SUM(missing), 0) AS missing,
+                               ROUND(AVG(proposed) FILTER (WHERE complete), 2) AS proposed,
+                               ROUND(AVG(rejected) FILTER (WHERE complete), 2) AS rejected,
+                               ROUND(AVG(random) FILTER (WHERE complete), 2) AS random
+                        FROM (SELECT *, proposed IS NOT NULL AND rejected IS NOT NULL AND random IS NOT NULL
+                                     AS complete FROM per_scan) s
                         """)
-                .query((rs, i) -> new GroupScores(rs.getInt("scans"), rs.getInt("missing"),
+                .query((rs, i) -> new GroupScores(rs.getInt("scans"), rs.getInt("left_out"),
+                        rs.getInt("missing"),
                         rs.getBigDecimal("proposed"), rs.getBigDecimal("rejected"), rs.getBigDecimal("random")))
                 .optional().filter(g -> g.scans() > 0);
     }

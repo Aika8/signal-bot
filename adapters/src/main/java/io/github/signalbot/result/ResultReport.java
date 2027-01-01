@@ -95,8 +95,10 @@ public class ResultReport {
                     if (traded) {
                         LOG.warn("The paper wallet has trades from before the comparison with SPY; it starts now.");
                     }
+                    // First the old start goes: if the new one fails, no result is better than a false one.
+                    store.clear();
                     Baseline baseline = baseline(bars, equity);
-                    store.restart(baseline);
+                    store.start(baseline);
                     LOG.info("Comparison with SPY starts: {}", baseline);
                 }
             }
@@ -196,6 +198,7 @@ public class ResultReport {
         return store.groupScores().map(g -> "Stocks of " + g.scans() + (g.scans() == 1 ? " scan" : " scans")
                 + " against SPY since then: proposed " + signed(g.proposed()) + ", rejected " + signed(g.rejected())
                 + ", random " + signed(g.random()) + " points"
+                + (g.leftOut() == 0 ? "" : "; scans left out: " + g.leftOut())
                 + (g.missing() == 0 ? "" : " (" + g.missing() + " without a price now)") + "\n").orElse("");
     }
 
