@@ -242,6 +242,8 @@ class PriceStreamReconnectTest {
 
         marketOpen(false);
         minutes(10);
+        feed.open.set(feed.open.size() - 1, false);   // the laptop sleeps at night
+        minutes(10);
         verify(notifier, never()).alert("Price stream", "works again");
 
         feed.onTick.accept(new PriceTick("AAPL", BigDecimal.TEN, now));

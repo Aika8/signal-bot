@@ -70,7 +70,7 @@ public class PriceStreamRunner implements ApplicationRunner {
     private int failures;
     /** Whether the operator knows that the stream is down. */
     private boolean told;
-    /** The last failure was silence, which only a price disproves. */
+    /** One of the failures was silence, which only a price disproves. */
     private boolean silent;
     private volatile Instant lastTick = Instant.EPOCH;
     /** Whether the open stream has brought a price yet. */
@@ -152,7 +152,7 @@ public class PriceStreamRunner implements ApplicationRunner {
                 return;
             }
             if (reason.equals(LOST) || reason.equals(SILENT)) {
-                silent = reason.equals(SILENT);
+                silent |= reason.equals(SILENT);
                 failed(null);
             }
             LOG.info("Opening the price stream ({}): {}", reason, wanted);
@@ -162,7 +162,6 @@ public class PriceStreamRunner implements ApplicationRunner {
             subscription = feed.subscribe(wanted, this::onTick);
             subscribed = wanted;
         } catch (RuntimeException e) {
-            silent = false;
             failed(e);
         }
     }
