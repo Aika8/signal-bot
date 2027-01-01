@@ -6,6 +6,7 @@ import io.github.signalbot.config.TelegramProperties;
 import io.github.signalbot.execution.ExecutionService;
 import io.github.signalbot.persistence.DailyPnlStore;
 import io.github.signalbot.persistence.JournalStore;
+import io.github.signalbot.result.ResultReport;
 import io.github.signalbot.scan.ScanLauncher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,12 +31,13 @@ public class TelegramConfig {
                                                      DailyPnlStore dailyPnl, ExecutionService executionService,
                                                      PortfolioProperties portfolio, JournalStore journalStore,
                                                      ObjectProvider<ScanLauncher> scanLauncher,
-                                                     WatchlistChat watchlistChat)
+                                                     WatchlistChat watchlistChat, ResultReport resultReport)
             throws TelegramApiException {
         SignalBotTelegramBot bot = new SignalBotTelegramBot(props.token(), props.username(), accountQuery, formatter,
                 sender, dailyPnl, executionService, portfolio, new JournalCommand(journalStore), props.chatId());
         bot.enableScan(new ScanCommand(scanLauncher.getIfAvailable()));
         bot.enableWatchlist(watchlistChat);
+        bot.enableResult(resultReport::section);
         new TelegramBotsApi(DefaultBotSession.class).registerBot(bot);
         LOG.info("Telegram bot '{}' registered (long polling).", props.username());
         return bot;

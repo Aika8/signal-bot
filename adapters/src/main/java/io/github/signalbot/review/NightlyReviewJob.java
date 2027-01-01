@@ -18,6 +18,7 @@ import io.github.signalbot.persistence.ExecutionStore.SlippageRow;
 import io.github.signalbot.persistence.PositionGuardStore;
 import io.github.signalbot.persistence.PositionGuardStore.StoredGuard;
 import io.github.signalbot.persistence.TradeQueryStore;
+import io.github.signalbot.result.ResultReport;
 import io.github.signalbot.telegram.SignalBotTelegramBot;
 import io.github.signalbot.telegram.TelegramSender;
 import io.github.signalbot.telegram.TelegramText;
@@ -71,6 +72,8 @@ public class NightlyReviewJob {
     private final PositionGuardStore guardStore;
     private final PortfolioSource source;
     private final ClaudeSpend claudeSpend;
+    /** The result next to SPY (D-019); {@code null} = not wired, no such section. */
+    private final ResultReport resultReport;
 
     /** Without a guard store: the review says {@code Held without a stop: not checked}. */
     public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
@@ -102,12 +105,22 @@ public class NightlyReviewJob {
     }
 
     /** {@code portfolio} {@code null} (or a {@code null} source) means {@code PAPER}. */
-    @Autowired
     public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
                             ExecutionStore executionStore, DailyReviewStore reviewStore,
                             ObjectProvider<ClaudeReviewer> reviewer, ObjectProvider<SignalBotTelegramBot> bot,
                             TelegramSender sender, TelegramProperties telegram, ObjectMapper objectMapper,
                             PositionGuardStore guardStore, PortfolioProperties portfolio, ClaudeSpend claudeSpend) {
+        this(portfolioReader, dailyPnl, tradeQuery, executionStore, reviewStore, reviewer, bot, sender, telegram,
+                objectMapper, guardStore, portfolio, claudeSpend, null);
+    }
+
+    @Autowired
+    public NightlyReviewJob(PortfolioReader portfolioReader, DailyPnlStore dailyPnl, TradeQueryStore tradeQuery,
+                            ExecutionStore executionStore, DailyReviewStore reviewStore,
+                            ObjectProvider<ClaudeReviewer> reviewer, ObjectProvider<SignalBotTelegramBot> bot,
+                            TelegramSender sender, TelegramProperties telegram, ObjectMapper objectMapper,
+                            PositionGuardStore guardStore, PortfolioProperties portfolio, ClaudeSpend claudeSpend,
+                            ResultReport resultReport) {
         this.portfolioReader = portfolioReader;
         this.dailyPnl = dailyPnl;
         this.tradeQuery = tradeQuery;
@@ -121,6 +134,7 @@ public class NightlyReviewJob {
         this.guardStore = guardStore;
         this.source = portfolio == null || portfolio.source() == null ? PortfolioSource.PAPER : portfolio.source();
         this.claudeSpend = claudeSpend;
+        this.resultReport = resultReport;
     }
 
     /** Reviews the Almaty day that has just ended (scheduled shortly after midnight Almaty). */
@@ -143,7 +157,8 @@ public class NightlyReviewJob {
         String summary;
         try {
             Portfolio portfolio = portfolioReader.read();
-            computed = heldWithoutStop(portfolio) + claudeCalls(dayStart, dayEnd) + tradesInR();
+            computed = heldWithoutStop(portfolio) + claudeCalls(dayStart, dayEnd) + tradesInR()
+                    + (resultReport == null ? "" : resultReport.section(portfolio));
             summary = buildSummary(today, dayStart, dayEnd, portfolio) + computed;
         } catch (RuntimeException e) {
             LOG.error("Nightly review for {} could not be built; nothing stored", today, e);
